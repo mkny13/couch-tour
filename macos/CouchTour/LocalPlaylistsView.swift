@@ -343,28 +343,7 @@ struct LocalPlaylistsView: View {
             }
             .frame(width: 74)
 
-            // NAME + Subtitle
-            Button {
-                handleItemClick(item)
-            } label: {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(item.name)
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(colors.textPrimary)
-                        .lineLimit(1)
-                        .accessibilityIdentifier("\(AXIdentifiers.libraryRow).\(item.id)")
-
-                    if item.kind != .playlist, !item.subtitle.isEmpty {
-                        Text(item.subtitle)
-                            .font(.system(size: 12))
-                            .foregroundStyle(colors.textMuted)
-                            .lineLimit(1)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
+            libraryNameButton(item)
 
             // ARTIST
             Text(item.artist)
@@ -393,40 +372,9 @@ struct LocalPlaylistsView: View {
                 .foregroundStyle(colors.textMuted)
                 .frame(width: 86, alignment: .trailing)
 
-            // Play Button
-            Button {
-                handleItemClick(item)
-            } label: {
-                Circle()
-                    .stroke(colors.accentIcon, lineWidth: 1)
-                    .frame(width: 30, height: 30)
-                    .overlay(
-                        Image(systemName: "play.fill")
-                            .font(.system(size: 11))
-                            .foregroundStyle(colors.accentTintText)
-                    )
-            }
-            .buttonStyle(.plain)
-            .frame(width: 34, alignment: .trailing)
+            libraryPlayButton(item)
 
-            // Dots Menu
-            Menu {
-                if let pl = item.playlist {
-                    Button("Play") { handleItemClick(item) }
-                    Button("Delete", role: .destructive) {
-                        _ = try? appModel.localPlaylistStore?.deletePlaylist(id: pl.id)
-                        load()
-                    }
-                } else {
-                    Button("Play") { handleItemClick(item) }
-                }
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 13))
-                    .foregroundStyle(colors.textMuted)
-                    .frame(width: 26, height: 30, alignment: .trailing)
-            }
-            .menuStyle(.borderlessButton)
+            libraryRowMenu(item)
         }
         .padding(.vertical, 10)
         .overlay(
@@ -435,6 +383,67 @@ struct LocalPlaylistsView: View {
                 Divider().overlay(colors.divider)
             }
         )
+    }
+
+    private func libraryNameButton(_ item: LibrarySourceItem) -> some View {
+        Button {
+            handleItemClick(item)
+        } label: {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(item.name)
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(colors.textPrimary)
+                    .lineLimit(1)
+                    .accessibilityIdentifier("\(AXIdentifiers.libraryRow).\(item.id)")
+
+                if item.kind != .playlist, !item.subtitle.isEmpty {
+                    Text(item.subtitle)
+                        .font(.system(size: 12))
+                        .foregroundStyle(colors.textMuted)
+                        .lineLimit(1)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func libraryPlayButton(_ item: LibrarySourceItem) -> some View {
+        Button {
+            handleItemClick(item)
+        } label: {
+            Circle()
+                .stroke(colors.accentIcon, lineWidth: 1)
+                .frame(width: 30, height: 30)
+                .overlay(
+                    Image(systemName: "play.fill")
+                        .font(.system(size: 11))
+                        .foregroundStyle(colors.accentTintText)
+                )
+        }
+        .buttonStyle(.plain)
+        .frame(width: 34, alignment: .trailing)
+    }
+
+    private func libraryRowMenu(_ item: LibrarySourceItem) -> some View {
+        Menu {
+            if let pl = item.playlist {
+                Button("Play") { handleItemClick(item) }
+                Button("Delete", role: .destructive) {
+                    _ = try? appModel.localPlaylistStore?.deletePlaylist(id: pl.id)
+                    load()
+                }
+            } else {
+                Button("Play") { handleItemClick(item) }
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 13))
+                .foregroundStyle(colors.textMuted)
+                .frame(width: 26, height: 30, alignment: .trailing)
+        }
+        .menuStyle(.borderlessButton)
     }
 
     private func handleItemClick(_ item: LibrarySourceItem) {

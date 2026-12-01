@@ -192,6 +192,10 @@ final class Player: NSObject, ObservableObject {
     }
 
     deinit {
+        if let failureObserver {
+            NotificationCenter.default.removeObserver(failureObserver)
+        }
+        levelingTask?.cancel()
         if let timeObserverToken {
             queuePlayer.removeTimeObserver(timeObserverToken)
         }
