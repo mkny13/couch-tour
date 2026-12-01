@@ -442,11 +442,6 @@ android::dump() {
   return 0
 }
 
-android::query() {
-  local tag="$1"
-  android_parse "query" "$tag"
-}
-
 android::count() {
   local tag="$1"
   android_parse "count" "$tag"

@@ -268,11 +268,6 @@ function int(value: unknown, field: string): number {
   return value;
 }
 
-function optionalInt(value: unknown, field: string): number | null {
-  if (value === null || value === undefined) return null;
-  return int(value, field);
-}
-
 /** `trackIndex`, `positionMs`, and `deletedAt` (an epoch ms timestamp) are never negative. */
 function nonNegativeInt(value: unknown, field: string): number {
   const n = int(value, field);
