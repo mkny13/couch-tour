@@ -480,6 +480,45 @@ async function handleSync(request: Request, env: Env): Promise<Response> {
     await applyIncomingFavoriteArtistChanges(env, device, incomingFavorites, now);
   }
 
+  const { progressResults, favoriteResults, currentSeq } = await pullChanges(
+    env,
+    device,
+    since,
+    favoritesAware,
+    cursor.retentionFloorSeq
+  );
+  console.log(
+    "handleSync elapsed: " +
+      `${Date.now() - startMs}ms (in: progress=${incoming.length}, favorites=${incomingFavorites.length}, ` +
+      `out: progress=${progressResults.length}, favorites=${favoriteResults.length})`
+  );
+
+  return json(
+    {
+      seq: Math.max(currentSeq, since),
+      changes: progressResults.map(toWireRow),
+      favoriteArtistChanges: favoriteResults.map(toWireFavoriteRow),
+    },
+    200,
+    responseHeaders
+  );
+}
+
+/**
+ * The pull half of handleSync: rows the caller hasn't seen, plus the cursor to report for them.
+ * Must run after the push half so the caller's own writes come back.
+ */
+async function pullChanges(
+  env: Env,
+  device: DeviceRow,
+  since: number,
+  favoritesAware: boolean,
+  retentionFloorSeq: number
+): Promise<{
+  progressResults: ProgressRow[];
+  favoriteResults: FavoriteArtistRow[];
+  currentSeq: number;
+}> {
   const progressRows = await env.DB.prepare(
     "SELECT * FROM progress WHERE groupId = ? AND seq > ? ORDER BY seq ASC"
   )
@@ -508,33 +547,19 @@ async function handleSync(request: Request, env: Env): Promise<Response> {
   // another device in the group pushes in between: whatever committed by the time this SELECT
   // runs is reflected in both `results` and the seq computed from it, together.
   //
-  // It must also never fall below `cursor.retentionFloorSeq`. When old tombstones have been purged,
+  // It must also never fall below `retentionFloorSeq`. When old tombstones have been purged,
   // active rows created before the purge still have seq < retentionFloorSeq. A client doing a full
   // resync (since = 0) has now received every surviving row up through retentionFloorSeq; advancing
   // the cursor to at least retentionFloorSeq prevents its follow-up sync (since = returned seq)
-  // from tripping HTTP 410 at line 331 and permanently trapping the client in an infinite 410
+  // from tripping the HTTP 410 cursor check in handleSync and permanently trapping the client in an infinite 410
   // resync loop (defeating D126 full-resync recovery).
   const lastProgressSeq =
     progressResults.length > 0 ? progressResults[progressResults.length - 1].seq : since;
   const lastFavoriteSeq =
     favoriteResults.length > 0 ? favoriteResults[favoriteResults.length - 1].seq : since;
   const lastRowSeq = Math.max(lastProgressSeq, lastFavoriteSeq);
-  const currentSeq = Math.max(lastRowSeq, cursor.retentionFloorSeq);
-  console.log(
-    "handleSync elapsed: " +
-      `${Date.now() - startMs}ms (in: progress=${incoming.length}, favorites=${incomingFavorites.length}, ` +
-      `out: progress=${progressResults.length}, favorites=${favoriteResults.length})`
-  );
-
-  return json(
-    {
-      seq: Math.max(currentSeq, since),
-      changes: progressResults.map(toWireRow),
-      favoriteArtistChanges: favoriteResults.map(toWireFavoriteRow),
-    },
-    200,
-    responseHeaders
-  );
+  const currentSeq = Math.max(lastRowSeq, retentionFloorSeq);
+  return { progressResults, favoriteResults, currentSeq };
 }
 
 function toWireRow(row: ProgressRow): ProgressFields {
