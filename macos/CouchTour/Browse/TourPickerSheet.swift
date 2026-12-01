@@ -31,92 +31,9 @@ struct TourPickerSheet: View {
                     }
                 }
 
-                if let currentPreference {
-                    Section("Current Next Stop Setting") {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 4) {
-                                if let tour = currentPreference.tourName, !tour.isEmpty {
-                                    Text("Tour: \(tour)")
-                                        .fontWeight(.medium)
-                                }
-                                if let year = currentPreference.year, !year.isEmpty {
-                                    Text("Year: \(year)")
-                                        .font(.subheadline)
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-                            Spacer()
-                            Button("Clear / Default", role: .destructive) {
-                                isConfirmingClear = true
-                            }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                        }
-                    }
-                }
-
-                Section("Select Year / Era") {
-                    if isLoadingPeriods {
-                        HStack {
-                            ProgressView()
-                                .controlSize(.small)
-                            Text("Loading years...")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    } else if periods.isEmpty {
-                        Text("No years found for \(artist.name)")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    } else {
-                        Picker("Year", selection: Binding(
-                            get: { selectedPeriod },
-                            set: { newPeriod in
-                                selectedPeriod = newPeriod
-                                selectedTour = nil
-                                if let newPeriod {
-                                    Task { await loadTours(for: newPeriod) }
-                                } else {
-                                    availableTours = []
-                                }
-                            }
-                        )) {
-                            Text("Select a year...").tag(PeriodRef?.none)
-                            ForEach(periods, id: \.self) { period in
-                                Text(period.label).tag(PeriodRef?.some(period))
-                            }
-                        }
-                        .pickerStyle(.menu)
-                    }
-                }
-
-                if let period = selectedPeriod {
-                    Section("Select Tour in \(period.label) (Optional)") {
-                        if isLoadingTours {
-                            HStack {
-                                ProgressView()
-                                    .controlSize(.small)
-                                Text("Loading tours...")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                        } else {
-                            Picker("Tour", selection: $selectedTour) {
-                                Text("All Shows in \(period.label)").tag(String?.none)
-                                ForEach(availableTours, id: \.self) { tour in
-                                    Text(tour).tag(String?.some(tour))
-                                }
-                            }
-                            .pickerStyle(.menu)
-
-                            if availableTours.isEmpty {
-                                Text("No distinct named tours found in \(period.label). All shows from this year will be tracked.")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                }
+                currentPreferenceSection
+                yearSection
+                tourSection
 
                 Section {
                     Text("Selecting a past tour or year tells the Next Couch Tour Stop shelf which shows to track and resolve next.")
@@ -158,6 +75,105 @@ struct TourPickerSheet: View {
         }
         .frame(minWidth: 420, minHeight: 380)
         .accessibilityIdentifier(AXIdentifiers.tourPickerSheet)
+    }
+
+    @ViewBuilder
+    private var currentPreferenceSection: some View {
+    if let currentPreference {
+        Section("Current Next Stop Setting") {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    if let tour = currentPreference.tourName, !tour.isEmpty {
+                        Text("Tour: \(tour)")
+                            .fontWeight(.medium)
+                    }
+                    if let year = currentPreference.year, !year.isEmpty {
+                        Text("Year: \(year)")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Spacer()
+                Button("Clear / Default", role: .destructive) {
+                    isConfirmingClear = true
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
+        }
+    }
+
+    }
+
+    @ViewBuilder
+    private var yearSection: some View {
+    Section("Select Year / Era") {
+        if isLoadingPeriods {
+            HStack {
+                ProgressView()
+                    .controlSize(.small)
+                Text("Loading years...")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        } else if periods.isEmpty {
+            Text("No years found for \(artist.name)")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        } else {
+            Picker("Year", selection: Binding(
+                get: { selectedPeriod },
+                set: { newPeriod in
+                    selectedPeriod = newPeriod
+                    selectedTour = nil
+                    if let newPeriod {
+                        Task { await loadTours(for: newPeriod) }
+                    } else {
+                        availableTours = []
+                    }
+                }
+            )) {
+                Text("Select a year...").tag(PeriodRef?.none)
+                ForEach(periods, id: \.self) { period in
+                    Text(period.label).tag(PeriodRef?.some(period))
+                }
+            }
+            .pickerStyle(.menu)
+        }
+    }
+
+    }
+
+    @ViewBuilder
+    private var tourSection: some View {
+    if let period = selectedPeriod {
+        Section("Select Tour in \(period.label) (Optional)") {
+            if isLoadingTours {
+                HStack {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text("Loading tours...")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            } else {
+                Picker("Tour", selection: $selectedTour) {
+                    Text("All Shows in \(period.label)").tag(String?.none)
+                    ForEach(availableTours, id: \.self) { tour in
+                        Text(tour).tag(String?.some(tour))
+                    }
+                }
+                .pickerStyle(.menu)
+
+                if availableTours.isEmpty {
+                    Text("No distinct named tours found in \(period.label). All shows from this year will be tracked.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
     }
 
     private func initialize() async {
