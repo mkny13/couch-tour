@@ -52,113 +52,16 @@ private struct CastRoutePickerMenu: View {
                 .buttonStyle(.plain)
             }
 
-            if player.isCasting, let deviceName = player.castDeviceName {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Image(systemName: "tv.and.mediabox.fill")
-                            .foregroundStyle(Color.accentColor)
-                        Text("Casting to \(deviceName)")
-                            .font(.subheadline)
-                            .fontWeight(.medium)
-                        Spacer()
-                    }
-                    Button("Disconnect Cast") {
-                        player.disconnectCast()
-                        isPresented = false
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                }
-                .padding(8)
-                .background(Color.accentColor.opacity(0.12))
-                .clipShape(RoundedRectangle(cornerRadius: 8))
-
+            if player.isCasting, player.castDeviceName != nil {
+                castingBlock
                 Divider()
             }
 
-            // Google Cast Devices
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text("Google Cast Devices")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fontWeight(.semibold)
-                    Spacer()
-                    if player.castDiscovery.devices.isEmpty {
-                        ProgressView()
-                            .controlSize(.mini)
-                    }
-                }
-
-                if player.castDiscovery.devices.isEmpty {
-                    Text("Searching for Cast devices on local network...")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .padding(.vertical, 4)
-                } else {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 0) {
-                            ForEach(player.castDiscovery.devices) { device in
-                                Button {
-                                    player.connectCast(to: device)
-                                    isPresented = false
-                                } label: {
-                                    HStack {
-                                        Image(systemName: "tv")
-                                            .foregroundStyle(player.castDeviceName == device.name ? Color.accentColor : Color.secondary)
-                                            .frame(width: 16)
-                                        VStack(alignment: .leading, spacing: 1) {
-                                            Text(device.name)
-                                                .font(.subheadline)
-                                                .foregroundStyle(player.castDeviceName == device.name ? Color.accentColor : Color.primary)
-                                                .lineLimit(1)
-                                            if let model = device.modelName {
-                                                Text(model)
-                                                    .font(.caption2)
-                                                    .foregroundStyle(.secondary)
-                                                    .lineLimit(1)
-                                            }
-                                        }
-                                        Spacer()
-                                        if player.castDeviceName == device.name {
-                                            Image(systemName: "checkmark")
-                                                .foregroundStyle(Color.accentColor)
-                                                .font(.caption)
-                                        }
-                                    }
-                                    .contentShape(Rectangle())
-                                    .padding(.vertical, 5)
-                                    .padding(.horizontal, 2)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                    }
-                    .frame(maxHeight: 220)
-                }
-            }
-
+            googleCastSection
 
             Divider()
 
-            // AirPlay & System Output
-            VStack(alignment: .leading, spacing: 6) {
-                Text("AirPlay & External Speakers")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fontWeight(.semibold)
-
-                HStack {
-                    Image(systemName: "airplayaudio")
-                        .foregroundStyle(.secondary)
-                    Text("System AirPlay Picker")
-                        .font(.subheadline)
-                    Spacer()
-                    AirRoutePickerView()
-                        .frame(width: 32, height: 32)
-                }
-                .padding(.vertical, 2)
-            }
+            airPlaySection
         }
         .onAppear {
             player.castDiscovery.startDiscovery()
@@ -167,6 +70,116 @@ private struct CastRoutePickerMenu: View {
             if !player.isCasting {
                 player.castDiscovery.stopDiscovery()
             }
+        }
+    }
+
+    @ViewBuilder
+    private var castingBlock: some View {
+        if let deviceName = player.castDeviceName {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Image(systemName: "tv.and.mediabox.fill")
+                        .foregroundStyle(Color.accentColor)
+                    Text("Casting to \(deviceName)")
+                        .font(.subheadline)
+                        .fontWeight(.medium)
+                    Spacer()
+                }
+                Button("Disconnect Cast") {
+                    player.disconnectCast()
+                    isPresented = false
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+            }
+            .padding(8)
+            .background(Color.accentColor.opacity(0.12))
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+        }
+    }
+
+    private var googleCastSection: some View {
+        // Google Cast Devices
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("Google Cast Devices")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fontWeight(.semibold)
+                Spacer()
+                if player.castDiscovery.devices.isEmpty {
+                    ProgressView()
+                        .controlSize(.mini)
+                }
+            }
+
+            if player.castDiscovery.devices.isEmpty {
+                Text("Searching for Cast devices on local network...")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.vertical, 4)
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(player.castDiscovery.devices) { device in
+                            Button {
+                                player.connectCast(to: device)
+                                isPresented = false
+                            } label: {
+                                HStack {
+                                    Image(systemName: "tv")
+                                        .foregroundStyle(player.castDeviceName == device.name ? Color.accentColor : Color.secondary)
+                                        .frame(width: 16)
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(device.name)
+                                            .font(.subheadline)
+                                            .foregroundStyle(player.castDeviceName == device.name ? Color.accentColor : Color.primary)
+                                            .lineLimit(1)
+                                        if let model = device.modelName {
+                                            Text(model)
+                                                .font(.caption2)
+                                                .foregroundStyle(.secondary)
+                                                .lineLimit(1)
+                                        }
+                                    }
+                                    Spacer()
+                                    if player.castDeviceName == device.name {
+                                        Image(systemName: "checkmark")
+                                            .foregroundStyle(Color.accentColor)
+                                            .font(.caption)
+                                    }
+                                }
+                                .contentShape(Rectangle())
+                                .padding(.vertical, 5)
+                                .padding(.horizontal, 2)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                .frame(maxHeight: 220)
+            }
+        }
+    }
+
+    private var airPlaySection: some View {
+        // AirPlay & System Output
+        VStack(alignment: .leading, spacing: 6) {
+            Text("AirPlay & External Speakers")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fontWeight(.semibold)
+
+            HStack {
+                Image(systemName: "airplayaudio")
+                    .foregroundStyle(.secondary)
+                Text("System AirPlay Picker")
+                    .font(.subheadline)
+                Spacer()
+                AirRoutePickerView()
+                    .frame(width: 32, height: 32)
+            }
+            .padding(.vertical, 2)
         }
     }
 }

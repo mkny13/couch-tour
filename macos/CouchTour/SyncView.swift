@@ -38,42 +38,10 @@ struct SyncView: View {
             }
 
             if syncSession.paired {
-                Section {
-                    Button("Unlink this device") {
-                        syncSession.unlink()
-                        syncSession.clearError()
-                        pairingResult = nil
-                    }
-                }
-                Section {
-                    HStack {
-                        Text(syncSession.lastSyncedAt.map { "Last synced \(relativeTime($0))" } ?? "Never synced")
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                        Button(syncSession.isSyncing ? "Syncing…" : "Sync now") { sync() }
-                            .disabled(syncSession.isSyncing)
-                    }
-                }
+                pairedSections
             }
 
-            if let result = pairingResult {
-                Section("Enter this code on the other device") {
-                    Text(result.code)
-                        .font(.system(.largeTitle, design: .monospaced))
-                        .bold()
-                    Text("Expires in 10 minutes").foregroundStyle(.secondary)
-                    if let cgImage = qrCodeImage(result.code) {
-                        Image(decorative: cgImage, scale: 1.0)
-                            .interpolation(.none)
-                            .resizable()
-                            .frame(width: 160, height: 160)
-                            // A scanner needs real light/dark contrast — the form's own
-                            // background shouldn't show through on either side of the code.
-                            .padding(12)
-                            .background(.white)
-                    }
-                }
-            }
+            pairingCodeSection
 
             Section {
                 Button(syncSession.paired ? "Add another device" : "Pair this device") {
@@ -83,20 +51,7 @@ struct SyncView: View {
             }
 
             if !syncSession.paired {
-                Section("Have a code from another device?") {
-                    TextField("Code", text: $claimCode)
-                        .textFieldStyle(.roundedBorder)
-                        // Pairing codes are generated all-uppercase (sync/src/crypto.ts's
-                        // randomPairingCode) and looked up by exact hash — a lowercase entry
-                        // hashes to a different value and just 401s with no hint why. Android's
-                        // TextField already forces this on input; this matches it.
-                        .onChange(of: claimCode) { _, newValue in
-                            claimCode = newValue.uppercased()
-                        }
-                        .onSubmit { claimPairing() }
-                    Button("Join") { claimPairing() }
-                        .disabled(busy || claimCode.isEmpty)
-                }
+                claimSection
             }
 
             if let error {
@@ -104,43 +59,10 @@ struct SyncView: View {
             }
 
             if syncSession.paired {
-                Section {
-                    ForEach(devices) { device in
-                        HStack {
-                            VStack(alignment: .leading) {
-                                Text(device.name + (device.isSelf ? " (this device)" : ""))
-                                Text(device.platform).font(.caption).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Button("Revoke") { revoke(device.deviceId) }
-                        }
-                    }
-                } header: {
-                    HStack {
-                        Text("Devices")
-                        Spacer()
-                        Button {
-                            refreshKey += 1
-                        } label: {
-                            Image(systemName: "arrow.clockwise")
-                                .font(.caption)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
+                devicesSection
             }
 
-            // Diagnostic detail, not a feature — small, muted, at the bottom of the Settings
-            // window (D171; this lived at the bottom of the sidebar's Sync section before
-            // that, #43). MARKETING_VERSION in project.yml is bumped by hand alongside each
-            // notable build; there's no release-tag pipeline for macOS yet (no CI at all —
-            // see CLAUDE.md).
-            Section {
-                Text(Bundle.main.appVersionString)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .center)
-            }
+            versionFooter
         }
         .formStyle(.grouped)
         // No .navigationTitle here (D171): this now lives in a Settings scene, not a
@@ -163,6 +85,108 @@ struct SyncView: View {
                 try? await Task.sleep(for: .milliseconds(Int(intervalMs)))
             }
         }
+    }
+
+    @ViewBuilder
+    private var pairedSections: some View {
+    Section {
+        Button("Unlink this device") {
+            syncSession.unlink()
+            syncSession.clearError()
+            pairingResult = nil
+        }
+    }
+    Section {
+        HStack {
+            Text(syncSession.lastSyncedAt.map { "Last synced \(relativeTime($0))" } ?? "Never synced")
+                .foregroundStyle(.secondary)
+            Spacer()
+            Button(syncSession.isSyncing ? "Syncing…" : "Sync now") { sync() }
+                .disabled(syncSession.isSyncing)
+        }
+    }
+    }
+
+    @ViewBuilder
+    private var pairingCodeSection: some View {
+    if let result = pairingResult {
+        Section("Enter this code on the other device") {
+            Text(result.code)
+                .font(.system(.largeTitle, design: .monospaced))
+                .bold()
+            Text("Expires in 10 minutes").foregroundStyle(.secondary)
+            if let cgImage = qrCodeImage(result.code) {
+                Image(decorative: cgImage, scale: 1.0)
+                    .interpolation(.none)
+                    .resizable()
+                    .frame(width: 160, height: 160)
+                    // A scanner needs real light/dark contrast — the form's own
+                    // background shouldn't show through on either side of the code.
+                    .padding(12)
+                    .background(.white)
+            }
+        }
+    }
+    }
+
+    @ViewBuilder
+    private var claimSection: some View {
+    Section("Have a code from another device?") {
+        TextField("Code", text: $claimCode)
+            .textFieldStyle(.roundedBorder)
+            // Pairing codes are generated all-uppercase (sync/src/crypto.ts's
+            // randomPairingCode) and looked up by exact hash — a lowercase entry
+            // hashes to a different value and just 401s with no hint why. Android's
+            // TextField already forces this on input; this matches it.
+            .onChange(of: claimCode) { _, newValue in
+                claimCode = newValue.uppercased()
+            }
+            .onSubmit { claimPairing() }
+        Button("Join") { claimPairing() }
+            .disabled(busy || claimCode.isEmpty)
+    }
+    }
+
+    @ViewBuilder
+    private var devicesSection: some View {
+    Section {
+        ForEach(devices) { device in
+            HStack {
+                VStack(alignment: .leading) {
+                    Text(device.name + (device.isSelf ? " (this device)" : ""))
+                    Text(device.platform).font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("Revoke") { revoke(device.deviceId) }
+            }
+        }
+    } header: {
+        HStack {
+            Text("Devices")
+            Spacer()
+            Button {
+                refreshKey += 1
+            } label: {
+                Image(systemName: "arrow.clockwise")
+                    .font(.caption)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+    }
+
+    private var versionFooter: some View {
+    // Diagnostic detail, not a feature — small, muted, at the bottom of the Settings
+    // window (D171; this lived at the bottom of the sidebar's Sync section before
+    // that, #43). MARKETING_VERSION in project.yml is bumped by hand alongside each
+    // notable build; there's no release-tag pipeline for macOS yet (no CI at all —
+    // see CLAUDE.md).
+    Section {
+        Text(Bundle.main.appVersionString)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .center)
+    }
     }
 
     private func startPairing() {
