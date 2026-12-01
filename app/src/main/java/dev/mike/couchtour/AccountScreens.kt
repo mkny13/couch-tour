@@ -294,36 +294,7 @@ fun SyncScreen(vm: PlayerViewModel, nav: NavHostController) {
             }
         }
 
-        pairingResult?.let { result ->
-            Column(Modifier.padding(16.dp)) {
-                Text(
-                    "Enter this code on the other device:",
-                    fontSize = 13.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    result.code,
-                    fontSize = 32.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 4.sp,
-                    modifier = Modifier.padding(vertical = 8.dp)
-                )
-                Text(
-                    "Expires in 10 minutes",
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                // White backing behind the QR itself — the surrounding theme is dark, and a
-                // QR scanner needs real light/dark contrast, not whatever the app's palette is.
-                Surface(color = Color.White, modifier = Modifier.padding(top = 16.dp)) {
-                    Image(
-                        bitmap = remember(result.code) { qrCodeBitmap(result.code) },
-                        contentDescription = "QR code for pairing code ${result.code}",
-                        modifier = Modifier.padding(12.dp).size(200.dp)
-                    )
-                }
-            }
-        }
+        pairingResult?.let { PairingCodeCard(it) }
 
         Button(
             enabled = !busy,
@@ -389,38 +360,7 @@ fun SyncScreen(vm: PlayerViewModel, nav: NavHostController) {
         }
 
         if (paired) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    "Devices",
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.weight(1f)
-                )
-                IconButton(onClick = { refreshKey++ }) {
-                    Icon(Icons.Default.Refresh, "Refresh devices")
-                }
-            }
-            HorizontalDivider()
-            Loaded(devicesState) { list ->
-                list.forEach { device ->
-                    RowItem(
-                        title = device.name + if (device.isSelf) " (this device)" else "",
-                        subtitle = device.platform,
-                        artUrl = null,
-                        trailing = "Revoke",
-                        onClick = {
-                            scope.launch {
-                                runCatching { SyncSession.revoke(device.deviceId) }
-                                refreshKey++
-                            }
-                        }
-                    )
-                }
-            }
+            DeviceListSection(devicesState) { refreshKey++ }
         }
 
         Text(
@@ -432,5 +372,76 @@ fun SyncScreen(vm: PlayerViewModel, nav: NavHostController) {
                 .fillMaxWidth()
                 .padding(top = 24.dp, bottom = 16.dp)
         )
+    }
+}
+
+/** Pairing code, expiry note and QR for the other device to scan. */
+@Composable
+private fun PairingCodeCard(result: PairStartResponse) {
+    Column(Modifier.padding(16.dp)) {
+        Text(
+            "Enter this code on the other device:",
+            fontSize = 13.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            result.code,
+            fontSize = 32.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 4.sp,
+            modifier = Modifier.padding(vertical = 8.dp)
+        )
+        Text(
+            "Expires in 10 minutes",
+            fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        // White backing behind the QR itself — the surrounding theme is dark, and a
+        // QR scanner needs real light/dark contrast, not whatever the app's palette is.
+        Surface(color = Color.White, modifier = Modifier.padding(top = 16.dp)) {
+            Image(
+                bitmap = remember(result.code) { qrCodeBitmap(result.code) },
+                contentDescription = "QR code for pairing code ${result.code}",
+                modifier = Modifier.padding(12.dp).size(200.dp)
+            )
+        }
+    }
+}
+
+/** Paired-device list with refresh and per-device revoke. */
+@Composable
+private fun DeviceListSection(devicesState: Result<List<DeviceInfo>>?, onRefresh: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            "Devices",
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.weight(1f)
+        )
+        IconButton(onClick = { onRefresh() }) {
+            Icon(Icons.Default.Refresh, "Refresh devices")
+        }
+    }
+    HorizontalDivider()
+    Loaded(devicesState) { list ->
+        list.forEach { device ->
+            RowItem(
+                title = device.name + if (device.isSelf) " (this device)" else "",
+                subtitle = device.platform,
+                artUrl = null,
+                trailing = "Revoke",
+                onClick = {
+                    scope.launch {
+                        runCatching { SyncSession.revoke(device.deviceId) }
+                        onRefresh()
+                    }
+                }
+            )
+        }
     }
 }
