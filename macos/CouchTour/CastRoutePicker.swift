@@ -95,93 +95,91 @@ private struct CastRoutePickerMenu: View {
             .padding(8)
             .background(Color.accentColor.opacity(0.12))
             .clipShape(RoundedRectangle(cornerRadius: 8))
-
-            Divider()
         }
     }
 
     private var googleCastSection: some View {
-    // Google Cast Devices
-    VStack(alignment: .leading, spacing: 4) {
-        HStack {
-            Text("Google Cast Devices")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fontWeight(.semibold)
-            Spacer()
-            if player.castDiscovery.devices.isEmpty {
-                ProgressView()
-                    .controlSize(.mini)
-            }
-        }
-
-        if player.castDiscovery.devices.isEmpty {
-            Text("Searching for Cast devices on local network...")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .padding(.vertical, 4)
-        } else {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(player.castDiscovery.devices) { device in
-                        Button {
-                            player.connectCast(to: device)
-                            isPresented = false
-                        } label: {
-                            HStack {
-                                Image(systemName: "tv")
-                                    .foregroundStyle(player.castDeviceName == device.name ? Color.accentColor : Color.secondary)
-                                    .frame(width: 16)
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(device.name)
-                                        .font(.subheadline)
-                                        .foregroundStyle(player.castDeviceName == device.name ? Color.accentColor : Color.primary)
-                                        .lineLimit(1)
-                                    if let model = device.modelName {
-                                        Text(model)
-                                            .font(.caption2)
-                                            .foregroundStyle(.secondary)
-                                            .lineLimit(1)
-                                    }
-                                }
-                                Spacer()
-                                if player.castDeviceName == device.name {
-                                    Image(systemName: "checkmark")
-                                        .foregroundStyle(Color.accentColor)
-                                        .font(.caption)
-                                }
-                            }
-                            .contentShape(Rectangle())
-                            .padding(.vertical, 5)
-                            .padding(.horizontal, 2)
-                        }
-                        .buttonStyle(.plain)
-                    }
+        // Google Cast Devices
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("Google Cast Devices")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fontWeight(.semibold)
+                Spacer()
+                if player.castDiscovery.devices.isEmpty {
+                    ProgressView()
+                        .controlSize(.mini)
                 }
             }
-            .frame(maxHeight: 220)
+
+            if player.castDiscovery.devices.isEmpty {
+                Text("Searching for Cast devices on local network...")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.vertical, 4)
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(player.castDiscovery.devices) { device in
+                            Button {
+                                player.connectCast(to: device)
+                                isPresented = false
+                            } label: {
+                                HStack {
+                                    Image(systemName: "tv")
+                                        .foregroundStyle(player.castDeviceName == device.name ? Color.accentColor : Color.secondary)
+                                        .frame(width: 16)
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(device.name)
+                                            .font(.subheadline)
+                                            .foregroundStyle(player.castDeviceName == device.name ? Color.accentColor : Color.primary)
+                                            .lineLimit(1)
+                                        if let model = device.modelName {
+                                            Text(model)
+                                                .font(.caption2)
+                                                .foregroundStyle(.secondary)
+                                                .lineLimit(1)
+                                        }
+                                    }
+                                    Spacer()
+                                    if player.castDeviceName == device.name {
+                                        Image(systemName: "checkmark")
+                                            .foregroundStyle(Color.accentColor)
+                                            .font(.caption)
+                                    }
+                                }
+                                .contentShape(Rectangle())
+                                .padding(.vertical, 5)
+                                .padding(.horizontal, 2)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                .frame(maxHeight: 220)
+            }
         }
-    }
     }
 
     private var airPlaySection: some View {
-    // AirPlay & System Output
-    VStack(alignment: .leading, spacing: 6) {
-        Text("AirPlay & External Speakers")
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .fontWeight(.semibold)
-
-        HStack {
-            Image(systemName: "airplayaudio")
+        // AirPlay & System Output
+        VStack(alignment: .leading, spacing: 6) {
+            Text("AirPlay & External Speakers")
+                .font(.caption)
                 .foregroundStyle(.secondary)
-            Text("System AirPlay Picker")
-                .font(.subheadline)
-            Spacer()
-            AirRoutePickerView()
-                .frame(width: 32, height: 32)
+                .fontWeight(.semibold)
+
+            HStack {
+                Image(systemName: "airplayaudio")
+                    .foregroundStyle(.secondary)
+                Text("System AirPlay Picker")
+                    .font(.subheadline)
+                Spacer()
+                AirRoutePickerView()
+                    .frame(width: 32, height: 32)
+            }
+            .padding(.vertical, 2)
         }
-        .padding(.vertical, 2)
-    }
     }
 }
