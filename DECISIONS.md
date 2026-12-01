@@ -752,3 +752,6 @@ Amends D324 and the CI audit gate in #828. PR #829 added `npm audit --audit-leve
 - **PR gate & test coverage:** `scripts/checks/check-sync-audit.sh` and its self-test `scripts/checks/test_check_sync_audit.sh` run under the `sync-audit` job in `.github/workflows/checks.yml`, catching regressions on PR branches before merge.
 - **Workflow & package integration:** `.github/workflows/sync-deploy.yml` and `sync/package.json`'s `"audit"` script invoke `scripts/checks/check-sync-audit.sh`, unblocking staging and production deploys on `main`.
 
+
+## D248: compileSdk 37.1 for Compose 1.13 (#858)
+Compose BOM 2026.11.01 pulls Compose 1.13.0, whose AAR metadata requires compiling against API 37.1+ (failing check on #857, `:app:checkDebugAarMetadata`). `app/build.gradle.kts` now uses AGP 9's minor-API syntax, `compileSdk { version = release(37) { minorApiLevel = 1 } }`. `targetSdk` is unchanged (36): the requirement is compile-time only. Lands the #857 bumps (agp 9.5.3, composeBom 2026.11.01, mediarouter 1.9.0, camerax 1.7.0, robolectric 4.18.1, Gradle 9.9.3). CI relies on AGP auto-downloading the 37.1 platform (same mechanism that fetched 37).
