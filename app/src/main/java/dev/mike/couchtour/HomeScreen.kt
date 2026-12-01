@@ -129,291 +129,35 @@ fun HomeScreen(vm: PlayerViewModel, nav: NavHostController) {
         LazyColumn(Modifier.fillMaxSize()) {
             // Date header + "Surprise me" chip
             item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = dateHeader,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 1.6.sp,
-                        color = ledger.textSubtle,
-                        modifier = Modifier.weight(1f)
-                    )
-                    FeedbackButton(
-                        nav = nav,
-                        modifier = Modifier.size(36.dp),
-                        iconSize = 20.dp,
-                        tint = ledger.textMuted
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    SurpriseMeChip(surpriseMeArtists(favoritedArtists, artists?.getOrNull().orEmpty()), nav)
-                }
+                HomeDateHeader(dateHeader, surpriseMeArtists(favoritedArtists, artists?.getOrNull().orEmpty()), nav)
             }
 
             // IN PROGRESS section
             if (recent.isNotEmpty()) {
-                item {
-                    Column(Modifier.testTag(A11yTags.HOME_SECTION_IN_PROGRESS)) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 20.dp, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.clickable { nav.navigate("history") }
-                            ) {
-                                Text(
-                                    text = "IN PROGRESS",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    letterSpacing = 1.2.sp,
-                                    color = ledger.textMuted
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Icon(
-                                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                    contentDescription = "History",
-                                    tint = ledger.textMuted,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                            }
-                            Text(
-                                text = "${recent.size} of $historyCount",
-                                fontSize = 12.sp,
-                                color = ledger.accentIcon,
-                                modifier = Modifier.clickable { nav.navigate("history") }
-                            )
-                        }
-                        GradientHairline(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 20.dp)
-                        )
-                        recent.take(4).forEach { p ->
-                            InProgressLedgerRow(p, vm, nav, Modifier.testTag(A11yTags.homeInProgressRow(p.queueKey)))
-                        }
-                    }
-                }
+                item { InProgressSection(recent, historyCount, vm, nav) }
             }
 
             // NEXT TOUR STOP Card
             if (nextStop != null || favoritedArtists.isNotEmpty()) {
-                val show = nextStop
                 item {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 10.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(ledger.cardSurface)
-                            .border(1.dp, ledger.panelBorder, RoundedCornerShape(10.dp))
-                            .testTag(A11yTags.HOME_SECTION_NEXT_TOUR_STOPS)
-                    ) {
-                        Column {
-                            // Top Amber/Pink hairline
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(2.dp)
-                                    .background(
-                                        Brush.horizontalGradient(
-                                            listOf(Color(0xFFF2A93B), Color(0xFFF06BB0), Color.Transparent)
-                                        )
-                                    )
-                            )
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(start = 14.dp, top = 10.dp, end = 14.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "NEXT TOUR STOP",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    letterSpacing = 1.2.sp,
-                                    color = ledger.textMuted
-                                )
-                                Spacer(Modifier.weight(1f))
-                                val targetPickerArtist = favoritedArtists.firstOrNull { it.key == focusedArtistKey }
-                                    ?: show?.artist
-                                    ?: favoritedArtists.firstOrNull()
-                                if (targetPickerArtist != null) {
-                                    Text(
-                                        text = "Change tour…",
-                                        fontSize = 12.sp,
-                                        color = ledger.textSubtle,
-                                        modifier = Modifier.clickable { tourPickerArtist = targetPickerArtist }
-                                    )
-                                }
-                            }
-                            if (favoritedArtists.isNotEmpty()) {
-                                LazyRow(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    items(favoritedArtists, key = { it.key }) { artist ->
-                                        val selected = (focusedArtistKey ?: show?.artist?.key) == artist.key
-                                        Box(
-                                            modifier = Modifier
-                                                .height(26.dp)
-                                                .clip(RoundedCornerShape(13.dp))
-                                                .background(
-                                                    if (selected) Color(0x299184D9) else Color.Transparent
-                                                )
-                                                .border(
-                                                    1.dp,
-                                                    if (selected) ledger.accentIcon else ledger.controlOutline,
-                                                    RoundedCornerShape(13.dp)
-                                                )
-                                                .clickable { focusedArtistKey = if (focusedArtistKey == artist.key) null else artist.key }
-                                                .padding(horizontal = 11.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text(
-                                                text = artist.name,
-                                                fontSize = 12.sp,
-                                                color = if (selected) ledger.accentTintText else ledger.textSecondary
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                            val nextStopError = nextStopShows.value?.isFailure == true
-                            if (nextStopError) {
-                                Column(
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) {
-                                    Text(
-                                        text = "Couldn't load tour stops.",
-                                        fontSize = 12.sp,
-                                        color = ledger.textSubtle,
-                                        modifier = Modifier.padding(bottom = 8.dp)
-                                    )
-                                    Button(onClick = { nextStopRetry++ }) {
-                                        Text("Retry")
-                                    }
-                                }
-                            } else if (focusedArtistKey != null && show == null) {
-                                val artistName = favoritedArtists.firstOrNull { it.key == focusedArtistKey }?.name.orEmpty()
-                                Text(
-                                    text = "Nothing to catch up on $artistName.",
-                                    fontSize = 12.sp,
-                                    color = ledger.textSubtle,
-                                    modifier = Modifier.padding(start = 14.dp, bottom = 12.dp)
-                                )
-                            }
-                            if (show != null && !nextStopError) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 8.dp)
-                                        .testTag(A11yTags.homeNextTourStopRow("${show.artist.key}-${show.date}")),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .clickable {
-                                                when (show.artist.backend) {
-                                                    Backend.PHISHIN -> nav.navigate("show/${show.date}")
-                                                    Backend.RELISTEN -> nav.navigate("recording/relisten/${show.artist.id}/${show.date}")
-                                                    // Home's in-progress rows are tape shows;
-                                                    // YouTube artists have none.
-                                                    Backend.YOUTUBE -> Unit
-                                                }
-                                            }
-                                    ) {
-                                        Text(
-                                            text = show.artist.name,
-                                            fontSize = 16.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = ledger.textPrimary
-                                        )
-                                        Text(
-                                            text = show.date,
-                                            fontSize = 14.sp,
-                                            color = ledger.textSecondary,
-                                            modifier = Modifier.padding(top = 1.dp)
-                                        )
-                                        val subtitle = listOfNotNull(
-                                            show.where.ifBlank { null },
-                                            show.tourName
-                                        ).joinToString(" · ")
-                                        Text(
-                                            text = subtitle,
-                                            fontSize = 12.sp,
-                                            color = ledger.textSubtle,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    if (show.rating > 0.0) {
-                                        Text(
-                                            text = "★ ${"%.1f".format(java.util.Locale.US, show.rating)}",
-                                            fontSize = 12.sp,
-                                            color = ledger.ratingAmber,
-                                            modifier = Modifier.padding(horizontal = 8.dp)
-                                        )
-                                    }
-                                    CircularPlayButton(
-                                        isPlaying = false,
-                                        onClick = { vm.playNextTourStop(show) },
-                                        size = 34.dp,
-                                        iconSize = 16.dp
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    NextTourStopCard(
+                        show = nextStop,
+                        favoritedArtists = favoritedArtists,
+                        focusedArtistKey = focusedArtistKey,
+                        nextStopError = nextStopShows.value?.isFailure == true,
+                        onFocusArtist = { focusedArtistKey = it },
+                        onChangeTour = { tourPickerArtist = it },
+                        onRetry = { nextStopRetry++ },
+                        vm = vm,
+                        nav = nav,
+                    )
                 }
             }
 
             // DISCOVER section
             loadedWithRetry(discover, onRetry = { discoverRetry++ }) { shows ->
                 if (shows.isNotEmpty()) {
-                    item {
-                        Column(Modifier.testTag(A11yTags.HOME_SECTION_DISCOVER)) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 6.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "DISCOVER",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    letterSpacing = 1.2.sp,
-                                    color = ledger.textMuted
-                                )
-                                Text(
-                                    text = "${shows.size} ${plural(shows.size, "show")}",
-                                    fontSize = 12.sp,
-                                    color = ledger.textSubtle
-                                )
-                            }
-                            GradientHairline(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 20.dp)
-                            )
-                            shows.forEach { show ->
-                                DiscoverLedgerRow(show, nav, Modifier.testTag(A11yTags.homeDiscoverRow("${show.artist.key}-${show.date}")))
-                            }
-                        }
-                    }
+                    item { DiscoverSection(shows, nav) }
                 }
             }
 
@@ -574,6 +318,300 @@ fun HomeScreen(vm: PlayerViewModel, nav: NavHostController) {
             )
         }
     }
+}
+
+@Composable
+private fun HomeDateHeader(dateHeader: String, surpriseArtists: List<ArtistRef>, nav: NavHostController) {
+    val ledger = LocalLedgerColors.current
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = dateHeader,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 1.6.sp,
+                color = ledger.textSubtle,
+                modifier = Modifier.weight(1f)
+            )
+            FeedbackButton(
+                nav = nav,
+                modifier = Modifier.size(36.dp),
+                iconSize = 20.dp,
+                tint = ledger.textMuted
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            SurpriseMeChip(surpriseArtists, nav)
+        }
+}
+
+@Composable
+private fun InProgressSection(recent: List<Progress>, historyCount: Int, vm: PlayerViewModel, nav: NavHostController) {
+    val ledger = LocalLedgerColors.current
+            Column(Modifier.testTag(A11yTags.HOME_SECTION_IN_PROGRESS)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.clickable { nav.navigate("history") }
+                    ) {
+                        Text(
+                            text = "IN PROGRESS",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 1.2.sp,
+                            color = ledger.textMuted
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Icon(
+                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = "History",
+                            tint = ledger.textMuted,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                    Text(
+                        text = "${recent.size} of $historyCount",
+                        fontSize = 12.sp,
+                        color = ledger.accentIcon,
+                        modifier = Modifier.clickable { nav.navigate("history") }
+                    )
+                }
+                GradientHairline(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                )
+                recent.take(4).forEach { p ->
+                    InProgressLedgerRow(p, vm, nav, Modifier.testTag(A11yTags.homeInProgressRow(p.queueKey)))
+                }
+            }
+}
+
+@Composable
+private fun NextTourStopCard(
+    show: ShowSummary?,
+    favoritedArtists: List<ArtistRef>,
+    focusedArtistKey: String?,
+    nextStopError: Boolean,
+    onFocusArtist: (String?) -> Unit,
+    onChangeTour: (ArtistRef) -> Unit,
+    onRetry: () -> Unit,
+    vm: PlayerViewModel,
+    nav: NavHostController,
+) {
+    val ledger = LocalLedgerColors.current
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 10.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(ledger.cardSurface)
+                    .border(1.dp, ledger.panelBorder, RoundedCornerShape(10.dp))
+                    .testTag(A11yTags.HOME_SECTION_NEXT_TOUR_STOPS)
+            ) {
+                Column {
+                    // Top Amber/Pink hairline
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(2.dp)
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(Color(0xFFF2A93B), Color(0xFFF06BB0), Color.Transparent)
+                                )
+                            )
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 14.dp, top = 10.dp, end = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "NEXT TOUR STOP",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 1.2.sp,
+                            color = ledger.textMuted
+                        )
+                        Spacer(Modifier.weight(1f))
+                        val targetPickerArtist = favoritedArtists.firstOrNull { it.key == focusedArtistKey }
+                            ?: show?.artist
+                            ?: favoritedArtists.firstOrNull()
+                        if (targetPickerArtist != null) {
+                            Text(
+                                text = "Change tour…",
+                                fontSize = 12.sp,
+                                color = ledger.textSubtle,
+                                modifier = Modifier.clickable { onChangeTour(targetPickerArtist) }
+                            )
+                        }
+                    }
+                    if (favoritedArtists.isNotEmpty()) {
+                        LazyRow(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            items(favoritedArtists, key = { it.key }) { artist ->
+                                val selected = (focusedArtistKey ?: show?.artist?.key) == artist.key
+                                Box(
+                                    modifier = Modifier
+                                        .height(26.dp)
+                                        .clip(RoundedCornerShape(13.dp))
+                                        .background(
+                                            if (selected) Color(0x299184D9) else Color.Transparent
+                                        )
+                                        .border(
+                                            1.dp,
+                                            if (selected) ledger.accentIcon else ledger.controlOutline,
+                                            RoundedCornerShape(13.dp)
+                                        )
+                                        .clickable { onFocusArtist(if (focusedArtistKey == artist.key) null else artist.key) }
+                                        .padding(horizontal = 11.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = artist.name,
+                                        fontSize = 12.sp,
+                                        color = if (selected) ledger.accentTintText else ledger.textSecondary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (nextStopError) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                text = "Couldn't load tour stops.",
+                                fontSize = 12.sp,
+                                color = ledger.textSubtle,
+                                modifier = Modifier.padding(bottom = 8.dp)
+                            )
+                            Button(onClick = { onRetry() }) {
+                                Text("Retry")
+                            }
+                        }
+                    } else if (focusedArtistKey != null && show == null) {
+                        val artistName = favoritedArtists.firstOrNull { it.key == focusedArtistKey }?.name.orEmpty()
+                        Text(
+                            text = "Nothing to catch up on $artistName.",
+                            fontSize = 12.sp,
+                            color = ledger.textSubtle,
+                            modifier = Modifier.padding(start = 14.dp, bottom = 12.dp)
+                        )
+                    }
+                    if (show != null && !nextStopError) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 8.dp)
+                                .testTag(A11yTags.homeNextTourStopRow("${show.artist.key}-${show.date}")),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable {
+                                        when (show.artist.backend) {
+                                            Backend.PHISHIN -> nav.navigate("show/${show.date}")
+                                            Backend.RELISTEN -> nav.navigate("recording/relisten/${show.artist.id}/${show.date}")
+                                            // Home's in-progress rows are tape shows;
+                                            // YouTube artists have none.
+                                            Backend.YOUTUBE -> Unit
+                                        }
+                                    }
+                            ) {
+                                Text(
+                                    text = show.artist.name,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = ledger.textPrimary
+                                )
+                                Text(
+                                    text = show.date,
+                                    fontSize = 14.sp,
+                                    color = ledger.textSecondary,
+                                    modifier = Modifier.padding(top = 1.dp)
+                                )
+                                val subtitle = listOfNotNull(
+                                    show.where.ifBlank { null },
+                                    show.tourName
+                                ).joinToString(" · ")
+                                Text(
+                                    text = subtitle,
+                                    fontSize = 12.sp,
+                                    color = ledger.textSubtle,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (show.rating > 0.0) {
+                                Text(
+                                    text = "★ ${"%.1f".format(java.util.Locale.US, show.rating)}",
+                                    fontSize = 12.sp,
+                                    color = ledger.ratingAmber,
+                                    modifier = Modifier.padding(horizontal = 8.dp)
+                                )
+                            }
+                            CircularPlayButton(
+                                isPlaying = false,
+                                onClick = { vm.playNextTourStop(show) },
+                                size = 34.dp,
+                                iconSize = 16.dp
+                            )
+                        }
+                    }
+                }
+            }
+}
+
+@Composable
+private fun DiscoverSection(shows: List<ShowSummary>, nav: NavHostController) {
+    val ledger = LocalLedgerColors.current
+                Column(Modifier.testTag(A11yTags.HOME_SECTION_DISCOVER)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "DISCOVER",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 1.2.sp,
+                            color = ledger.textMuted
+                        )
+                        Text(
+                            text = "${shows.size} ${plural(shows.size, "show")}",
+                            fontSize = 12.sp,
+                            color = ledger.textSubtle
+                        )
+                    }
+                    GradientHairline(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp)
+                    )
+                    shows.forEach { show ->
+                        DiscoverLedgerRow(show, nav, Modifier.testTag(A11yTags.homeDiscoverRow("${show.artist.key}-${show.date}")))
+                    }
+                }
 }
 
 @Composable
