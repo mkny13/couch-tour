@@ -163,7 +163,6 @@ object SyncApi {
             raw.toHttpUrlOrNull()
         }
         val target = parsedOverride ?: defaultUrl.toHttpUrl()
-        val targetHost = target.host
         baseUrl = target
 
         // A token with no recorded host predates host tracking, so it was issued by production.
