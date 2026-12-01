@@ -42,95 +42,103 @@ struct CouchTourApp: App {
             .preferredColorScheme(appModel.themeSettings.themeMode.colorScheme)
         }
         .commands {
-            CommandGroup(after: .appInfo) {
-                Button("Check for Updates...") {
-                    appModel.checkForUpdates()
-                }
-                .disabled(!appModel.updater.canCheckForUpdates)
+            commands
+        }
+
+        settingsScene
+    }
+
+    @CommandsBuilder private var commands: some Commands {
+        CommandGroup(after: .appInfo) {
+            Button("Check for Updates...") {
+                appModel.checkForUpdates()
             }
+            .disabled(!appModel.updater.canCheckForUpdates)
+        }
 
-            CommandGroup(after: .sidebar) {
-                Button(appModel.showNowPlaying ? "Hide Now Playing" : "Show Now Playing") {
-                    appModel.showNowPlaying.toggle()
-                }
-                .keyboardShortcut("i", modifiers: [.command, .option])
-
-                // Focuses the toolbar's search field. The field is always visible in the
-                // center pane toolbar, so this does not have to navigate anywhere first — it
-                // sets a flag that ThreePaneRootView consumes to focus the field (`Commands`
-                // can't reach a `@FocusState` directly).
-                Button("Find") {
-                    appModel.focusSearchField = true
-                }
-                .keyboardShortcut("f", modifiers: .command)
+        CommandGroup(after: .sidebar) {
+            Button(appModel.showNowPlaying ? "Hide Now Playing" : "Show Now Playing") {
+                appModel.showNowPlaying.toggle()
             }
+            .keyboardShortcut("i", modifiers: [.command, .option])
 
-            // The one thing a visible list of destinations was actually good for: jumping
-            // straight across the app. Now invisible chrome, which costs nothing, and it
-            // covers the only real regression from removing the sidebar — a cross-section
-            // jump otherwise routes through Home (D203).
-            CommandGroup(after: .toolbar) {
-                Divider()
-                Button("Home") { appModel.jump(to: nil) }
-                    .keyboardShortcut("1", modifiers: .command)
-                Button("Artists") { appModel.jump(to: .artists) }
-                    .keyboardShortcut("2", modifiers: .command)
-                Button("Listening") { appModel.jump(to: .listening) }
-                    .keyboardShortcut("3", modifiers: .command)
-                Button("Playlists") { appModel.jump(to: .playlists) }
-                    .keyboardShortcut("4", modifiers: .command)
+            // Focuses the toolbar's search field. The field is always visible in the
+            // center pane toolbar, so this does not have to navigate anywhere first — it
+            // sets a flag that ThreePaneRootView consumes to focus the field (`Commands`
+            // can't reach a `@FocusState` directly).
+            Button("Find") {
+                appModel.focusSearchField = true
             }
+            .keyboardShortcut("f", modifiers: .command)
+        }
 
-            CommandMenu("Playback") {
-                Button(player.isPlaying ? "Pause" : "Play") {
-                    player.togglePlayPause()
-                }
-                // Space is handled by Player's local NSEvent monitor (D177), not a
-                // Command keyboardShortcut — SwiftUI never delivers bare Space to a
-                // menu action when a List has focus, which is almost always. Keeping a
-                // .keyboardShortcut(.space) here would also steal the key from Search.
+        // The one thing a visible list of destinations was actually good for: jumping
+        // straight across the app. Now invisible chrome, which costs nothing, and it
+        // covers the only real regression from removing the sidebar — a cross-section
+        // jump otherwise routes through Home (D203).
+        CommandGroup(after: .toolbar) {
+            Divider()
+            Button("Home") { appModel.jump(to: nil) }
+                .keyboardShortcut("1", modifiers: .command)
+            Button("Artists") { appModel.jump(to: .artists) }
+                .keyboardShortcut("2", modifiers: .command)
+            Button("Listening") { appModel.jump(to: .listening) }
+                .keyboardShortcut("3", modifiers: .command)
+            Button("Playlists") { appModel.jump(to: .playlists) }
+                .keyboardShortcut("4", modifiers: .command)
+        }
 
+        CommandMenu("Playback") {
+            Button(player.isPlaying ? "Pause" : "Play") {
+                player.togglePlayPause()
+            }
+            // Space is handled by Player's local NSEvent monitor (D177), not a
+            // Command keyboardShortcut — SwiftUI never delivers bare Space to a
+            // menu action when a List has focus, which is almost always. Keeping a
+            // .keyboardShortcut(.space) here would also steal the key from Search.
+
+            Divider()
+
+            // Command-modified rather than the bare arrow keys browse already uses for
+            // list navigation, so the two don't collide.
+            Button("Next Track") {
+                player.skipToNext()
+            }
+            .keyboardShortcut(.rightArrow, modifiers: .command)
+            .disabled((player.currentIndex ?? -1) >= player.tracks.count - 1)
+
+            Button("Previous Track") {
+                player.skipToPrevious()
+            }
+            .keyboardShortcut(.leftArrow, modifiers: .command)
+            .disabled((player.currentIndex ?? 0) == 0)
+
+            Divider()
+
+            Toggle("Skip Filler Tracks", isOn: Binding(
+                get: { appModel.playbackSettings.skipFiller },
+                set: { appModel.playbackSettings.skipFiller = $0 }
+            ))
+
+            if player.isCasting {
                 Divider()
-
-                // Command-modified rather than the bare arrow keys browse already uses for
-                // list navigation, so the two don't collide.
-                Button("Next Track") {
-                    player.skipToNext()
-                }
-                .keyboardShortcut(.rightArrow, modifiers: .command)
-                .disabled((player.currentIndex ?? -1) >= player.tracks.count - 1)
-
-                Button("Previous Track") {
-                    player.skipToPrevious()
-                }
-                .keyboardShortcut(.leftArrow, modifiers: .command)
-                .disabled((player.currentIndex ?? 0) == 0)
-
-                Divider()
-
-                Toggle("Skip Filler Tracks", isOn: Binding(
-                    get: { appModel.playbackSettings.skipFiller },
-                    set: { appModel.playbackSettings.skipFiller = $0 }
-                ))
-
-                if player.isCasting {
-                    Divider()
-                    Button("Disconnect Cast (\(player.castDeviceName ?? "Device"))") {
-                        player.disconnectCast()
-                    }
+                Button("Disconnect Cast (\(player.castDeviceName ?? "Device"))") {
+                    player.disconnectCast()
                 }
             }
         }
+    }
 
-        // ⌘, opens this — declaring the scene is all it takes, no Commands entry needed.
-        // Sync used to be a sidebar section (ThreePaneThreePaneRootView.swift); it's the only settings-like
-        // surface the app has, so it moved here rather than duplicating the form in both
-        // places (D171). Account (#57) joined it as a second tab rather than a third sidebar
-        // section or its own window, same reasoning. Playback settings (#49) forms the third tab.
-        //
-        // The selection binding is what lets Home's Settings & status tiles land on the form
-        // they name (D203): each tile sets `settingsTab` and then opens this window, replacing
-        // the duplicate Account and Sync sheets Home used to carry (superseding D197).
+    // ⌘, opens this — declaring the scene is all it takes, no Commands entry needed.
+    // Sync used to be a sidebar section (ThreePaneThreePaneRootView.swift); it's the only settings-like
+    // surface the app has, so it moved here rather than duplicating the form in both
+    // places (D171). Account (#57) joined it as a second tab rather than a third sidebar
+    // section or its own window, same reasoning. Playback settings (#49) forms the third tab.
+    //
+    // The selection binding is what lets Home's Settings & status tiles land on the form
+    // they name (D203): each tile sets `settingsTab` and then opens this window, replacing
+    // the duplicate Account and Sync sheets Home used to carry (superseding D197).
+    private var settingsScene: some Scene {
         Settings {
             TabView(selection: $appModel.settingsTab) {
                 PlaybackSettingsView(
