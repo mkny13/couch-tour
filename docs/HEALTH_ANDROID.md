@@ -1,117 +1,91 @@
-# Codebase health: Android client (#488, part of #487)
+# Codebase health: Android client (#859, part of #856)
 
-Scope: `app/src/main/java/dev/mike/couchtour/` (the `:app` module). Security was
-audited separately (#475/#476); macOS and sync are sibling sub-issues. This is
-the Android counterpart to `docs/HEALTH_SYNC_SCRIPTS.md`. Next pass: diff
-against this file.
+Scope: `app/src/main/java/dev/mike/couchtour/` (the `:app` module). Audited files:
+`MainActivity`, `ShowScreens`, `CatalogScreens`, `HomeScreen`, `LibraryScreens`,
+`AccountScreens`, `PlaybackService`, `PlayerViewModel`, `Sync`, `Artwork`. macOS and
+sync/scripts are sibling sub-issues. Previous pass: #488. Next pass: diff against this file.
+
+## Changes since #488
+
+- `MainActivity.kt` (4835 lines then, 1224 now) was split into `ShowScreens.kt`,
+  `CatalogScreens.kt`, `HomeScreen.kt`, `LibraryScreens.kt` and `AccountScreens.kt` (the
+  follow-up #495 landed). `Sync.kt` grew from ~640 to ~840 lines.
+- Every #488 finding re-checked: the `lifecycleScope` fix (`MainActivity.kt:133`), the
+  `PlayerViewModel` dead-branch removal and the `PlayerViewModel.refresh()` /
+  `PlaybackService.onCreate()` splits are all still in place.
+- #494 (deprecated-API / KTX modernization) remains out of scope.
 
 ## Leaks
 
 Method: grepped `app/src/main` for `Cursor`, `openInputStream`/`openOutputStream`,
-`FileInputStream`/`FileOutputStream`, OkHttp `Response`/`ResponseBody`,
-`MediaMetadataRetriever`, un-`use`d `Closeable` values, and coroutine scopes /
-listeners not tied to or cleared by a lifecycle.
+`FileInputStream`/`FileOutputStream`, `.execute()`, `MediaMetadataRetriever`,
+`ParcelFileDescriptor`, `openFileInput`, `CoroutineScope(`, `addListener`, `registerReceiver`.
 
 | Where | Finding | Action |
 |---|---|---|
-| `MainActivity.kt:167` | `CoroutineScope(Dispatchers.IO).launch { SyncSession.sync(...) }` created inline in `onCreate` with no handle and never cancelled. Captures `this@MainActivity`, so a slow/destroyed launch could leak the Activity until the coroutine finished. | **Fixed** → `lifecycleScope.launch(Dispatchers.IO) {...}`, which is cancelled when the Activity is destroyed (the right lifecycle hook for a launch-time catch-up sync). |
-| `Api.kt:207`, `Relisten.kt:413`, `YouTubeStreams.kt:99`, `VolumeLeveler.kt:275`, `Sync.kt:219` | OkHttp `newCall(...).execute()` | None needed — every call is wrapped in `.use { resp -> ... }`, so the response body is drained/closed. |
-| `DiagnosticsLog.kt:190,204`; `Relisten.kt:415` | `FileOutputStream` / buffered readers | None needed — all opened with `.use {}`. |
-| `Qr.kt:117-133` | CameraX `ImageAnalysis` analyzer | None needed — `ImageProxy` is closed on every path: the early-return path (line 120) and `addOnCompleteListener { proxy.close() }` (133), which fires on both success and failure. |
-| `PlayerViewModel.kt:130` | `MediaController.addListener(object : Player.Listener)` | None needed — `onCleared()` calls `controller?.release()`, which detaches the controller's listeners; `refresh()` also no-ops once `controller` is null. |
-| `PlaybackService.kt:118,283,406,764` | Service `scope` + `playerListener` on local + cast players | None needed — `onDestroy()` calls `scope.cancel()`, releases both players (`localPlayer?.release()`, `castPlayer?.release()` clears their listeners), nulls `castPlayer`. |
-| `Sync.kt:634` | `internal var debounceScope = CoroutineScope(Dispatchers.IO)` | Left + why — process-global singleton by design (a debounce in flight outlives the triggering component); the single `pushJob` is cancelled/replaced on each `requestDebouncedPush`. Documented by the existing comment; not a leak. |
-| `CrashCapture.kt:52`, `CouchTourApp.kt:35` | `CoroutineScope(Dispatchers.IO)` default-param for one-shot reads | Left + why — fires a single short read, returns the `Job`, and is then unreachable (no retained scope). Completes and is GC'd; not a long-lived leak. |
-| `app/src/main` (all files) | `Cursor` / `MediaMetadataRetriever` / open streams | None needed — `Cursor` appears only in a comment (`Sync.kt:571`); no `MediaMetadataRetriever`, `openFileInput`, or un-`use`d stream usage exists. |
+| `Api.kt:207`, `Relisten.kt:415`, `YouTube.kt:117`, `YouTubeStreams.kt:99`, `VolumeLeveling.kt:279,288`, `Sync.kt:235` | OkHttp `.execute()` | Left: every call is wrapped in `.use {}`. |
+| `DiagnosticsLog.kt:190,204` | `FileOutputStream` | Left: opened with `.use {}`. |
+| `Qr.kt:112` | CameraX `addListener` / `ImageAnalysis` | Left: `ImageProxy` is closed on every path. |
+| `PlayerViewModel.kt:140,150` | `MediaController` future listener and `Player.Listener` | Left: `onCleared()` calls `controller?.release()`, which drops the listeners. The future listener is guarded with `runCatching`. |
+| `PlaybackService.kt:128,264,445` | service `scope`, `playerListener` on local and cast players | Left: `onDestroy()` cancels `scope` and releases both players. |
+| `MainActivity.kt:133` | launch-time catch-up sync | Left: `lifecycleScope.launch` (the #488 fix still holds). |
+| `Sync.kt:702` | `debounceScope = CoroutineScope(Dispatchers.IO)` | Left: process-global debounce by design; the single `pushJob` is cancelled and replaced on each request. |
+| `CrashCapture.kt:52`, `CouchTourApp.kt:35`, `FeedbackButton.kt:145` | `CoroutineScope(Dispatchers.IO)` default parameters | Left: one-shot work, no retained scope. These files are outside this pass's edit list. |
+| all of `app/src/main` | `Cursor`, `MediaMetadataRetriever`, `ParcelFileDescriptor`, `openInputStream`, `registerReceiver` | None present. |
 
-No leaks remain in the scanned surfaces; the one real one (`MainActivity:167`)
-is fixed.
+No leaks found; nothing needed fixing this pass.
 
 ## Dead code
 
-Method: fresh scan of every `private`/`internal` declaration in `app/src/main`
-for ones referenced only at their own declaration (declaration-only), plus a
-check of every item from the earlier `android_dead_code_audit.md`.
-
-The audit's Section 1 (dead code) was already resolved by prior passes (#218,
-#223): all seven flagged composables (`SurpriseMeButton`, `AnniversaryCard`,
-`ResumeCard`, `ArtworkBox`, `AudioQualityBadge`, `ProgressBarOverlay`,
-`LedgerToggle`), the `ShowSortMode` companion aliases (`DATE`/`RATING`/
-`TRENDING_7D`/`TRENDING_30D`), the `RelistenPopularityWindow` aliases
-(`w48h`/`w7d`/`w30d`), the `ArtistTourPreferenceDao` unused queries, and the
-test-only functions (`currentUser`, `positionAt`, `toTag`, `historyFor`) are no
-longer declared. Verified by grep: none of these names appear as a declaration
-anywhere in `app/src`.
-
-This pass removed the two genuinely-dead references that were still present:
+Method: for every top-level and private function, composable, class, object and property in
+the ten audited files, counted whole-word occurrences across `app/src`; anything with a
+single occurrence (its declaration) was a candidate.
 
 | Where | Finding | Action |
 |---|---|---|
-| `Artwork.kt:915` | KDoc on `MediumArtworkOverlay` still enumerated the then-deleted `AnniversaryCard` and `ResumeCard`. | Removed the dead names from the KDoc. |
-| `PlayerViewModel.kt:303-304` (`playNextTourStop`) | `val show = PhishInApi.show(...)` followed by `if (show != null) playShow(show)`; `PhishInApi.show` returns non-null `Show`, so the null check is a dead always-true branch (the compiler flagged it as a warning). | Removed the dead branch → `playShow(PhishInApi.show(summary.date))`. Compiler-verified: compiles only if `show` is non-null. |
+| `Sync.kt:166` | `val targetHost = target.host`, never read | **Removed.** `grep -rn targetHost app/src` returns 0 matches. |
 
-Post-cleanup, every removed declaration is gone from `app/src` (grep confirms
-none of `SurpriseMeButton`/`AnniversaryCard`/`ResumeCard`/`ArtworkBox`/
-`AudioQualityBadge`/`ProgressBarOverlay`/`LedgerToggle` is declared anywhere;
-the `ArtistTourPreferenceDao.getPreferenceFlow(artistKey)`,
-`getAllPreferencesSync`, and `clearAll` queries are absent; `currentUser`,
-`positionAt`, `toTag`, `historyFor` are absent).
-
-The audit's Section 3 (deprecated-API / KTX modernization: `Uri.parse` →
-`.toUri()`, `prefs.edit()…apply()` → `prefs.edit { }`, `Bitmap` KTX operator
-overloads, Media3 `@OptIn(UnstableApi)`, CameraX `@OptIn(ExperimentalGetImage)`,
-`modifier`-first Compose ordering, `data_extraction_rules.xml`,
-`mipmap-anydpi/` de-qualifier, `MEDIA_PLAY_FROM_SEARCH` intent filter) is
-still valid but explicitly **out of scope** for this pass (deprecated-API
-upgrades are listed under Out of scope). Carried forward as a separate issue —
-see #494.
+All #488 removals (`SurpriseMeButton`, `AnniversaryCard`, `ResumeCard`, `ArtworkBox`,
+`AudioQualityBadge`, `ProgressBarOverlay`, `LedgerToggle`, etc.) are still absent.
 
 ## Complexity
 
-Method: profiled the four target files (`MainActivity.kt`, `PlayerViewModel.kt`,
-`PlaybackService.kt`, `Sync.kt`) by brace depth to rank functions by body
-length; nesting is bounded by Compose state reads and `when` chains. Splits use
-extract-function + early returns only; no logic or behavior change, and all
-"why" comments were preserved (then re-attached to the helpers they describe).
+Method: ranked every function in the audited files by line span (declaration to closing
+brace). Splits are extract-function only: no logic or UI change, and the *why* comments
+moved with their code.
 
 ### Splits performed
 
 | Function (was) | File | Extracted helpers | Result |
 |---|---|---|---|
-| `refresh()` (133 lines) | `PlayerViewModel.kt:140` | `resolveIdentity` (queue-key + fallback identity), `queueTracks` (queue item mapping), `schedulePostShowPrompt` (end-of-show tour-stop prompt; early return on `!STATE_ENDED`) | 133 → 62 lines |
-| `onCreate()` (119 lines) | `PlaybackService.kt:184` | `buildLocalPlayer()` (ExoPlayer + leveling-rendering factory), `startProgressSaver()` (5s progress-save loop) | 119 → 81 lines |
+| `HomeScreen` (512 lines) | `HomeScreen.kt:68` | `HomeDateHeader`, `InProgressSection`, `NextTourStopCard`, `DiscoverSection` (private composables; state stays in `HomeScreen`, passed as params/callbacks) | 512 → 256 |
+| `SyncScreen` (236 lines) | `AccountScreens.kt:202` | `PairingCodeCard`, `DeviceListSection` | 236 → 178 |
 
-Both functions dropped out of the longest-function ranking; `Sync.kt`'s `sync()`
-(78 lines) was reviewed and left intact (already small and single-purpose).
-
-### Top 10 longest functions (after this pass, approximate lines)
+### Top 10 longest functions (after this pass)
 
 | # | Function | File | Lines |
 |---|---|---|---|
-| 1 | `HomeScreen` | `MainActivity.kt` | 505 |
-| 2 | `SyncScreen` | `MainActivity.kt` | 234 |
-| 3 | `SearchResultsList` | `MainActivity.kt` | 223 |
-| 4 | `ShowHeader` | `MainActivity.kt` | 222 |
-| 5 | `RecordingHeader` | `MainActivity.kt` | 212 |
-| 6 | `LocalPlaylistScreen` | `MainActivity.kt` | 132 |
-| 7 | `InProgressLedgerRow` | `MainActivity.kt` | 128 |
-| 8 | `YouTubeVideoScreen` | `MainActivity.kt` | 124 |
-| 9 | `ArtistShowsScreen` | `MainActivity.kt` | 120 |
-| 10 | `TourPickerDialog` | `MainActivity.kt` | 114 |
+| 1 | `HomeScreen` | `HomeScreen.kt:68` | 256 |
+| 2 | `drawProceduralCassette` | `Artwork.kt:570` | 242 |
+| 3 | `SearchResultsList` | `MainActivity.kt:479` | 234 |
+| 4 | `ShowHeader` | `ShowScreens.kt:711` | 230 |
+| 5 | `RecordingHeader` | `ShowScreens.kt:245` | 213 |
+| 6 | `NextTourStopCard` | `HomeScreen.kt:400` | 183 |
+| 7 | `SyncScreen` | `AccountScreens.kt:202` | 178 |
+| 8 | `App` | `MainActivity.kt:163` | 162 |
+| 9 | `LocalPlaylistScreen` | `LibraryScreens.kt:247` | 134 |
+| 10 | `InProgressLedgerRow` | `HomeScreen.kt:667` | 130 |
 
-Test-only functions and the `MainActivity` journey wrappers are excluded. The
-five largest entries are `@Composable` screens; splitting them (extracting
-sub-composables) is out of scope for a no-behavior-change pass and is tracked
-separately as a `MainActivity` file split — see #495.
+Left: `drawProceduralCassette` is a linear Canvas drawing routine; `SearchResultsList`,
+`ShowHeader` and `RecordingHeader` are the next candidates for a later pass.
+`NextTourStopCard` was extracted whole and is itself a candidate for a further split.
 
 ## Follow-up issues
 
-- #494 — Deprecated-API / KTX modernization (the audit's Section 3; out of scope here).
-- #495 — Split `MainActivity.kt` (4835 lines) into multiple files / sub-composables.
+- #494 — Deprecated-API / KTX modernization (out of scope here).
 
 ## Verification
 
 `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./gradlew testDebugUnitTest`
-passes (BUILD SUCCESSFUL; the previously-flagged always-true `show != null`
-warning is gone after the dead-branch removal). `android_dead_code_audit.md`
-was removed.
+passes after the changes. The split screens (Home, Sync) are Compose-only restructures with
+no UI test coverage of their own; give them a quick look on the next beta.
