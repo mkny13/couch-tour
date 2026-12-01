@@ -178,6 +178,125 @@ def cmd_drop_version(args):
     sys.exit(0)
 
 
+def verify_duplicate_group(ver, dup_list, repo, b64_pubkey):
+    """Pick the one item of a duplicate-version group whose enclosure matches the
+    published release asset and whose signature verifies. Exits 1 on any failure.
+    Returns (chosen_item, b64_pubkey); the key is fetched lazily and reused."""
+    # Derive tag and asset name from enclosure URL
+    # e.g. https://github.com/mkny13/couch-tour/releases/download/v0.99/CouchTour-v0.99.zip
+    first_url = None
+    for it in dup_list:
+        if it.url:
+            first_url = it.url
+            break
+
+    if not first_url:
+        print(f"ERROR: No enclosure URL found for duplicate version {ver}", file=sys.stderr)
+        sys.exit(1)
+
+    m = re.search(r"/releases/download/([^/]+)/([^/]+)$", first_url)
+    if not m:
+        print(f"ERROR: Cannot parse tag and asset name from enclosure URL: {first_url}", file=sys.stderr)
+        sys.exit(1)
+
+    tag = m.group(1)
+    asset_name = m.group(2)
+
+    # Query gh api for release metadata
+    api_cmd = ["gh", "api", f"repos/{repo}/releases/tags/{tag}"]
+    res = subprocess.run(api_cmd, capture_output=True, text=True)
+    if res.returncode != 0:
+        print(f"ERROR: 'gh api' failed for tag {tag}: {res.stderr.strip()}", file=sys.stderr)
+        sys.exit(1)
+
+    try:
+        rel_data = json.loads(res.stdout)
+    except json.JSONDecodeError as e:
+        print(f"ERROR: Failed to parse GitHub API JSON for tag {tag}: {e}", file=sys.stderr)
+        sys.exit(1)
+
+    assets = rel_data.get("assets", [])
+    matched_asset = None
+    for a in assets:
+        if a.get("name") == asset_name:
+            matched_asset = a
+            break
+
+    if not matched_asset:
+        print(f"ERROR: Asset {asset_name} not found in release {tag} on {repo}", file=sys.stderr)
+        sys.exit(1)
+
+    asset_size = matched_asset.get("size")
+    if asset_size is None:
+        print(f"ERROR: Asset {asset_name} in release {tag} has no size field", file=sys.stderr)
+        sys.exit(1)
+
+    # Match items by enclosure length
+    matching_items = [it for it in dup_list if it.length == asset_size]
+    if len(matching_items) != 1:
+        print(
+            f"ERROR: Expected exactly 1 item matching asset size {asset_size} for version {ver}, "
+            f"found {len(matching_items)} (items lengths: {[it.length for it in dup_list]})",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    chosen_item = matching_items[0]
+    if not chosen_item.signature:
+        print(f"ERROR: Matching item for version {ver} has no sparkle:edSignature", file=sys.stderr)
+        sys.exit(1)
+
+    # Verify signature against SUPublicEDKey
+    if b64_pubkey is None:
+        b64_pubkey = get_public_ed_key()
+
+    der_prefix = bytes.fromhex("302a300506032b6570032100")
+    der_key = der_prefix + base64.b64decode(b64_pubkey)
+    raw_sig = base64.b64decode(chosen_item.signature)
+
+    with tempfile.TemporaryDirectory() as td:
+        key_file = os.path.join(td, "pub.der")
+        sig_file = os.path.join(td, "sig.bin")
+        with open(key_file, "wb") as f:
+            f.write(der_key)
+        with open(sig_file, "wb") as f:
+            f.write(raw_sig)
+
+        # Download asset using gh release download
+        dl_cmd = ["gh", "release", "download", tag, "--pattern", asset_name, "--repo", repo, "--dir", td, "--clobber"]
+        dl_res = subprocess.run(dl_cmd, capture_output=True, text=True)
+        if dl_res.returncode != 0:
+            print(f"ERROR: Failed to download asset {asset_name} for tag {tag}: {dl_res.stderr.strip()}", file=sys.stderr)
+            sys.exit(1)
+
+        asset_file = os.path.join(td, asset_name)
+        if not os.path.isfile(asset_file):
+            print(f"ERROR: Downloaded asset file not found at {asset_file}", file=sys.stderr)
+            sys.exit(1)
+
+        # Verify with openssl
+        verify_cmd = [
+            "openssl",
+            "pkeyutl",
+            "-verify",
+            "-pubin",
+            "-rawin",
+            "-keyform",
+            "DER",
+            "-inkey",
+            key_file,
+            "-in",
+            asset_file,
+            "-sigfile",
+            sig_file,
+        ]
+        v_res = subprocess.run(verify_cmd, capture_output=True, text=True)
+        if v_res.returncode != 0:
+            print(f"ERROR: OpenSSL signature verification failed for version {ver}: {v_res.stderr.strip()}", file=sys.stderr)
+            sys.exit(1)
+    return chosen_item, b64_pubkey
+
+
 def cmd_repair(args):
     path = args.file
     repo = args.repo
@@ -206,118 +325,7 @@ def cmd_repair(args):
     for ver, dup_list in sorted(duplicates.items()):
         print(f"Analyzing duplicate version {ver} ({len(dup_list)} items)...")
 
-        # Derive tag and asset name from enclosure URL
-        # e.g. https://github.com/mkny13/couch-tour/releases/download/v0.99/CouchTour-v0.99.zip
-        first_url = None
-        for it in dup_list:
-            if it.url:
-                first_url = it.url
-                break
-
-        if not first_url:
-            print(f"ERROR: No enclosure URL found for duplicate version {ver}", file=sys.stderr)
-            sys.exit(1)
-
-        m = re.search(r"/releases/download/([^/]+)/([^/]+)$", first_url)
-        if not m:
-            print(f"ERROR: Cannot parse tag and asset name from enclosure URL: {first_url}", file=sys.stderr)
-            sys.exit(1)
-
-        tag = m.group(1)
-        asset_name = m.group(2)
-
-        # Query gh api for release metadata
-        api_cmd = ["gh", "api", f"repos/{repo}/releases/tags/{tag}"]
-        res = subprocess.run(api_cmd, capture_output=True, text=True)
-        if res.returncode != 0:
-            print(f"ERROR: 'gh api' failed for tag {tag}: {res.stderr.strip()}", file=sys.stderr)
-            sys.exit(1)
-
-        try:
-            rel_data = json.loads(res.stdout)
-        except json.JSONDecodeError as e:
-            print(f"ERROR: Failed to parse GitHub API JSON for tag {tag}: {e}", file=sys.stderr)
-            sys.exit(1)
-
-        assets = rel_data.get("assets", [])
-        matched_asset = None
-        for a in assets:
-            if a.get("name") == asset_name:
-                matched_asset = a
-                break
-
-        if not matched_asset:
-            print(f"ERROR: Asset {asset_name} not found in release {tag} on {repo}", file=sys.stderr)
-            sys.exit(1)
-
-        asset_size = matched_asset.get("size")
-        if asset_size is None:
-            print(f"ERROR: Asset {asset_name} in release {tag} has no size field", file=sys.stderr)
-            sys.exit(1)
-
-        # Match items by enclosure length
-        matching_items = [it for it in dup_list if it.length == asset_size]
-        if len(matching_items) != 1:
-            print(
-                f"ERROR: Expected exactly 1 item matching asset size {asset_size} for version {ver}, "
-                f"found {len(matching_items)} (items lengths: {[it.length for it in dup_list]})",
-                file=sys.stderr,
-            )
-            sys.exit(1)
-
-        chosen_item = matching_items[0]
-        if not chosen_item.signature:
-            print(f"ERROR: Matching item for version {ver} has no sparkle:edSignature", file=sys.stderr)
-            sys.exit(1)
-
-        # Verify signature against SUPublicEDKey
-        if b64_pubkey is None:
-            b64_pubkey = get_public_ed_key()
-
-        der_prefix = bytes.fromhex("302a300506032b6570032100")
-        der_key = der_prefix + base64.b64decode(b64_pubkey)
-        raw_sig = base64.b64decode(chosen_item.signature)
-
-        with tempfile.TemporaryDirectory() as td:
-            key_file = os.path.join(td, "pub.der")
-            sig_file = os.path.join(td, "sig.bin")
-            with open(key_file, "wb") as f:
-                f.write(der_key)
-            with open(sig_file, "wb") as f:
-                f.write(raw_sig)
-
-            # Download asset using gh release download
-            dl_cmd = ["gh", "release", "download", tag, "--pattern", asset_name, "--repo", repo, "--dir", td, "--clobber"]
-            dl_res = subprocess.run(dl_cmd, capture_output=True, text=True)
-            if dl_res.returncode != 0:
-                print(f"ERROR: Failed to download asset {asset_name} for tag {tag}: {dl_res.stderr.strip()}", file=sys.stderr)
-                sys.exit(1)
-
-            asset_file = os.path.join(td, asset_name)
-            if not os.path.isfile(asset_file):
-                print(f"ERROR: Downloaded asset file not found at {asset_file}", file=sys.stderr)
-                sys.exit(1)
-
-            # Verify with openssl
-            verify_cmd = [
-                "openssl",
-                "pkeyutl",
-                "-verify",
-                "-pubin",
-                "-rawin",
-                "-keyform",
-                "DER",
-                "-inkey",
-                key_file,
-                "-in",
-                asset_file,
-                "-sigfile",
-                sig_file,
-            ]
-            v_res = subprocess.run(verify_cmd, capture_output=True, text=True)
-            if v_res.returncode != 0:
-                print(f"ERROR: OpenSSL signature verification failed for version {ver}: {v_res.stderr.strip()}", file=sys.stderr)
-                sys.exit(1)
+        chosen_item, b64_pubkey = verify_duplicate_group(ver, dup_list, repo, b64_pubkey)
 
         # Item verified! Mark all other duplicate items for version `ver` for removal
         for it in dup_list:

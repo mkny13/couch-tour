@@ -719,20 +719,9 @@ mac_run_favorite_persists_across_relaunch() {
   fi
 }
 
-mac_run_no_unfavorited_in_favorites() {
-  local id="no-unfavorited-in-favorites"
-  smoke::require_journeys_file "$id"
-  smoke::log "Executing journey $id..."
-
-  # Fixture: signed-in (requires favorited artists in favorites list)
-  local fav_rows
-  fav_rows="$(mac::ax_query "sidebar.favorites.row")"
-
-  if [[ -z "$fav_rows" ]]; then
-    smoke::result "mac" "$id" "SKIP" "signed-in fixture unavailable: no favorited artists in sidebar.favorites.list"
-    return 0
-  fi
-
+# Audits the favorites sidebar: prints "<valid rows> <invalid elements>". Inspects the list's
+# children and the wider sidebar.favorites scope so a filtered query can't hide stray elements.
+mac_audit_favorites_rows() {
   # Query broader scope to inspect all children and prevent tautological filtering
   local invalid_rows=0
   local total_rows=0
@@ -781,6 +770,25 @@ mac_run_no_unfavorited_in_favorites() {
       fi
     done <<< "$fav_scope"
   fi
+  echo "$total_rows $invalid_rows"
+}
+
+mac_run_no_unfavorited_in_favorites() {
+  local id="no-unfavorited-in-favorites"
+  smoke::require_journeys_file "$id"
+  smoke::log "Executing journey $id..."
+
+  # Fixture: signed-in (requires favorited artists in favorites list)
+  local fav_rows
+  fav_rows="$(mac::ax_query "sidebar.favorites.row")"
+
+  if [[ -z "$fav_rows" ]]; then
+    smoke::result "mac" "$id" "SKIP" "signed-in fixture unavailable: no favorited artists in sidebar.favorites.list"
+    return 0
+  fi
+
+  local total_rows invalid_rows
+  read -r total_rows invalid_rows <<< "$(mac_audit_favorites_rows)"
 
   if [[ $invalid_rows -eq 0 && $total_rows -gt 0 ]]; then
     smoke::result "mac" "$id" "PASS" "all $total_rows rows in sidebar.favorites.list match confirmed favorites"
