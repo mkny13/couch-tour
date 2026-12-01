@@ -31,6 +31,31 @@ struct LocalPlaylistView: View {
     }
 
     var body: some View {
+        content
+            .searchable(text: $query, prompt: "Search this playlist…")
+            .toolbar { toolbarContent }
+            .sheet(isPresented: $isRenaming) {
+                RenamePlaylistSheet(name: $renameText) { newName in
+                    rename(to: newName)
+                    isRenaming = false
+                } onCancel: {
+                    isRenaming = false
+                }
+            }
+            .overlay {
+                if isResolving {
+                    ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity).background(.regularMaterial)
+                }
+            }
+            .task { load() }
+            .alert("Couldn't play", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+                Button("OK") {}
+            } message: {
+                Text(error ?? "")
+            }
+    }
+
+    private var content: some View {
         Group {
             if rows.isEmpty {
                 ContentUnavailableView(
@@ -110,50 +135,32 @@ struct LocalPlaylistView: View {
                 }
             }
         }
-        .searchable(text: $query, prompt: "Search this playlist…")
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    Task { await play(startingAt: nil) }
-                } label: {
-                    Label("Play", systemImage: "play.fill")
-                }
-                .disabled(rows.isEmpty)
+    }
+
+    @ToolbarContentBuilder
+    private var toolbarContent: some ToolbarContent {
+        ToolbarItem(placement: .primaryAction) {
+            Button {
+                Task { await play(startingAt: nil) }
+            } label: {
+                Label("Play", systemImage: "play.fill")
             }
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    renameText = playlist?.name ?? ""
-                    isRenaming = true
-                } label: {
-                    Label("Rename", systemImage: "pencil")
-                }
-            }
-            ToolbarItem(placement: .primaryAction) {
-                Button(role: .destructive) {
-                    deletePlaylist()
-                } label: {
-                    Label("Delete Playlist", systemImage: "trash")
-                }
+            .disabled(rows.isEmpty)
+        }
+        ToolbarItem(placement: .primaryAction) {
+            Button {
+                renameText = playlist?.name ?? ""
+                isRenaming = true
+            } label: {
+                Label("Rename", systemImage: "pencil")
             }
         }
-        .sheet(isPresented: $isRenaming) {
-            RenamePlaylistSheet(name: $renameText) { newName in
-                rename(to: newName)
-                isRenaming = false
-            } onCancel: {
-                isRenaming = false
+        ToolbarItem(placement: .primaryAction) {
+            Button(role: .destructive) {
+                deletePlaylist()
+            } label: {
+                Label("Delete Playlist", systemImage: "trash")
             }
-        }
-        .overlay {
-            if isResolving {
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity).background(.regularMaterial)
-            }
-        }
-        .task { load() }
-        .alert("Couldn't play", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
-            Button("OK") {}
-        } message: {
-            Text(error ?? "")
         }
     }
 
