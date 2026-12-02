@@ -109,14 +109,27 @@ suspend fun loadExternalSource(ref: ExternalSourceRef): LoadedExternal = when (r
  * Rebuilds an `archive:`/`m3u:` queue for resume (phone and Auto). An m3u hash this device
  * never opened has no URL to fetch, so it is unresumable: empty, not a crash.
  */
-internal suspend fun externalResumeItems(ref: QueueRef): List<MediaItem> {
+internal suspend fun externalResumeItems(ref: QueueRef): List<MediaItem> =
+    externalResumeQueue(ref, null).items
+
+/** Items plus where to start; [startIndex]/[found] come from [externalResumeIndex]. */
+internal class ExternalResume(val items: List<MediaItem>, val startIndex: Int, val found: Boolean)
+
+/**
+ * Loads the source once and resolves the resume index against the *fresh* list. With no
+ * [progress] (or when the saved track is gone) it starts from the top, never a stale index.
+ */
+internal suspend fun externalResumeQueue(ref: QueueRef, progress: Progress?): ExternalResume {
     val externalRef = when (ref.kind) {
         QueueKind.ARCHIVE -> ExternalSourceRef.Archive(ref.id)
-        QueueKind.M3U -> ExternalSourcesStore.m3uUrlFor(ref.key)?.let { ExternalSourceRef.M3u(it) } ?: return emptyList()
-        else -> return emptyList()
+        QueueKind.M3U -> ExternalSourcesStore.m3uUrlFor(ref.key)?.let { ExternalSourceRef.M3u(it) }
+            ?: return ExternalResume(emptyList(), 0, false)
+        else -> return ExternalResume(emptyList(), 0, false)
     }
     val loaded = loadExternalSource(externalRef)
-    return externalTrackItems(ref.key, loaded.title, externalSubtitle(externalRef), loaded.tracks)
+    val items = externalTrackItems(ref.key, loaded.title, externalSubtitle(externalRef), loaded.tracks)
+    val idx = progress?.let { externalResumeIndex(loaded.tracks, it) }
+    return ExternalResume(items, idx ?: 0, idx != null)
 }
 
 /** Matches by title so an edited M3U doesn't resume on whatever now sits at the old index. */

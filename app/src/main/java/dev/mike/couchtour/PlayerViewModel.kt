@@ -591,7 +591,13 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                         playRecording(RelistenCatalogSource.show(artist, rec.date, rec.sourceId), index, position, isResume = true)
                     }
                     QueueKind.LOCAL_PLAYLIST -> start(localPlaylistItems(ref.id), index, position, isResume = true)
-                    QueueKind.ARCHIVE, QueueKind.M3U -> start(externalResumeItems(ref), index, position, isResume = true)
+                    QueueKind.ARCHIVE, QueueKind.M3U -> {
+                        // Re-fetched lists can shift under us; match by title, and start from
+                        // the top if the saved track is gone rather than play a wrong one.
+                        val q = externalResumeQueue(ref, progress)
+                        if (progress.finished || !q.found) start(q.items, 0, 0L, isResume = true)
+                        else start(q.items, q.startIndex, progress.positionMs, isResume = true)
+                    }
                     QueueKind.YOUTUBE -> playYouTube(
                         YouTubeVideo(
                             id = ref.id,
