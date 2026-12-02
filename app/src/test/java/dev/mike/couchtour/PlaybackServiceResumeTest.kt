@@ -316,4 +316,67 @@ class PlaybackServiceResumeTest {
             ext.shutdown()
         }
     }
+    private fun withEditedM3u(block: (m3uKey: String) -> Unit) {
+        val ext = ExternalServers()
+        ext.start()
+        try {
+            ext.m3uBody = ExternalServers.M3U_V2
+            ExternalSourcesStore.init(ApplicationProvider.getApplicationContext())
+            ExternalSourcesStore.clearForTest()
+            val m3u = ExternalSourceRef.M3u(ExternalServers.M3U_URL)
+            ExternalSourcesStore.upsert(m3u, "Christmas")
+            block(m3uQueueKey(m3u.url))
+        } finally {
+            ext.shutdown()
+        }
+    }
+
+    // Saved while the list was M3U_V1 ([Alpha, Beta]); upstream now serves M3U_V2
+    // ([Alpha, Gamma]), so "Beta Song" is gone and index 1 now holds a different track.
+    private fun staleBetaProgress(key: String) = Progress(
+        queueKey = key, title = "Christmas", subtitle = "M3U playlist", artUrl = null,
+        trackIndex = 1, positionMs = 12_000L, trackTitle = "Beta Song", updatedAt = 1L, artist = "Christmas",
+    )
+
+    @Test
+    fun `m3u resume whose saved track was removed upstream starts from the top on the phone`() {
+        withEditedM3u { key ->
+            val app = ApplicationProvider.getApplicationContext<Application>()
+            val vm = PlayerViewModel(app)
+            vm.attach(controller)
+            vm.resume(staleBetaProgress(key))
+            val deadline = System.currentTimeMillis() + 5_000
+            while (controller.mediaItemCount == 0 && System.currentTimeMillis() < deadline) {
+                Thread.sleep(20)
+                shadowOf(Looper.getMainLooper()).idle()
+            }
+            assertEquals(2, controller.mediaItemCount)
+            assertEquals("must not land on Gamma Song at the stale index", 0, controller.currentMediaItemIndex)
+            assertEquals(0L, controller.currentPosition)
+        }
+    }
+
+    @Test
+    fun `m3u resume whose saved track was removed upstream starts from the top in Auto`() {
+        withEditedM3u { key ->
+            val items = runBlocking {
+                ExternalSourcesStore.init(ApplicationProvider.getApplicationContext())
+                PhishInDb.get(ApplicationProvider.getApplicationContext()).progressDao().put(staleBetaProgress(key))
+                service.resumeChildren(key)
+            }
+            assertEquals(listOf("Alpha Song", "Gamma Song"), items.map { it.mediaMetadata.title.toString() })
+        }
+    }
+
+    @Test
+    fun `m3u resume follows the saved track to its new index in Auto`() {
+        withEditedM3u { key ->
+            val items = runBlocking {
+                PhishInDb.get(ApplicationProvider.getApplicationContext()).progressDao()
+                    .put(staleBetaProgress(key).copy(trackIndex = 0, trackTitle = "Gamma Song"))
+                service.resumeChildren(key)
+            }
+            assertEquals(listOf("Gamma Song"), items.map { it.mediaMetadata.title.toString() })
+        }
+    }
 }

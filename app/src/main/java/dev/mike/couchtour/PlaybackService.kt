@@ -775,9 +775,10 @@ class PlaybackService : MediaLibraryService() {
      * position here — Auto plays from the top of whichever track you tap — but landing on
      * the right track instead of the first one is most of what resuming means.
      */
-    private suspend fun resumeChildren(queueKey: String): List<MediaItem> {
+    internal suspend fun resumeChildren(queueKey: String): List<MediaItem> {
         val ref = parseQueueKey(queueKey) ?: return emptyList()
         val progress = progressDao().get(queueKey)
+        var externalStart: Int? = null
         val all = when (ref.kind) {
             QueueKind.SHOW -> showTrackItems(PhishInApi.show(ref.id))
             QueueKind.PLAYLIST -> playlistTrackItems(PhishInApi.playlist(ref.id))
@@ -793,7 +794,12 @@ class PlaybackService : MediaLibraryService() {
                 }
             }
             // A failed fetch yields an empty folder rather than a dead row, like YouTube below.
-            QueueKind.ARCHIVE, QueueKind.M3U -> runCatching { externalResumeItems(ref) }.getOrDefault(emptyList())
+            QueueKind.ARCHIVE, QueueKind.M3U -> runCatching {
+                val q = externalResumeQueue(ref, progress)
+                // Not found → top of the list; the generic numeric drop below must not apply.
+                externalStart = q.startIndex
+                q.items
+            }.getOrDefault(emptyList())
             QueueKind.LOCAL_PLAYLIST -> localPlaylistQueueItems(PhishInDb.get(applicationContext).localPlaylistDao(), ref.id)
             QueueKind.YOUTUBE -> {
                 // Resolving a video means NewPipe talking to YouTube; a failure yields an
@@ -816,7 +822,7 @@ class PlaybackService : MediaLibraryService() {
             }
         }
         if (progress == null || progress.finished || all.isEmpty()) return all
-        return all.drop(progress.trackIndex.coerceIn(0, all.lastIndex))
+        return all.drop((externalStart ?: progress.trackIndex).coerceIn(0, all.lastIndex))
     }
 
     private fun progressDao() = PhishInDb.get(applicationContext).progressDao()
