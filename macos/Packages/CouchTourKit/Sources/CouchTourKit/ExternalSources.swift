@@ -4,7 +4,7 @@ import Foundation
 // Android implementation rule for rule; no UI here (that is #882). Track ids: the archive file
 // name for archive items, the entry URL for M3U entries.
 
-public enum ExternalSourceRef: Equatable, Sendable {
+public enum ExternalSourceRef: Hashable, Sendable {
     case archive(String)
     case m3u(String)
 }
