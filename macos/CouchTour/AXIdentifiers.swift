@@ -84,4 +84,5 @@ public enum AXIdentifiers {
 
     // Player
     public static let playerRail = "player.rail"
+    public static let playerRailLike = "player.rail.like"
 }

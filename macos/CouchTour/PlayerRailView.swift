@@ -369,6 +369,7 @@ struct PlayerRailView: View {
                             )
                             )
                             .frame(width: 58, height: 58)
+                            .accessibilityIdentifier(AXIdentifiers.playerRailLike)
                         } else {
                             Spacer().frame(width: 58, height: 58)
                         }
