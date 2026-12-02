@@ -139,4 +139,11 @@ class ExternalSourcesTest {
         assertEquals("m3u:" + sha256Hex("https://example.com/p.m3u") + "/0", a)
         assertFalse(a == parseM3u("https://example.com/a.mp3\n", "https://example.com/q.m3u").entries.single().id)
     }
+
+    @Test
+    fun m3uRejectsMalformedHttpsEntries() {
+        val r = parseM3u("#EXTM3U\nhttps:///song.mp3\nhttps://example.com/song%zz.mp3\nhttps://example.com/ok.mp3\n")
+        assertEquals(1, r.entries.size)
+        assertEquals(2, r.rejectedCount)
+    }
 }

@@ -51,7 +51,12 @@ fun parseExternalSourceUrl(input: String): ExternalSourceRef? {
 }
 
 /** Same https check as [requireHttps]: relative, http:// and junk lines don't pass. */
-private fun isHttpsUrl(s: String) = s.startsWith("https://", ignoreCase = true) && s.length > "https://".length && s.none { it.isWhitespace() }
+private fun isHttpsUrl(s: String): Boolean {
+    if (!s.startsWith("https://", ignoreCase = true) || s.any { it.isWhitespace() }) return false
+    // java.net.URI rejects bad percent-escapes; an empty host (`https:///x`) parses but isn't playable.
+    val uri = try { URI(s) } catch (_: Exception) { return false }
+    return !uri.host.isNullOrEmpty()
+}
 
 /** D224: an archive.org `/download/…/x.mp3` has a sibling `x.png` waveform. */
 private fun archiveWaveformUrl(url: String): String? =
