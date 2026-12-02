@@ -576,6 +576,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                         playRecording(RelistenCatalogSource.show(artist, rec.date, rec.sourceId), index, position, isResume = true)
                     }
                     QueueKind.LOCAL_PLAYLIST -> start(localPlaylistItems(ref.id), index, position, isResume = true)
+                    // Resume for archive.org / M3U queues arrives with #881.
+                    QueueKind.ARCHIVE, QueueKind.M3U -> Unit
                     QueueKind.YOUTUBE -> playYouTube(
                         YouTubeVideo(
                             id = ref.id,

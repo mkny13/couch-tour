@@ -193,4 +193,28 @@ class QueueTest {
         // so a progress row can never be mistaken for a video — or vice versa.
         assertNull(parseQueueKey("youtube-show:UC123"))
     }
+
+    @Test
+    fun `archive and m3u keys round trip`() {
+        assertEquals("archive:stnickspicks2024.flac16", archiveQueueKey("stnickspicks2024.flac16"))
+        val a = parseQueueKey("archive:stnickspicks2024.flac16")
+        assertEquals(QueueRef(QueueKind.ARCHIVE, "stnickspicks2024.flac16"), a)
+        assertEquals("archive:stnickspicks2024.flac16", a!!.key)
+        val vector = "m3u:1c169c2efeab1cbffd8d975d5942fc878328e2eea8ca9f611569cca4e6bb3b61"
+        assertEquals(vector, m3uQueueKey("https://example.com/stnickspicks2026.m3u"))
+        assertEquals(vector, m3uQueueKey("  https://example.com/stnickspicks2026.m3u \n"))
+        val m = parseQueueKey(vector)
+        assertEquals(QueueRef(QueueKind.M3U, vector.removePrefix("m3u:")), m)
+        assertEquals(vector, m!!.key)
+    }
+
+    @Test
+    fun `archive and m3u keys reject empty or malformed ids`() {
+        assertNull(parseQueueKey("archive:"))
+        assertNull(parseQueueKey("m3u:"))
+        assertNull(parseQueueKey("m3u:abc"))
+        assertNull(parseQueueKey("m3u:" + "A".repeat(64)))
+        assertNull(parseQueueKey("m3u:" + "a".repeat(63)))
+        assertNull(parseQueueKey("m3u:" + "g".repeat(64)))
+    }
 }
