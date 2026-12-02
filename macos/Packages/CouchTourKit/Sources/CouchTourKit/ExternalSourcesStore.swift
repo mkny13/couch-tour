@@ -123,3 +123,11 @@ public func loadExternalSource(_ ref: ExternalSourceRef) async throws -> (title:
         return (title.isEmpty ? url : title, r.entries, r.rejectedCount)
     }
 }
+
+/// True for an `archive:`/`m3u:` queue. Local playlists resolve their rows through a
+/// backend + show date, which an external track has neither of, so adding one would persist a
+/// row that silently drops out of playlist playback; the player hides "add to playlist" for these.
+public func isExternalSourceQueueKey(_ key: String?) -> Bool {
+    guard let key, let kind = parseQueueKey(key)?.kind else { return false }
+    return kind == .archive || kind == .m3u
+}

@@ -84,3 +84,18 @@ final class ExternalSourceShowDetailTests: XCTestCase {
         XCTAssertEqual(externalSourceShowDetail(.m3u(url), title: "P", tracks: [t]).queueKey, m3uQueueKey(playlistURL: url))
     }
 }
+
+final class ExternalSourceFetchPolicyTests: XCTestCase {
+    /// A saved M3U must be re-fetched on open; a cached max-age response would hide edits.
+    func testRequestIgnoresLocalCache() {
+        let r = externalSourceRequest(URL(string: "https://example.com/p.m3u")!)
+        XCTAssertEqual(r.cachePolicy, .reloadIgnoringLocalCacheData)
+    }
+
+    func testExternalQueueKeysAreNotAddableToLocalPlaylists() {
+        XCTAssertTrue(isExternalSourceQueueKey("archive:x"))
+        XCTAssertTrue(isExternalSourceQueueKey(m3uQueueKey(playlistURL: "https://example.com/p.m3u")))
+        XCTAssertFalse(isExternalSourceQueueKey("show:1997-02-13"))
+        XCTAssertFalse(isExternalSourceQueueKey(nil))
+    }
+}
