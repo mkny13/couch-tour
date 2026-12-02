@@ -2,6 +2,9 @@
 // strings produced here must be byte-identical to the Kotlin originals, because they are the
 // primary key of the `progress` table both clients will eventually share.
 
+import CryptoKit
+import Foundation
+
 public enum QueueKind: Equatable {
     case show
     case playlist
@@ -18,6 +21,11 @@ public enum QueueKind: Equatable {
     /// A single liked track played from the Library (#539, #542, #544). The id is either
     /// a Relisten track UUID or a phish.in track ID prefixed with "phishin-".
     case likedTrack
+    /// An archive.org item played by identifier (#878). Needs no migration: `Progress`
+    /// denormalizes title/subtitle/art (D31).
+    case archive
+    /// A pasted M3U playlist URL, keyed by the SHA-256 of that URL (#878).
+    case m3u
 }
 
 /// Playback progress is stored under a namespaced key so every kind of queue can share one
@@ -42,6 +50,8 @@ public struct QueueRef: Equatable {
         case .localPlaylist: return localPlaylistQueueKey(id)
         case .youtube: return youtubeQueueKey(id)
         case .likedTrack: return likedTrackQueueKey(id)
+        case .archive: return archiveQueueKey(id)
+        case .m3u: return m3uPrefix + id
         }
     }
 }
@@ -85,6 +95,16 @@ public func youtubeQueueKey(_ videoId: String) -> String { youtubePrefix + video
 
 public func likedTrackQueueKey(_ trackId: String) -> String { likedTrackPrefix + trackId }
 
+public func archiveQueueKey(_ identifier: String) -> String { archivePrefix + identifier }
+
+/// `m3u:<lowercase hex SHA-256 of the trimmed playlist URL, UTF-8>` — the URL itself can be
+/// long or hold a token, so the key carries only its digest.
+public func m3uQueueKey(playlistURL: String) -> String {
+    let trimmed = playlistURL.trimmingCharacters(in: .whitespacesAndNewlines)
+    let digest = SHA256.hash(data: Data(trimmed.utf8))
+    return m3uPrefix + digest.map { String(format: "%02x", $0) }.joined()
+}
+
 public func phishinLikedTrackQueueKey(_ trackId: Int64) -> String {
     likedTrackQueueKey("\(phishinLikedTrackPrefix)\(trackId)")
 }
@@ -114,6 +134,16 @@ public func parseQueueKey(_ raw: String) -> QueueRef? {
     if raw.hasPrefix(youtubePrefix) {
         let rest = String(raw.dropFirst(youtubePrefix.count))
         return rest.isEmpty ? nil : QueueRef(kind: .youtube, id: rest)
+    }
+    if raw.hasPrefix(archivePrefix) {
+        let rest = String(raw.dropFirst(archivePrefix.count))
+        return rest.isEmpty ? nil : QueueRef(kind: .archive, id: rest)
+    }
+    if raw.hasPrefix(m3uPrefix) {
+        let rest = String(raw.dropFirst(m3uPrefix.count))
+        let hex = Set("0123456789abcdef")
+        guard rest.count == 64, rest.allSatisfy({ hex.contains($0) }) else { return nil }
+        return QueueRef(kind: .m3u, id: rest)
     }
     if raw.hasPrefix(likedTrackPrefix) {
         let rest = String(raw.dropFirst(likedTrackPrefix.count))
@@ -152,4 +182,6 @@ private let recordingPrefix = "relisten:"
 private let localPlaylistPrefix = "local-playlist:"
 private let youtubePrefix = "youtube:"
 private let likedTrackPrefix = "liked:"
+private let archivePrefix = "archive:"
+private let m3uPrefix = "m3u:"
 public let phishinLikedTrackPrefix = "phishin-"

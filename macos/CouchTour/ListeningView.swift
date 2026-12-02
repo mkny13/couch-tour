@@ -175,6 +175,8 @@ struct ListeningView: View {
     }
 
     private func openRow(_ row: PlaybackProgress) async {
+        // archive:/m3u: rows have no detail screen until #882; show the stored title, don't navigate.
+        if let kind = parseQueueKey(row.queueKey)?.kind, kind == .archive || kind == .m3u { return }
         resolvingRow = row.queueKey
         do {
             switch try await resolveNavigationTarget(
