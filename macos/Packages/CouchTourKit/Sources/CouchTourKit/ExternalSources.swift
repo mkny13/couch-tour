@@ -4,7 +4,7 @@ import Foundation
 // Android implementation rule for rule; no UI here (that is #882). Track ids: the archive file
 // name for archive items, the entry URL for M3U entries.
 
-public enum ExternalSourceRef: Equatable, Sendable {
+public enum ExternalSourceRef: Hashable, Sendable {
     case archive(String)
     case m3u(String)
 }
@@ -225,10 +225,18 @@ private func titleFromUrl(_ url: String) -> String {
 
 // MARK: Fetchers
 
-private func fetchData(_ url: URL) async throws -> Data {
+/// Bypasses the URL cache: a saved M3U is re-fetched on open so edits show up, and a server's
+/// max-age would otherwise serve the stale copy.
+func externalSourceRequest(_ url: URL) -> URLRequest {
     var request = URLRequest(url: url)
     request.timeoutInterval = 30
-    let (data, response) = try await URLSession.shared.data(for: request)
+    request.cachePolicy = .reloadIgnoringLocalCacheData
+    return request
+}
+
+func fetchData(_ url: URL, session: URLSession = .shared) async throws -> Data {
+    let request = externalSourceRequest(url)
+    let (data, response) = try await session.data(for: request)
     guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
         throw ExternalSourceError.badResponse
     }

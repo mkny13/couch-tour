@@ -26,6 +26,7 @@ final class NavigationTests: XCTestCase {
         XCTAssertEqual(Route.show(show).crumbTitle, "1977-05-08")
         XCTAssertEqual(Route.localPlaylist(playlist).crumbTitle, "Road trip")
         XCTAssertEqual(Route.youtube(video).crumbTitle, "Phish: 12/31/95 Madison Square Garden")
+        XCTAssertEqual(Route.externalSource(.archive("x"), title: "St. Nick's Picks").crumbTitle, "St. Nick's Picks")
     }
 
     // ---------------------------------------------------------------- breadcrumb trail
@@ -73,5 +74,6 @@ final class NavigationTests: XCTestCase {
             .youtube(YouTubeVideo(id: "v2", title: video.title, channelId: "c"))
         )
         XCTAssertNotEqual(Route.youtube(video), .artist(dead))
+        XCTAssertNotEqual(Route.externalSource(.archive("a"), title: "T"), .externalSource(.archive("b"), title: "T"))
     }
 }

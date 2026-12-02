@@ -445,7 +445,7 @@ struct ExpandedNowPlayingView: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("Next track")
 
-                    if let show = player.show, let currentTrack = player.currentTrack {
+                    if let show = player.show, let currentTrack = player.currentTrack, !isExternalSourceQueueKey(player.queueKey) {
                         AddToPlaylistButton {
                             [LocalPlaylistTrack(
                                 playlistId: "",

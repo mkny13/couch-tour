@@ -73,6 +73,14 @@ struct ThreePaneRootView: View {
         .sheet(isPresented: $appModel.showNowPlaying) {
             ExpandedNowPlayingView()
         }
+        .sheet(isPresented: $appModel.showOpenURL) {
+            OpenURLSheet { ref in
+                appModel.showOpenURL = false
+                appModel.path.append(.externalSource(ref, title: externalSourcePlaceholderTitle(ref)))
+            } onCancel: {
+                appModel.showOpenURL = false
+            }
+        }
         .task {
             appModel.syncNow()
             await loadFavorites()
@@ -140,6 +148,8 @@ struct ThreePaneRootView: View {
                 LocalPlaylistView(playlistId: playlist.id)
             case .youtube(let video):
                 YouTubeVideoView(video: video)
+            case .externalSource(let ref, let title):
+                ExternalSourceView(ref: ref, initialTitle: title)
             }
         }
         .navigationBarBackButtonHidden(true)

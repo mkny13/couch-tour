@@ -414,7 +414,7 @@ struct PlayerRailView: View {
                         .accessibilityLabel("Next track")
 
                         // Add to playlist button
-                        if let currentTrack = player.currentTrack {
+                        if let currentTrack = player.currentTrack, !isExternalSourceQueueKey(player.queueKey) {
                             AddToPlaylistButton {
                                 [LocalPlaylistTrack(
                                     playlistId: "",

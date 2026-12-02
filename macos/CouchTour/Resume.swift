@@ -22,6 +22,7 @@ func resolveShowDetail(
     for progress: PlaybackProgress,
     localPlaylistStore: LocalPlaylistStore?,
     likedTracks: LikedTracks? = nil,
+    externalSources: ExternalSourcesStore? = nil,
     fetchPhishInLikedTracks: (@Sendable () async throws -> [Track]) = { try await PhishInAPI.likedTracks() }
 ) async throws -> ShowDetail {
     guard let ref = parseQueueKey(progress.queueKey) else { throw ResumeError.unresumable }
@@ -46,9 +47,19 @@ func resolveShowDetail(
     case .youtube:
         throw ResumeError.unresumable
 
-    // archive:/m3u: resume lands with the UI in #882; until then they are not resumable.
-    case .archive, .m3u:
-        throw ResumeError.unresumable
+    // Re-fetched on every resume so an edited M3U shows its current entries (#882). An m3u key
+    // is only a hash, so the URL comes from the store; an unknown hash can't be resumed.
+    case .archive:
+        let source = ExternalSourceRef.archive(ref.id)
+        let loaded = try await loadExternalSource(source)
+        return externalSourceShowDetail(source, title: loaded.title, tracks: loaded.tracks)
+
+    case .m3u:
+        guard let record = externalSources?.record(queueKey: progress.queueKey), record.kind == "m3u" else {
+            throw ResumeError.unresumable
+        }
+        let loaded = try await loadExternalSource(record.ref)
+        return externalSourceShowDetail(record.ref, title: loaded.title, tracks: loaded.tracks)
 
     case .localPlaylist:
         guard let localPlaylistStore, let playlist = try? localPlaylistStore.playlist(id: ref.id) else {
@@ -97,6 +108,7 @@ enum ResumeNavigationTarget: Hashable {
     case show(ShowSummary)
     case localPlaylist(LocalPlaylist)
     case publicPlaylist(PublicPlaylistSummary)
+    case externalSource(ExternalSourceRef, title: String)
 }
 
 /// Resolves a stored `PlaybackProgress` row to where tapping it should navigate. Checks for a
@@ -107,9 +119,18 @@ enum ResumeNavigationTarget: Hashable {
 func resolveNavigationTarget(
     for progress: PlaybackProgress,
     localPlaylistStore: LocalPlaylistStore?,
-    likedTracks: LikedTracks? = nil
+    likedTracks: LikedTracks? = nil,
+    externalSources: ExternalSourcesStore? = nil
 ) async throws -> ResumeNavigationTarget {
     guard let ref = parseQueueKey(progress.queueKey) else { throw ResumeError.unresumable }
+    // No fetch needed to navigate: the source screen fetches fresh itself.
+    if ref.kind == .archive { return .externalSource(.archive(ref.id), title: progress.title) }
+    if ref.kind == .m3u {
+        guard let record = externalSources?.record(queueKey: progress.queueKey), record.kind == "m3u" else {
+            throw ResumeError.unresumable
+        }
+        return .externalSource(record.ref, title: record.title)
+    }
     if ref.kind == .localPlaylist {
         guard let localPlaylistStore, let playlist = try? localPlaylistStore.playlist(id: ref.id) else {
             throw ResumeError.unresumable
@@ -122,7 +143,8 @@ func resolveNavigationTarget(
     let detail = try await resolveShowDetail(
         for: progress,
         localPlaylistStore: localPlaylistStore,
-        likedTracks: likedTracks
+        likedTracks: likedTracks,
+        externalSources: externalSources
     )
     return .show(detail.summary)
 }
@@ -134,12 +156,14 @@ func resume(
     _ progress: PlaybackProgress,
     player: Player,
     localPlaylistStore: LocalPlaylistStore?,
-    likedTracks: LikedTracks? = nil
+    likedTracks: LikedTracks? = nil,
+    externalSources: ExternalSourcesStore? = nil
 ) async throws {
     let detail = try await resolveShowDetail(
         for: progress,
         localPlaylistStore: localPlaylistStore,
-        likedTracks: likedTracks
+        likedTracks: likedTracks,
+        externalSources: externalSources
     )
     guard !detail.tracks.isEmpty else { throw ResumeError.unresumable }
     if progress.finished {

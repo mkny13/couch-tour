@@ -167,7 +167,8 @@ struct ListeningView: View {
                 row,
                 player: player,
                 localPlaylistStore: appModel.localPlaylistStore,
-                likedTracks: appModel.likedTracks
+                likedTracks: appModel.likedTracks,
+                externalSources: appModel.externalSources
             )
         } catch {
             resumeError = "Couldn't resume \(row.title): \(error.localizedDescription)"
@@ -175,18 +176,18 @@ struct ListeningView: View {
     }
 
     private func openRow(_ row: PlaybackProgress) async {
-        // archive:/m3u: rows have no detail screen until #882; show the stored title, don't navigate.
-        if let kind = parseQueueKey(row.queueKey)?.kind, kind == .archive || kind == .m3u { return }
         resolvingRow = row.queueKey
         do {
             switch try await resolveNavigationTarget(
                 for: row,
                 localPlaylistStore: appModel.localPlaylistStore,
-                likedTracks: appModel.likedTracks
+                likedTracks: appModel.likedTracks,
+                externalSources: appModel.externalSources
             ) {
             case .show(let show): appModel.path.append(.show(show))
             case .localPlaylist(let playlist): appModel.path.append(.localPlaylist(playlist))
             case .publicPlaylist(let playlist): appModel.path.append(.publicPlaylist(playlist))
+            case .externalSource(let ref, let title): appModel.path.append(.externalSource(ref, title: title))
             }
         } catch {
             resumeError = "Couldn't open \(row.title): \(error.localizedDescription)"

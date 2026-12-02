@@ -20,12 +20,14 @@ public struct LibrarySourceItem: Equatable, Identifiable {
     public let accountPlaylist: PublicPlaylistSummary?
     public let accountShow: ShowSummary?
     public let accountTrack: Track?
+    /// Set for a saved archive.org item / M3U (#882); opens its source screen.
+    public let externalSource: ExternalSourceRecord?
 
     init(
         id: String, kind: Kind, name: String, subtitle: String, artist: String, addedAt: Int64?,
         playlist: LocalPlaylist? = nil, likedTrack: LikedTrackRecord? = nil,
         accountPlaylist: PublicPlaylistSummary? = nil, accountShow: ShowSummary? = nil,
-        accountTrack: Track? = nil
+        accountTrack: Track? = nil, externalSource: ExternalSourceRecord? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -38,6 +40,7 @@ public struct LibrarySourceItem: Equatable, Identifiable {
         self.accountPlaylist = accountPlaylist
         self.accountShow = accountShow
         self.accountTrack = accountTrack
+        self.externalSource = externalSource
     }
 }
 
@@ -83,7 +86,8 @@ public enum LibrarySources {
         playlists: [LocalPlaylist],
         playlistTracks: [LocalPlaylistTrack],
         likedTracks: [LikedTrackRecord],
-        account: LibraryAccountData = .empty
+        account: LibraryAccountData = .empty,
+        externalSources: [ExternalSourceRecord] = []
     ) -> [LibrarySourceItem] {
         var result: [LibrarySourceItem] = playlists.map { pl in
             LibrarySourceItem(
@@ -91,6 +95,14 @@ public enum LibrarySources {
                 subtitle: "\(pl.trackCount) \(pl.trackCount == 1 ? "track" : "tracks")",
                 artist: "", addedAt: pl.updatedAt, playlist: pl
             )
+        }
+        for src in externalSources where src.saved {
+            result.append(LibrarySourceItem(
+                id: "external-\(src.queueKey)", kind: .playlist, name: src.title,
+                subtitle: src.kind == "archive" ? "archive.org" : "M3U",
+                artist: src.kind == "archive" ? "archive.org" : "M3U",
+                addedAt: src.addedAt, externalSource: src
+            ))
         }
         for (idx, tr) in playlistTracks.enumerated() {
             result.append(LibrarySourceItem(
