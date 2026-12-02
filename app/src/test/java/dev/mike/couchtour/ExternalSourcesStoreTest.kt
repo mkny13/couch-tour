@@ -76,3 +76,14 @@ class ExternalSourcesStoreTest {
         assertEquals(7L, r.addedAt)
     }
 }
+
+class ExternalQueueKeyTest {
+    @Test
+    fun `only archive and m3u queue keys are external`() {
+        assertTrue(isExternalQueueKey("archive:stnickspicks2024.flac16"))
+        assertTrue(isExternalQueueKey(m3uQueueKey("https://example.com/a.m3u")))
+        assertFalse(isExternalQueueKey("show:1997-11-22"))
+        assertFalse(isExternalQueueKey("local-playlist:abc"))
+        assertFalse(isExternalQueueKey(null))
+    }
+}

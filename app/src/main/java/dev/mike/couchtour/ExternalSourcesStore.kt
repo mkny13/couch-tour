@@ -91,3 +91,13 @@ object ExternalSourcesStore {
         prefs.edit { putString(KEY_JSON, json.encodeToString(list)) }
     }
 }
+
+/**
+ * True for an `archive:`/`m3u:` queue. A local-playlist row resolves through a backend plus a
+ * show date, which an external track has neither of, so "Add to playlist" would save a row
+ * that displays but is silently skipped on playback; Now Playing hides the button for these.
+ */
+fun isExternalQueueKey(key: String?): Boolean {
+    val kind = key?.let { parseQueueKey(it)?.kind }
+    return kind == QueueKind.ARCHIVE || kind == QueueKind.M3U
+}
