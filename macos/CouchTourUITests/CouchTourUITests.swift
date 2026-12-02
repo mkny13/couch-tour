@@ -136,6 +136,28 @@ final class CouchTourUITests: XCTestCase {
         }
     }
 
+    func testPlayerRailHidesLikeForExternalSources() {
+        for source in ["archive", "m3u"] {
+            app.terminate()
+            app.launchEnvironment["COUCHTOUR_UI_TEST_SCREEN"] = "external_rail"
+            app.launchEnvironment["COUCHTOUR_UI_TEST_SOURCE"] = source
+            app.launch()
+
+            let rail = app.descendants(matching: .any)["player.rail"].firstMatch
+            let like = rail.descendants(matching: .any)["player.rail.like"].firstMatch
+            let native = app.buttons["Play phish.in fixture"]
+            XCTAssertTrue(native.waitForExistence(timeout: 10))
+            native.click()
+            XCTAssertTrue(like.waitForExistence(timeout: 10), "Native track should show the heart")
+
+            let play = app.buttons["externalsource.play"]
+            XCTAssertTrue(play.waitForExistence(timeout: 10))
+            play.click()
+            XCTAssertTrue(rail.staticTexts["External fixture track"].waitForExistence(timeout: 10))
+            XCTAssertFalse(like.exists, "\(source) track should not show a like heart")
+        }
+    }
+
     func testArtistsScreenExposesArtistsList() {
         app.terminate()
         app.launchEnvironment.removeValue(forKey: "COUCHTOUR_UI_TEST_MODE")

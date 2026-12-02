@@ -63,6 +63,8 @@ struct UITestHarnessView: View {
             ResumeTransientErrorHarnessView()
         } else if ProcessInfo.processInfo.environment["COUCHTOUR_UI_TEST_SCREEN"] == "resume_start_index" {
             ResumeStartIndexHarnessView()
+        } else if ProcessInfo.processInfo.environment["COUCHTOUR_UI_TEST_SCREEN"] == "external_rail" {
+            ExternalRailHarnessView()
         } else {
             showsHarness
         }
@@ -154,6 +156,44 @@ struct UITestHarnessView: View {
             }
             .padding(20)
         }
+    }
+}
+
+private struct ExternalRailHarnessView: View {
+    @StateObject private var player = Player(progressStore: nil, syncSession: nil)
+    @StateObject private var store = ExternalSourcesStore(defaults: UserDefaults(suiteName: "dev.mike.couchtour.uitest-external")!)
+
+    private var ref: ExternalSourceRef {
+        ProcessInfo.processInfo.environment["COUCHTOUR_UI_TEST_SOURCE"] == "archive"
+            ? .archive("ui-test-item") : .m3u("https://example.com/ui-test.m3u")
+    }
+
+    var body: some View {
+        HStack {
+            VStack {
+                Button("Play phish.in fixture") {
+                    let artist = ArtistRef(backend: .phishin, id: "phish", name: "Phish")
+                    let track = PlayableTrack(id: "123", title: "Native fixture track", durationMs: 120_000,
+                                              url: "https://example.com/native.mp3")
+                    player.play(detail: ShowDetail(summary: ShowSummary(artist: artist, date: "1998-12-31"),
+                                                   tracks: [track]))
+                }
+                ExternalSourceView(ref: ref, initialTitle: "External fixture", loadSource: { ref in
+                    switch ref {
+                    case .archive(let id):
+                        let data = Data(#"{"metadata":{"title":"Archive fixture"},"files":[{"name":"fixture.mp3","title":"External fixture track"}]}"#.utf8)
+                        let queue = try parseArchiveMetadata(identifier: id, data: data)
+                        return (queue.title, queue.tracks, 0)
+                    case .m3u:
+                        let result = parseM3u("#EXTM3U\n#EXTINF:120,External fixture track\nhttps://example.com/fixture.mp3")
+                        return ("M3U fixture", result.entries, result.rejectedCount)
+                    }
+                })
+            }
+            PlayerRailView()
+        }
+        .environmentObject(player)
+        .environmentObject(store)
     }
 }
 
