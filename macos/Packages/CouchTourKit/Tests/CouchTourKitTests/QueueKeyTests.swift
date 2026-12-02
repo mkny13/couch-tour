@@ -191,3 +191,38 @@ final class QueueKeyTests: XCTestCase {
         XCTAssertNil(parseQueueKey("notliked:x"))
     }
 }
+
+final class ExternalQueueKeyTests: XCTestCase {
+    func testArchiveKeyRoundTrips() {
+        XCTAssertEqual("archive:stnickspicks2024.flac16", archiveQueueKey("stnickspicks2024.flac16"))
+        let ref = parseQueueKey("archive:stnickspicks2024.flac16")
+        XCTAssertEqual(QueueRef(kind: .archive, id: "stnickspicks2024.flac16"), ref)
+        XCTAssertEqual("archive:stnickspicks2024.flac16", ref!.key)
+        XCTAssertNil(parseQueueKey("archive:"))
+    }
+
+    func testM3uKeyMatchesAndroidVector() {
+        let key = m3uQueueKey(playlistURL: "https://example.com/stnickspicks2026.m3u")
+        XCTAssertEqual("m3u:1c169c2efeab1cbffd8d975d5942fc878328e2eea8ca9f611569cca4e6bb3b61", key)
+        XCTAssertEqual(key, m3uQueueKey(playlistURL: "  https://example.com/stnickspicks2026.m3u\n"))
+        let ref = parseQueueKey(key)
+        XCTAssertEqual(QueueRef(kind: .m3u, id: String(key.dropFirst(4))), ref)
+        XCTAssertEqual(key, ref!.key)
+    }
+
+    func testM3uKeyRejectsBadHash() {
+        XCTAssertNil(parseQueueKey("m3u:"))
+        XCTAssertNil(parseQueueKey("m3u:abc"))
+        XCTAssertNil(parseQueueKey("m3u:" + String(repeating: "A", count: 64)))
+        XCTAssertNil(parseQueueKey("m3u:" + String(repeating: "g", count: 64)))
+    }
+
+    func testExternalKindsPlayAsAudio() {
+        XCTAssertEqual(.audio, playbackMode(for: .archive))
+        XCTAssertEqual(.audio, playbackMode(for: .m3u))
+    }
+
+    func testExternalKindsAreNotPlayedShows() {
+        XCTAssertTrue(playedShowIds(from: ["archive:abc", m3uQueueKey(playlistURL: "https://e.com/a.m3u")]).isEmpty)
+    }
+}

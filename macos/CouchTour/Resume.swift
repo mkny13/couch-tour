@@ -46,6 +46,10 @@ func resolveShowDetail(
     case .youtube:
         throw ResumeError.unresumable
 
+    // archive:/m3u: resume lands with the UI in #882; until then they are not resumable.
+    case .archive, .m3u:
+        throw ResumeError.unresumable
+
     case .localPlaylist:
         guard let localPlaylistStore, let playlist = try? localPlaylistStore.playlist(id: ref.id) else {
             throw ResumeError.unresumable
