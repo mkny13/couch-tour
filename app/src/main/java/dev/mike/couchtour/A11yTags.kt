@@ -38,6 +38,17 @@ object A11yTags {
     const val SEARCH_SECTION_SHOWS = "search.section.shows"
     const val SEARCH_SECTION_TRACKS = "search.section.tracks"
     const val SEARCH_RESULTS = "search.results"
+
+    // archive.org / M3U sources (#881).
+    const val LIBRARY_OPEN_URL = "library.open-url"
+    const val OPEN_URL_FIELD = "open-url.field"
+    const val OPEN_URL_CONFIRM = "open-url.confirm"
+    const val OPEN_URL_ERROR = "open-url.error"
+    const val EXTERNAL_PLAY = "external.play"
+    const val EXTERNAL_SAVE = "external.save"
+    const val EXTERNAL_ERROR = "external.error"
+    fun externalSetHeader(name: String) = "external.set.$name"
+    fun externalTrack(position: Int) = "external.track.$position"
 }
 
 /**

@@ -19,6 +19,8 @@ sealed interface LibraryTarget {
     data class Show(val date: String) : LibraryTarget
     data class Recording(val id: RecordingId) : LibraryTarget
     data class AccountTrack(val track: Track) : LibraryTarget
+    /** A saved archive.org item or M3U playlist (#881). */
+    data class External(val ref: ExternalSourceRef) : LibraryTarget
 }
 
 data class LibraryItem(
@@ -95,6 +97,23 @@ fun playlistItems(local: List<LocalPlaylistEntity>): List<LibraryItem> =
             addedAt = playlist.updatedAt,
             sortKey = playlist.name,
             target = LibraryTarget.LocalPlaylist(playlist.id),
+        )
+    }
+
+/** Saved archive.org items / M3U playlists, shown beside playlists since each is a queue. */
+fun externalSourceItems(saved: List<ExternalSourceRecord>): List<LibraryItem> =
+    saved.filter { it.saved }.map { r ->
+        val title = sanitizeLibraryTitle(r.title, r.value)
+        LibraryItem(
+            key = "ext_${r.queueKey}",
+            rawKey = r.queueKey,
+            badge = "LIST",
+            title = title,
+            subtitle = if (r.kind == "archive") "archive.org" else "M3U playlist",
+            addedAt = r.addedAt,
+            sortKey = title,
+            target = LibraryTarget.External(r.ref),
+            searchTerms = listOf(r.value),
         )
     }
 

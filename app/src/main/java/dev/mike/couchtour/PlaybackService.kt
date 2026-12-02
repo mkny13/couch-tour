@@ -792,8 +792,8 @@ class PlaybackService : MediaLibraryService() {
                     recordingTrackItems(RelistenCatalogSource.show(artist, rec.date, rec.sourceId))
                 }
             }
-            // Resume for archive.org / M3U queues arrives with #881.
-            QueueKind.ARCHIVE, QueueKind.M3U -> emptyList()
+            // A failed fetch yields an empty folder rather than a dead row, like YouTube below.
+            QueueKind.ARCHIVE, QueueKind.M3U -> runCatching { externalResumeItems(ref) }.getOrDefault(emptyList())
             QueueKind.LOCAL_PLAYLIST -> localPlaylistQueueItems(PhishInDb.get(applicationContext).localPlaylistDao(), ref.id)
             QueueKind.YOUTUBE -> {
                 // Resolving a video means NewPipe talking to YouTube; a failure yields an

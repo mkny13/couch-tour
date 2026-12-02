@@ -45,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -71,6 +72,7 @@ fun LibraryScreen(vm: PlayerViewModel, nav: NavHostController) {
     var sortMode by rememberSaveable { mutableStateOf(LibrarySortMode.RECENTLY_ADDED) }
     var sortMenuOpen by remember { mutableStateOf(false) }
     var showNewPlaylistDialog by remember { mutableStateOf(false) }
+    var showOpenUrlDialog by remember { mutableStateOf(false) }
 
     val username by Session.username.collectAsState()
     val accountData by produceState(
@@ -88,7 +90,10 @@ fun LibraryScreen(vm: PlayerViewModel, nav: NavHostController) {
 
     val queryTrimmed = searchQuery.trim()
 
-    val localPlaylistItems = remember(rawPlaylists) { playlistItems(rawPlaylists) }
+    val externalRecords by ExternalSourcesStore.records.collectAsState()
+    val localPlaylistItems = remember(rawPlaylists, externalRecords) {
+        playlistItems(rawPlaylists) + externalSourceItems(externalRecords)
+    }
     val accountPlaylistItems = remember(accountData.playlists) { accountPlaylistItems(accountData.playlists) }
     val mergedPlaylistItems = remember(localPlaylistItems, accountPlaylistItems) {
         mergeLibraryPlaylists(localPlaylistItems, accountPlaylistItems)
@@ -339,6 +344,28 @@ fun LibraryScreen(vm: PlayerViewModel, nav: NavHostController) {
                 }
             }
 
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .clickable { showOpenUrlDialog = true }
+                    .testTag(A11yTags.LIBRARY_OPEN_URL)
+                    .padding(vertical = 4.dp)
+            ) {
+                Text(
+                    text = "Open URL",
+                    fontSize = 12.sp,
+                    color = ledger.accentIcon,
+                    fontWeight = FontWeight.Medium
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Icon(
+                    Icons.AutoMirrored.Filled.OpenInNew,
+                    contentDescription = null,
+                    tint = ledger.accentIcon,
+                    modifier = Modifier.size(15.dp)
+                )
+            }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
@@ -359,6 +386,7 @@ fun LibraryScreen(vm: PlayerViewModel, nav: NavHostController) {
                     modifier = Modifier.size(15.dp)
                 )
             }
+            }
         }
 
         // Library Items List
@@ -370,7 +398,11 @@ fun LibraryScreen(vm: PlayerViewModel, nav: NavHostController) {
             // Playlists
             if (selectedFilter == LibraryFilter.ALL || selectedFilter == LibraryFilter.PLAYLISTS) {
                 items(filteredPlaylists, key = { it.key }) { item ->
+                    var menuOpen by remember { mutableStateOf(false) }
+                    val external = item.target as? LibraryTarget.External
+                    Box {
                     LibraryRowItem(
+                        onLongClick = if (external != null) ({ menuOpen = true }) else null,
                         badgeType = item.badge,
                         title = item.title,
                         subtitle = item.subtitle,
@@ -381,6 +413,7 @@ fun LibraryScreen(vm: PlayerViewModel, nav: NavHostController) {
                                     when (val target = item.target) {
                                         is LibraryTarget.LocalPlaylist -> nav.navigate("local-playlist/${target.id}")
                                         is LibraryTarget.Playlist -> nav.navigate("playlist/${target.slug}")
+                                        is LibraryTarget.External -> nav.navigate(externalRoute(target.ref))
                                         else -> {}
                                     }
                                 },
@@ -392,10 +425,24 @@ fun LibraryScreen(vm: PlayerViewModel, nav: NavHostController) {
                             when (val target = item.target) {
                                 is LibraryTarget.LocalPlaylist -> nav.navigate("local-playlist/${target.id}")
                                 is LibraryTarget.Playlist -> nav.navigate("playlist/${target.slug}")
+                                is LibraryTarget.External -> nav.navigate(externalRoute(target.ref))
                                 else -> {}
                             }
                         }
                     )
+                    if (external != null) {
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Remove from Library") },
+                                leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null) },
+                                onClick = {
+                                    menuOpen = false
+                                    ExternalSourcesStore.setSaved(item.rawKey ?: externalQueueKey(external.ref), false)
+                                }
+                            )
+                        }
+                    }
+                    }
                 }
             }
 
@@ -413,6 +460,7 @@ fun LibraryScreen(vm: PlayerViewModel, nav: NavHostController) {
                             is LibraryTarget.LocalPlaylist -> nav.navigate("local-playlist/${target.id}")
                             is LibraryTarget.Playlist -> nav.navigate("playlist/${target.slug}")
                             is LibraryTarget.AccountTrack -> vm.playTrack(target.track)
+                            is LibraryTarget.External -> nav.navigate(externalRoute(target.ref))
                         }
                     }
                     Box {
@@ -469,6 +517,7 @@ fun LibraryScreen(vm: PlayerViewModel, nav: NavHostController) {
                                 }
                                 is LibraryTarget.Show -> nav.navigate("show/${target.date}")
                                 is LibraryTarget.Playlist -> nav.navigate("playlist/${target.slug}")
+                                is LibraryTarget.External -> nav.navigate(externalRoute(target.ref))
                             }
                         }
                     )
@@ -500,6 +549,16 @@ fun LibraryScreen(vm: PlayerViewModel, nav: NavHostController) {
                 }
             }
         }
+    }
+
+    if (showOpenUrlDialog) {
+        OpenUrlDialog(
+            onDismiss = { showOpenUrlDialog = false },
+            onOpen = { ref ->
+                showOpenUrlDialog = false
+                nav.navigate(externalRoute(ref))
+            }
+        )
     }
 
     if (showNewPlaylistDialog) {

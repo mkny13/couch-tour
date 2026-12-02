@@ -174,14 +174,15 @@ private fun titleFromUrl(url: String): String {
     return last.substringBeforeLast('.', last).ifEmpty { last }
 }
 
-private object ExternalHttp {
-    val client: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
-        .build()
+/** A var only so tests can point the https-only fetches at a local server. */
+internal var externalHttpClient: OkHttpClient = OkHttpClient.Builder()
+    .connectTimeout(15, TimeUnit.SECONDS)
+    .readTimeout(30, TimeUnit.SECONDS)
+    .build()
 
+private object ExternalHttp {
     suspend fun get(url: String): String = withContext(Dispatchers.IO) {
-        client.newCall(Request.Builder().url(url).build()).execute().use { resp ->
+        externalHttpClient.newCall(Request.Builder().url(url).build()).execute().use { resp ->
             if (!resp.isSuccessful) throw ApiException("HTTP ${resp.code}", resp.code)
             resp.body?.string() ?: throw ApiException("Empty response")
         }

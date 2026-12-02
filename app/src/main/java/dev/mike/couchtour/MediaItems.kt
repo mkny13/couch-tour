@@ -420,6 +420,30 @@ internal fun localPlaylistTrackItems(playlistId: String, name: String, resolved:
     }
 }
 
+/**
+ * An archive.org item or M3U playlist as a queue (#881). The source's title stands in for the
+ * artist, as it does for macOS, since neither source says who played. Track URLs go through
+ * [coreMediaItem]'s requireHttps like every other queue.
+ */
+internal fun externalTrackItems(queueKey: String, title: String, subtitle: String, tracks: List<PlayableTrack>): List<MediaItem> {
+    val info = QueueInfo(queueKey, title, subtitle, art = null, artist = title, artistId = "")
+    return tracks.map {
+        coreMediaItem(
+            id = it.id,
+            title = it.title,
+            url = it.url,
+            art = null,
+            waveformUrl = it.waveformUrl,
+            showDate = null,
+            venueName = null,
+            info = info,
+            setName = it.setName,
+            trackPosition = it.position + 1,
+            durationMs = it.durationMs,
+        )
+    }
+}
+
 internal fun String.requireHttps(): String {
     if (this.isBlank()) return this
     if (this.startsWith("https://", ignoreCase = true)) return this
