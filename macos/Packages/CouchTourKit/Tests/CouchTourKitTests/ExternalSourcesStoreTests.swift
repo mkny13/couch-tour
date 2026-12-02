@@ -72,3 +72,15 @@ final class ExternalSourcesStoreTests: XCTestCase {
         XCTAssertTrue(ExternalSourcesStore(defaults: defaults).records.isEmpty)
     }
 }
+
+final class ExternalSourceShowDetailTests: XCTestCase {
+    func testDetailIsKeyedByArchiveAndM3uKeys() {
+        let t = PlayableTrack(id: "a", title: "A", position: 0, durationMs: 0, url: "https://archive.org/download/x/a.mp3")
+        let a = externalSourceShowDetail(.archive("x"), title: "X", tracks: [t])
+        XCTAssertEqual(a.queueKey, "archive:x")
+        XCTAssertEqual(a.summary.artist.name, "X")
+        XCTAssertEqual(a.summary.date, "1 track")
+        let url = "https://example.com/p.m3u"
+        XCTAssertEqual(externalSourceShowDetail(.m3u(url), title: "P", tracks: [t]).queueKey, m3uQueueKey(playlistURL: url))
+    }
+}

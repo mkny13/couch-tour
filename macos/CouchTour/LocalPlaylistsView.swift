@@ -22,6 +22,7 @@ struct LocalPlaylistsView: View {
     @State private var playError: String?
     @State private var account = LibraryAccountData.empty
     @State private var playlistTracks: [LocalPlaylistTrack] = []
+    @State private var savedExternalSources: [ExternalSourceRecord] = []
     @State private var query = ""
     @State private var selectedCategory: LibraryCategory = .all
     @State private var librarySort: LibrarySort = .recentlyAdded
@@ -90,6 +91,10 @@ struct LocalPlaylistsView: View {
             if !Task.isCancelled { account = loaded }
         }
         .onChange(of: showNewPlaylistField) { _, isShowing in if !isShowing { load() } }
+        // A source saved or unsaved on its screen shows up here without a relaunch.
+        .onReceive(appModel.externalSources.$records) { _ in
+            savedExternalSources = appModel.externalSources.savedRecords
+        }
     }
 
     // MARK: - Header
@@ -195,6 +200,17 @@ struct LocalPlaylistsView: View {
             categoryTabButton(.tracks, label: "Tracks \(tracksCount)")
 
             Spacer()
+
+            Button {
+                appModel.showOpenURL = true
+            } label: {
+                Text("Open URL…")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(colors.accentTintText)
+            }
+            .buttonStyle(.plain)
+            .padding(.trailing, 12)
+            .accessibilityIdentifier(AXIdentifiers.libraryOpenURL)
 
             Button {
                 appModel.path.append(.publicPlaylists)
@@ -447,7 +463,9 @@ struct LocalPlaylistsView: View {
     }
 
     private func handleItemClick(_ item: LibrarySourceItem) {
-        if let pl = item.playlist {
+        if let src = item.externalSource {
+            appModel.path.append(.externalSource(src.ref, title: src.title))
+        } else if let pl = item.playlist {
             appModel.path.append(.localPlaylist(pl))
         } else if let pl = item.accountPlaylist {
             appModel.path.append(.publicPlaylist(pl))
@@ -502,7 +520,7 @@ struct LocalPlaylistsView: View {
     private var items: [LibrarySourceItem] {
         LibrarySources.items(
             playlists: playlists, playlistTracks: playlistTracks, likedTracks: likedTracks.listableRecords,
-            account: account
+            account: account, externalSources: savedExternalSources
         )
     }
 
@@ -541,6 +559,7 @@ struct LocalPlaylistsView: View {
 
     private func load() {
         playlists = (try? appModel.localPlaylistStore?.playlists()) ?? []
+        savedExternalSources = appModel.externalSources.savedRecords
         hasPlaybackHistory = ((try? appModel.progressStore?.history().count) ?? 0) > 0
         var allTr: [LocalPlaylistTrack] = []
         for pl in playlists {

@@ -46,6 +46,13 @@ public enum AXIdentifiers {
     public static let libraryRow = "library.row"
     public static let libraryHistoryLink = "library.history_link"
     public static let libraryPlayError = "library.play_error"
+    public static let libraryOpenURL = "library.openurl"
+
+    // Open URL / external sources (#882)
+    public static let openURLField = "openurl.field"
+    public static let externalSourcePlay = "externalsource.play"
+    public static let externalSourceSave = "externalsource.save"
+    public static let externalSourceSetHeader = "externalsource.setheader"
 
     // Public playlists (#428)
     public static let publicPlaylistsList = "public_playlists.list"

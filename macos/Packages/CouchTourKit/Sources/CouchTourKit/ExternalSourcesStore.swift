@@ -47,7 +47,7 @@ public final class ExternalSourcesStore: ObservableObject {
         records.first { $0.queueKey == queueKey }
     }
 
-    public static func queueKey(for ref: ExternalSourceRef) -> String {
+    nonisolated public static func queueKey(for ref: ExternalSourceRef) -> String {
         switch ref {
         case .archive(let id): return archiveQueueKey(id)
         case .m3u(let url): return m3uQueueKey(playlistURL: url)
@@ -83,5 +83,43 @@ public final class ExternalSourcesStore: ObservableObject {
 
     private func persist() {
         if let data = try? JSONEncoder().encode(records) { defaults.set(data, forKey: Self.storageKey) }
+    }
+}
+
+/// An opened source as a `ShowDetail`, so it flows through `Player.play(detail:)` and
+/// `ProgressRecorder` like every other queue. The source's title and track count stand in for
+/// artist and date, the same trick public playlists use.
+public func externalSourceShowDetail(_ ref: ExternalSourceRef, title: String, tracks: [PlayableTrack]) -> ShowDetail {
+    let idPart: String
+    switch ref {
+    case .archive(let id): idPart = id
+    case .m3u(let url): idPart = String(ExternalSourcesStore.queueKey(for: .m3u(url)).dropFirst("m3u:".count))
+    }
+    let artist = ArtistRef(backend: .phishin, id: "external:\(idPart)", name: title)
+    let label = "\(tracks.count) \(plural(tracks.count, "track"))"
+    return ShowDetail(
+        summary: ShowSummary(artist: artist, date: label), tracks: tracks,
+        queueKey: ExternalSourcesStore.queueKey(for: ref))
+}
+
+public enum ExternalSourceLoadError: Error, Equatable {
+    case hls
+    case noPlayableEntries
+}
+
+/// Fetches fresh and returns the title, playable tracks, and how many M3U lines were skipped.
+public func loadExternalSource(_ ref: ExternalSourceRef) async throws -> (title: String, tracks: [PlayableTrack], skipped: Int) {
+    switch ref {
+    case .archive(let id):
+        let q = try await fetchArchiveItem(identifier: id)
+        guard !q.tracks.isEmpty else { throw ExternalSourceLoadError.noPlayableEntries }
+        return (q.title, q.tracks, 0)
+    case .m3u(let url):
+        let r = try await fetchM3u(url: url)
+        if r.unsupportedHls { throw ExternalSourceLoadError.hls }
+        guard !r.entries.isEmpty else { throw ExternalSourceLoadError.noPlayableEntries }
+        let name = URLComponents(string: url)?.path.split(separator: "/").last.map(String.init) ?? url
+        let title = (name.removingPercentEncoding ?? name).replacingOccurrences(of: ".m3u8", with: "").replacingOccurrences(of: ".m3u", with: "")
+        return (title.isEmpty ? url : title, r.entries, r.rejectedCount)
     }
 }

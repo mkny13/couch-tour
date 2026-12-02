@@ -36,6 +36,7 @@ struct CouchTourApp: App {
             .environmentObject(player)
             .environmentObject(appModel.favorites)
             .environmentObject(appModel.likedTracks)
+            .environmentObject(appModel.externalSources)
             .environmentObject(appModel.playbackSettings)
             .environmentObject(appModel.themeSettings)
             .environmentObject(appModel.phishInSession)
@@ -54,6 +55,13 @@ struct CouchTourApp: App {
                 appModel.checkForUpdates()
             }
             .disabled(!appModel.updater.canCheckForUpdates)
+        }
+
+        // ⌘⇧O is free; plain ⌘O is the conventional Open and would imply a file picker (#882
+        // is URL-only).
+        CommandGroup(after: .newItem) {
+            Button("Open URL…") { appModel.showOpenURL = true }
+                .keyboardShortcut("o", modifiers: [.command, .shift])
         }
 
         CommandGroup(after: .sidebar) {

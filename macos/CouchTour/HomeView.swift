@@ -687,7 +687,8 @@ struct HomeView: View {
                 row,
                 player: player,
                 localPlaylistStore: appModel.localPlaylistStore,
-                likedTracks: appModel.likedTracks
+                likedTracks: appModel.likedTracks,
+                externalSources: appModel.externalSources
             )
         } catch {
             alertMessage = "Couldn't resume \(row.title): \(error.localizedDescription)"
@@ -700,11 +701,13 @@ struct HomeView: View {
             switch try await resolveNavigationTarget(
                 for: row,
                 localPlaylistStore: appModel.localPlaylistStore,
-                likedTracks: appModel.likedTracks
+                likedTracks: appModel.likedTracks,
+                externalSources: appModel.externalSources
             ) {
             case .show(let show): appModel.path.append(.show(show))
             case .localPlaylist(let playlist): appModel.path.append(.localPlaylist(playlist))
             case .publicPlaylist(let playlist): appModel.path.append(.publicPlaylist(playlist))
+            case .externalSource(let ref, let title): appModel.path.append(.externalSource(ref, title: title))
             }
         } catch {
             alertMessage = "Couldn't open \(row.title): \(error.localizedDescription)"

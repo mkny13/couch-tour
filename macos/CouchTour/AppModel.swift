@@ -29,6 +29,8 @@ final class AppModel: ObservableObject {
     /// migration (#345) has to run before any of them read `UserDefaults`.
     let favorites: Favorites
     let likedTracks: LikedTracks
+    /// Opened/saved archive.org items and M3U playlists (#882).
+    let externalSources: ExternalSourcesStore
     let playbackSettings: PlaybackSettings
     let themeSettings: ThemeSettings
     #if BETA
@@ -40,6 +42,8 @@ final class AppModel: ObservableObject {
     /// Whether the Now Playing inspector is open. Lives here, not as local `@State` in
     /// ThreePaneRootView, because CouchTourApp's View-menu toggle needs to reach it too.
     @Published var showNowPlaying = false
+    /// Presents `OpenURLSheet`. Here rather than in the Library view so ⌘⇧O works anywhere.
+    @Published var showOpenURL = false
     /// The window's one navigation path (D203). Empty is Home. Lives here rather than as
     /// `@State` in ThreePaneRootView for the same reason `showNowPlaying` does — the menu bar's ⌘1–⌘4
     /// and the player bar both move the window from outside ThreePaneRootView.
@@ -78,6 +82,7 @@ final class AppModel: ObservableObject {
 
         favorites = Favorites()
         likedTracks = LikedTracks()
+        externalSources = ExternalSourcesStore()
         playbackSettings = PlaybackSettings()
         themeSettings = ThemeSettings()
         #if BETA
