@@ -7,6 +7,7 @@ import SwiftUI
 struct ExternalSourceView: View {
     let ref: ExternalSourceRef
     let initialTitle: String
+    var loadSource: (ExternalSourceRef) async throws -> (title: String, tracks: [PlayableTrack], skipped: Int) = loadExternalSource
 
     @EnvironmentObject private var player: Player
     @EnvironmentObject private var store: ExternalSourcesStore
@@ -91,7 +92,7 @@ struct ExternalSourceView: View {
     private func load() async {
         phase = .loading
         do {
-            let loaded = try await loadExternalSource(ref)
+            let loaded = try await loadSource(ref)
             title = loaded.title
             tracks = loaded.tracks
             skipped = loaded.skipped
