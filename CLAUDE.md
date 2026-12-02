@@ -155,3 +155,6 @@ For primary checkout (`/Volumes/ExtSSD160/scripts/phish-in-app`) only:
 - **Brand & Title:** Unofficial client. Keep the band name out of the store title (trademark); descriptive use in description is permitted.
 - **Scrobbling:** No built-in Last.fm scrobbler; preserve MediaSession metadata for the official Last.fm app.
 - **License:** PolyForm Noncommercial 1.0.0 (source available, not OSI open source).
+
+## Finishing a task
+When you finish a build or any multi-step task, end your final message with a "Manual steps for the owner" section: a numbered list of anything Mike still has to do (commit, push, deploy, decide, test), or "None".
