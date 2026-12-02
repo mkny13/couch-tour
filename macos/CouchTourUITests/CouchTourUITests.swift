@@ -119,6 +119,23 @@ final class CouchTourUITests: XCTestCase {
         XCTAssertEqual(unplayableTrackActual, "ResumeError.unresumable")
     }
 
+    func testResumeStartIndexFollowsTrackTitleAfterEdit() {
+        app.terminate()
+        app.launchEnvironment["COUCHTOUR_UI_TEST_SCREEN"] = "resume_start_index"
+        app.launch()
+
+        for (id, expected) in [("uih.start_index_insert", "2"), ("uih.start_index_removed", "1")] {
+            let text = app.staticTexts[id]
+            XCTAssertTrue(text.waitForExistence(timeout: 10))
+            let resolved = XCTNSPredicateExpectation(
+                predicate: NSPredicate { _, _ in ((text.value as? String) ?? text.label) == expected },
+                object: nil
+            )
+            XCTAssertEqual(XCTWaiter().wait(for: [resolved], timeout: 10), .completed,
+                           "\(id) was: \((text.value as? String) ?? text.label)")
+        }
+    }
+
     func testArtistsScreenExposesArtistsList() {
         app.terminate()
         app.launchEnvironment.removeValue(forKey: "COUCHTOUR_UI_TEST_MODE")

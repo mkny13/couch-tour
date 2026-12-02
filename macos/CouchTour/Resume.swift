@@ -149,6 +149,23 @@ func resolveNavigationTarget(
     return .show(detail.summary)
 }
 
+/// Which track a resume starts on. A re-fetched queue (an edited M3U) can shift tracks, so the
+/// stored numeric index may now point at a different track; match by title first and only fall
+/// back to the clamped index when that track is gone. Prefers the match nearest the stored index
+/// so repeated titles resolve to the right occurrence.
+func resumeStartIndex(for progress: PlaybackProgress, in tracks: [PlayableTrack]) -> Int {
+    resumeStartIndex(for: progress, titles: tracks.map(\.title))
+}
+
+func resumeStartIndex(for progress: PlaybackProgress, titles: [String]) -> Int {
+    guard !titles.isEmpty else { return 0 }
+    let matches = titles.indices.filter { titles[$0] == progress.trackTitle }
+    if let best = matches.min(by: { abs($0 - progress.trackIndex) < abs($1 - progress.trackIndex) }) {
+        return best
+    }
+    return min(max(progress.trackIndex, 0), titles.count - 1)
+}
+
 /// Resumes at the stored track/position, unless the queue already finished — replaying a
 /// finished queue restarts from the top rather than reopening it a second from the end (D22).
 @MainActor
@@ -169,7 +186,7 @@ func resume(
     if progress.finished {
         player.play(detail: detail, startIndex: 0)
     } else {
-        let startIndex = min(max(progress.trackIndex, 0), detail.tracks.count - 1)
+        let startIndex = resumeStartIndex(for: progress, in: detail.tracks)
         player.play(detail: detail, startIndex: startIndex, resumePositionMs: progress.positionMs)
     }
 }
