@@ -748,6 +748,8 @@ internal fun openQueueKey(
             nav.navigate("recording/${Backend.RELISTEN.id}/${rec.artistSlug}/${rec.date}?src=${rec.sourceId}")
         }
         QueueKind.LOCAL_PLAYLIST -> nav.navigate("local-playlist/${ref.id}")
+        // No screen yet; #881 wires archive.org / M3U navigation.
+        QueueKind.ARCHIVE, QueueKind.M3U -> Unit
         QueueKind.YOUTUBE -> nav.navigate(
             youtubeRoute(ref.id, trackTitle, artUrl, artistName, artistId = "")
         )

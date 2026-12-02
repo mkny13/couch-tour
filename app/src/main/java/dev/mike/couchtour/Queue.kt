@@ -1,6 +1,6 @@
 package dev.mike.couchtour
 
-enum class QueueKind { SHOW, PLAYLIST, RECORDING, LOCAL_PLAYLIST, YOUTUBE }
+enum class QueueKind { SHOW, PLAYLIST, RECORDING, LOCAL_PLAYLIST, YOUTUBE, ARCHIVE, M3U }
 
 /**
  * Playback progress is stored under a namespaced key so every kind of queue can share one
@@ -19,6 +19,8 @@ data class QueueRef(val kind: QueueKind, val id: String) {
         QueueKind.RECORDING -> RECORDING_PREFIX + id
         QueueKind.LOCAL_PLAYLIST -> localPlaylistQueueKey(id)
         QueueKind.YOUTUBE -> YOUTUBE_PREFIX + id
+        QueueKind.ARCHIVE -> ARCHIVE_PREFIX + id
+        QueueKind.M3U -> M3U_PREFIX + id
     }
 }
 
@@ -32,6 +34,15 @@ data class QueueRef(val kind: QueueKind, val id: String) {
 data class RecordingId(val artistSlug: String, val date: String, val sourceId: String) {
     val id: String get() = "$artistSlug/$date/$sourceId"
 }
+
+fun archiveQueueKey(identifier: String) = ARCHIVE_PREFIX + identifier
+
+/** The id is the SHA-256 of the trimmed playlist URL, so a key stays short and URL-free (D-entry for #878). */
+fun m3uQueueKey(playlistUrl: String) = M3U_PREFIX + sha256Hex(playlistUrl.trim())
+
+internal fun sha256Hex(s: String): String =
+    java.security.MessageDigest.getInstance("SHA-256").digest(s.toByteArray(Charsets.UTF_8))
+        .joinToString("") { "%02x".format(it) }
 
 fun showQueueKey(date: String) = "show:$date"
 
@@ -70,6 +81,14 @@ fun parseQueueKey(raw: String): QueueRef? = when {
         raw.removePrefix(YOUTUBE_PREFIX).takeIf { it.isNotEmpty() }
             ?.let { QueueRef(QueueKind.YOUTUBE, it) }
 
+    raw.startsWith(ARCHIVE_PREFIX) ->
+        raw.removePrefix(ARCHIVE_PREFIX).takeIf { it.isNotEmpty() }
+            ?.let { QueueRef(QueueKind.ARCHIVE, it) }
+
+    raw.startsWith(M3U_PREFIX) ->
+        raw.removePrefix(M3U_PREFIX).takeIf { Regex("[0-9a-f]{64}").matches(it) }
+            ?.let { QueueRef(QueueKind.M3U, it) }
+
     // Validated on the way in, unlike the others: a recording id that isn't all three
     // parts is unusable, and failing here beats failing at fetch time. Note that
     // recordingShowKey produces a two-part key ("relisten:artist/date"); rejecting it
@@ -97,5 +116,7 @@ private const val PLAYLIST_PREFIX = "playlist:"
 private const val RECORDING_PREFIX = "relisten:"
 private const val LOCAL_PLAYLIST_PREFIX = "local-playlist:"
 private const val YOUTUBE_PREFIX = "youtube:"
+private const val ARCHIVE_PREFIX = "archive:"
+private const val M3U_PREFIX = "m3u:"
 
 internal const val YOUTUBE_KEY_PREFIX = YOUTUBE_PREFIX

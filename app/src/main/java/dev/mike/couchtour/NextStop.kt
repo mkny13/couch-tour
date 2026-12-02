@@ -71,7 +71,7 @@ internal fun playedShowIds(keys: Collection<String>): Set<String> = keys.mapNotN
         else -> when (ref.kind) {
             QueueKind.SHOW -> showQueueKey(ref.id)
             QueueKind.RECORDING -> parseRecordingId(ref.id)?.let { recordingShowKey(it.artistSlug, it.date) }
-            QueueKind.PLAYLIST, QueueKind.LOCAL_PLAYLIST -> null
+            QueueKind.PLAYLIST, QueueKind.LOCAL_PLAYLIST, QueueKind.ARCHIVE, QueueKind.M3U -> null
             // A YouTube item is a single video, not a show; never matches a played show.
             QueueKind.YOUTUBE -> null
         }

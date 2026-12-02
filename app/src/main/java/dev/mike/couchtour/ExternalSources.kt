@@ -1,0 +1,195 @@
+package dev.mike.couchtour
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.net.URI
+import java.net.URLEncoder
+import java.util.concurrent.TimeUnit
+
+/**
+ * Pure building blocks for playing a pasted archive.org item or M3U playlist (#878/#879).
+ * No UI here; the rules are recorded in DECISIONS.md and mirrored by the macOS port.
+ */
+sealed interface ExternalSourceRef {
+    data class Archive(val identifier: String) : ExternalSourceRef
+    data class M3u(val url: String) : ExternalSourceRef
+}
+
+data class ExternalQueue(val title: String, val tracks: List<PlayableTrack>)
+
+data class M3uResult(val entries: List<PlayableTrack>, val rejectedCount: Int)
+
+/** An HLS (`#EXT-X-*` streaming) playlist: not a list of files, so it is refused whole. */
+class UnsupportedPlaylistException(message: String) : Exception(message)
+
+private val IDENTIFIER_RE = Regex("^[A-Za-z0-9._-]+$")
+
+internal fun isValidArchiveIdentifier(id: String) = IDENTIFIER_RE.matches(id)
+
+fun parseExternalSourceUrl(input: String): ExternalSourceRef? {
+    val trimmed = input.trim()
+    if (!trimmed.startsWith("https://", ignoreCase = true)) return null
+    val uri = try { URI(trimmed) } catch (_: Exception) { return null }
+    val host = uri.host?.lowercase() ?: return null
+    val rawPath = uri.rawPath.orEmpty()
+    if (host == "archive.org" || host == "www.archive.org") {
+        val segments = rawPath.split('/').filter { it.isNotEmpty() }
+        if (segments.size >= 2 && segments[0] == "details") {
+            // Percent signs fail the identifier check on purpose: no decoding tricks.
+            return segments[1].takeIf(::isValidArchiveIdentifier)?.let { ExternalSourceRef.Archive(it) }
+        }
+    }
+    val lower = rawPath.lowercase()
+    return if (lower.endsWith(".m3u") || lower.endsWith(".m3u8")) ExternalSourceRef.M3u(trimmed) else null
+}
+
+/** Same https check as [requireHttps]: relative, http:// and junk lines don't pass. */
+private fun isHttpsUrl(s: String) = s.startsWith("https://", ignoreCase = true) && s.length > "https://".length && s.none { it.isWhitespace() }
+
+/** D224: an archive.org `/download/…/x.mp3` has a sibling `x.png` waveform. */
+private fun archiveWaveformUrl(url: String): String? =
+    if (url.startsWith("https://", ignoreCase = true) && url.contains("archive.org/download/") && url.endsWith(".mp3")) {
+        url.removeSuffix(".mp3") + ".png"
+    } else null
+
+private val PAIR_RE = Regex("s(\\d+)t(\\d+)\\.mp3$", RegexOption.IGNORE_CASE)
+
+private fun parseLength(raw: String?): Long {
+    val s = raw?.trim().orEmpty()
+    if (s.isEmpty()) return 0
+    val parts = s.split(':')
+    if (parts.size > 3) return 0
+    var seconds = 0.0
+    for ((i, p) in parts.withIndex()) {
+        val v = p.toDoubleOrNull() ?: return 0
+        if (v < 0 || v.isNaN() || v.isInfinite()) return 0
+        // Only the last component may carry a fraction.
+        if (i < parts.lastIndex && p.contains('.')) return 0
+        seconds = seconds * 60 + v
+    }
+    return Math.round(seconds * 1000)
+}
+
+private fun encodePathSegment(name: String) =
+    URLEncoder.encode(name, "UTF-8").replace("+", "%20").replace("*", "%2A").replace("%7E", "~")
+
+private fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
+
+fun parseArchiveMetadata(identifier: String, json: String): ExternalQueue {
+    val root = Json.parseToJsonElement(json) as? JsonObject ?: return ExternalQueue(identifier, emptyList())
+    val title = (root["metadata"] as? JsonObject)?.str("title")?.trim()?.takeIf { it.isNotEmpty() } ?: identifier
+    val files = (root["files"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+        .filter { it.str("name")?.endsWith(".mp3", ignoreCase = true) == true }
+
+    // Drop lower-quality derivatives of the same source file, keeping the VBR one.
+    val kept = files.groupBy { it.str("original") ?: it.str("name")!! }.values.flatMap { group ->
+        if (group.size == 1) group
+        else listOf(group.firstOrNull { it.str("format")?.contains("VBR", ignoreCase = true) == true } ?: group.first())
+    }.let { k -> files.filter { it in k } }
+
+    val pairs = kept.map { PAIR_RE.find(it.str("name")!!)?.let { m -> m.groupValues[1].toInt() to m.groupValues[2].toInt() } }
+    val allPaired = kept.isNotEmpty() && pairs.all { it != null }
+    val ordered = if (allPaired) {
+        kept.indices.sortedWith(compareBy({ pairs[it]!!.first }, { pairs[it]!!.second })).map { kept[it] to pairs[it] }
+    } else {
+        kept.sortedWith(compareBy({ it.str("track")?.trim()?.toIntOrNull() ?: Int.MAX_VALUE }, { it.str("name")!! }))
+            .map { it to null }
+    }
+
+    val tracks = ordered.mapIndexed { index, (file, pair) ->
+        val name = file.str("name")!!
+        val url = "https://archive.org/download/$identifier/${encodePathSegment(name)}"
+        PlayableTrack(
+            id = "archive:$identifier/$name",
+            title = file.str("title")?.trim()?.takeIf { it.isNotEmpty() } ?: name.dropLast(".mp3".length),
+            setName = pair?.let { "Set ${it.first}" } ?: "",
+            position = index,
+            durationMs = parseLength(file.str("length")),
+            url = url,
+            waveformUrl = archiveWaveformUrl(url),
+        )
+    }
+    return ExternalQueue(title, tracks)
+}
+
+/**
+ * [playlistUrl] only feeds the stable track ids (`m3u:<hash>/<index>`); parsing itself doesn't
+ * depend on it.
+ */
+fun parseM3u(text: String, playlistUrl: String = ""): M3uResult {
+    val lines = text.removePrefix("﻿").lines().map { it.trim() }
+    if (lines.any { it.startsWith("#EXT-X-TARGETDURATION") || it.startsWith("#EXT-X-STREAM-INF") }) {
+        throw UnsupportedPlaylistException("HLS streaming playlists are not supported")
+    }
+    val hash = sha256Hex(playlistUrl.trim())
+    val entries = mutableListOf<PlayableTrack>()
+    var rejected = 0
+    var pendingMs = 0L
+    var pendingLabel: String? = null
+    for (line in lines) {
+        if (line.isEmpty()) continue
+        if (line.startsWith("#")) {
+            if (line.startsWith("#EXTINF:", ignoreCase = true)) {
+                val body = line.substring("#EXTINF:".length)
+                val secs = body.substringBefore(',').trim().toDoubleOrNull()
+                pendingMs = if (secs != null && secs > 0 && secs.isFinite()) Math.round(secs * 1000) else 0
+                pendingLabel = if (body.contains(',')) body.substringAfter(',').trim().takeIf { it.isNotEmpty() } else null
+            }
+            continue
+        }
+        if (isHttpsUrl(line)) {
+            val index = entries.size
+            entries += PlayableTrack(
+                id = "m3u:$hash/$index",
+                title = pendingLabel ?: titleFromUrl(line),
+                position = index,
+                durationMs = pendingMs,
+                url = line,
+                waveformUrl = archiveWaveformUrl(line),
+            )
+        } else {
+            rejected++
+        }
+        pendingMs = 0
+        pendingLabel = null
+    }
+    return M3uResult(entries, rejected)
+}
+
+private fun titleFromUrl(url: String): String {
+    val path = try { URI(url).path.orEmpty() } catch (_: Exception) { url.substringBefore('?').substringBefore('#') }
+    val last = path.trimEnd('/').substringAfterLast('/')
+    return last.substringBeforeLast('.', last).ifEmpty { last }
+}
+
+private object ExternalHttp {
+    val client: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .build()
+
+    suspend fun get(url: String): String = withContext(Dispatchers.IO) {
+        client.newCall(Request.Builder().url(url).build()).execute().use { resp ->
+            if (!resp.isSuccessful) throw ApiException("HTTP ${resp.code}", resp.code)
+            resp.body?.string() ?: throw ApiException("Empty response")
+        }
+    }
+}
+
+suspend fun fetchArchiveItem(identifier: String): ExternalQueue {
+    require(isValidArchiveIdentifier(identifier)) { "Invalid archive.org identifier" }
+    return parseArchiveMetadata(identifier, ExternalHttp.get("https://archive.org/metadata/$identifier"))
+}
+
+suspend fun fetchM3u(url: String): M3uResult {
+    val trimmed = url.trim()
+    require(isHttpsUrl(trimmed)) { "Playlist URL must be https" }
+    return parseM3u(ExternalHttp.get(trimmed), trimmed)
+}
