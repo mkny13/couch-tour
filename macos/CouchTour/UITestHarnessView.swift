@@ -61,6 +61,8 @@ struct UITestHarnessView: View {
                 .accessibilityIdentifier("uih.library")
         } else if ProcessInfo.processInfo.environment["COUCHTOUR_UI_TEST_SCREEN"] == "resume_transient_error" {
             ResumeTransientErrorHarnessView()
+        } else if ProcessInfo.processInfo.environment["COUCHTOUR_UI_TEST_SCREEN"] == "resume_start_index" {
+            ResumeStartIndexHarnessView()
         } else {
             showsHarness
         }
@@ -281,3 +283,36 @@ private struct ResumeTransientErrorHarnessView: View {
     }
 }
 
+
+/// Exercises `resumeStartIndex` against an edited (re-fetched) queue (#886).
+private struct ResumeStartIndexHarnessView: View {
+    @State private var insertResult = "pending"
+    @State private var removedResult = "pending"
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Resume Start Index Harness").font(.title2.weight(.semibold))
+            Text(insertResult).accessibilityIdentifier("uih.start_index_insert")
+            Text(removedResult).accessibilityIdentifier("uih.start_index_removed")
+        }
+        .padding(20)
+        .task { run() }
+    }
+
+    private func progress(index: Int, title: String) -> PlaybackProgress {
+        PlaybackProgress(
+            queueKey: "m3u:harness", title: "List", subtitle: "", artUrl: nil,
+            trackIndex: index, positionMs: 1000, trackTitle: title,
+            updatedAt: 1000, finished: false, dismissed: false, artist: "Phish"
+        )
+    }
+
+    private func run() {
+        // Was [A, B, C] playing B (index 1); an edit inserted X at the front: B is now index 2.
+        let inserted = ["X", "A", "B", "C"]
+        insertResult = "\(resumeStartIndex(for: progress(index: 1, title: "B"), titles: inserted))"
+        // B was removed and the list shrank: fall back to the clamped stored index.
+        let removed = ["A", "C"]
+        removedResult = "\(resumeStartIndex(for: progress(index: 5, title: "B"), titles: removed))"
+    }
+}
