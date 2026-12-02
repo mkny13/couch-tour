@@ -20,6 +20,7 @@ class CouchTourApp : Application() {
         Favorites.init(this)
         LikedTracks.init(this)
         SavedShows.init(this)
+        ExternalSourcesStore.init(this)
         PlaybackSettings.init(this)
         ThemeSettings.init(this)
         FeedbackSettings.init(this)

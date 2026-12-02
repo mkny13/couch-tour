@@ -362,6 +362,21 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         start(filtered.items.map { mediaItem(it.track, info, it) }, filtered.startIndex, startPositionMs, isResume = isResume)
     }
 
+    /**
+     * Play an opened archive.org item or M3U playlist as an ordinary resumable queue (#881).
+     * No filler filtering: resume re-fetches and indexes into the same list, so dropping rows
+     * here would shift every saved index.
+     */
+    fun playExternal(
+        ref: ExternalSourceRef, title: String, tracks: List<PlayableTrack>, startIndex: Int = 0,
+        startPositionMs: Long = 0L, isResume: Boolean = false,
+    ) {
+        activeShowSummary = null
+        _postShowPrompt.value = null
+        lastResolvedEndedShowDate = null
+        start(externalTrackItems(externalQueueKey(ref), title, externalSubtitle(ref), tracks), startIndex, startPositionMs, isResume = isResume)
+    }
+
     /** Play one tape of a Relisten show. [detail] already picked the recording (P3). */
     fun playRecording(detail: ShowDetail, startIndex: Int = 0, startPositionMs: Long = 0, isResume: Boolean = false) {
         activeShowSummary = detail.summary
@@ -576,8 +591,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                         playRecording(RelistenCatalogSource.show(artist, rec.date, rec.sourceId), index, position, isResume = true)
                     }
                     QueueKind.LOCAL_PLAYLIST -> start(localPlaylistItems(ref.id), index, position, isResume = true)
-                    // Resume for archive.org / M3U queues arrives with #881.
-                    QueueKind.ARCHIVE, QueueKind.M3U -> Unit
+                    QueueKind.ARCHIVE, QueueKind.M3U -> start(externalResumeItems(ref), index, position, isResume = true)
                     QueueKind.YOUTUBE -> playYouTube(
                         YouTubeVideo(
                             id = ref.id,

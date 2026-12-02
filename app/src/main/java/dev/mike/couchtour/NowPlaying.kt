@@ -578,13 +578,15 @@ fun NowPlayingScreen(vm: PlayerViewModel, nav: NavHostController) {
                         venueName = state.venueName,
                         artUrl = state.artUrl
                     )
-                    AddToPlaylistButton(
-                        vm = vm,
-                        modifier = Modifier.size(64.dp),
-                        iconSize = 24.dp,
-                        tint = ledger.accentIcon,
-                        buildRef = { trackRef }
-                    )
+                    if (!isExternalQueueKey(state.queueKey)) {
+                        AddToPlaylistButton(
+                            vm = vm,
+                            modifier = Modifier.size(64.dp),
+                            iconSize = 24.dp,
+                            tint = ledger.accentIcon,
+                            buildRef = { trackRef }
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.width(8.dp))

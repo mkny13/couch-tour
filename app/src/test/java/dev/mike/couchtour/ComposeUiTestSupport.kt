@@ -103,6 +103,7 @@ class ComposeUiRule {
             "show/{date}",
             "playlist/{slug}",
             "local-playlist/{id}",
+            EXTERNAL_ROUTE,
         )
     }
 }

@@ -1,0 +1,291 @@
+package dev.mike.couchtour
+
+import android.net.Uri
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.media3.common.MediaItem
+import androidx.compose.ui.window.Dialog
+import androidx.navigation.NavHostController
+import kotlinx.coroutines.CancellationException
+
+/** Query args, not path segments: the value is a URL and would need its slashes escaped. */
+internal const val EXTERNAL_ROUTE = "external?kind={kind}&value={value}"
+
+internal fun externalRoute(ref: ExternalSourceRef): String = when (ref) {
+    is ExternalSourceRef.Archive -> "external?kind=archive&value=${Uri.encode(ref.identifier)}"
+    is ExternalSourceRef.M3u -> "external?kind=m3u&value=${Uri.encode(ref.url)}"
+}
+
+internal fun externalRefFromRoute(kind: String?, value: String?): ExternalSourceRef? = when {
+    value.isNullOrBlank() -> null
+    kind == "archive" -> value.takeIf(::isValidArchiveIdentifier)?.let { ExternalSourceRef.Archive(it) }
+    kind == "m3u" -> ExternalSourceRef.M3u(value)
+    else -> null
+}
+
+internal fun externalSubtitle(ref: ExternalSourceRef) =
+    if (ref is ExternalSourceRef.Archive) "archive.org" else "M3U playlist"
+
+private val URL_IN_TEXT = Regex("""https://[^\s<>"']+""", RegexOption.IGNORE_CASE)
+
+/**
+ * The share sheet hands over free text ("Check this out https://… so good"). Takes the first
+ * https:// URL in it, trims trailing punctuation a sentence would add, and only returns it if
+ * it is something we can open.
+ */
+fun sharedExternalRef(text: String?): ExternalSourceRef? {
+    val url = URL_IN_TEXT.find(text ?: return null)?.value?.trimEnd('.', ',', ';', ')', '!', '?') ?: return null
+    return parseExternalSourceUrl(url)
+}
+
+/** Navigates once to a source the activity pulled out of a share intent, then clears it. */
+@Composable
+fun OpenSharedSourceEffect(pending: MutableState<ExternalSourceRef?>, nav: NavHostController) {
+    val ref = pending.value
+    LaunchedEffect(ref) {
+        if (ref != null) {
+            pending.value = null
+            nav.navigate(externalRoute(ref))
+        }
+    }
+}
+
+data class LoadedExternal(val title: String, val tracks: List<PlayableTrack>, val skipped: Int)
+
+class NoPlayableEntriesException : Exception("No playable entries")
+
+private fun m3uTitle(url: String): String {
+    val name = runCatching { java.net.URI(url).path.orEmpty().trimEnd('/').substringAfterLast('/') }.getOrDefault("")
+    val decoded = runCatching { java.net.URLDecoder.decode(name.replace("+", "%2B"), "UTF-8") }.getOrDefault(name)
+    return decoded.removeSuffix(".m3u8").removeSuffix(".m3u").ifBlank { url }
+}
+
+/** Always fetches fresh: a saved M3U's whole point is that edits show up on reopen. */
+suspend fun loadExternalSource(ref: ExternalSourceRef): LoadedExternal = when (ref) {
+    is ExternalSourceRef.Archive -> {
+        val q = fetchArchiveItem(ref.identifier)
+        if (q.tracks.isEmpty()) throw NoPlayableEntriesException()
+        LoadedExternal(q.title, q.tracks, 0)
+    }
+    is ExternalSourceRef.M3u -> {
+        val r = fetchM3u(ref.url)
+        if (r.entries.isEmpty()) throw NoPlayableEntriesException()
+        LoadedExternal(m3uTitle(ref.url), r.entries, r.rejectedCount)
+    }
+}
+
+/**
+ * Rebuilds an `archive:`/`m3u:` queue for resume (phone and Auto). An m3u hash this device
+ * never opened has no URL to fetch, so it is unresumable: empty, not a crash.
+ */
+internal suspend fun externalResumeItems(ref: QueueRef): List<MediaItem> {
+    val externalRef = when (ref.kind) {
+        QueueKind.ARCHIVE -> ExternalSourceRef.Archive(ref.id)
+        QueueKind.M3U -> ExternalSourcesStore.m3uUrlFor(ref.key)?.let { ExternalSourceRef.M3u(it) } ?: return emptyList()
+        else -> return emptyList()
+    }
+    val loaded = loadExternalSource(externalRef)
+    return externalTrackItems(ref.key, loaded.title, externalSubtitle(externalRef), loaded.tracks)
+}
+
+/** Matches by title so an edited M3U doesn't resume on whatever now sits at the old index. */
+internal fun externalResumeIndex(tracks: List<PlayableTrack>, progress: Progress): Int? {
+    if (tracks.getOrNull(progress.trackIndex)?.title == progress.trackTitle) return progress.trackIndex
+    return tracks.indexOfFirst { it.title == progress.trackTitle }.takeIf { it >= 0 }
+}
+
+private sealed interface ExternalUi {
+    data object Loading : ExternalUi
+    data class Failed(val message: String) : ExternalUi
+    data class Ready(val data: LoadedExternal) : ExternalUi
+}
+
+private fun failureMessage(e: Throwable) = when (e) {
+    is UnsupportedPlaylistException -> "This is a streaming (HLS) playlist, which Couch Tour can't play."
+    is NoPlayableEntriesException -> "No playable https entries were found."
+    else -> "Couldn't load this source. Check your connection and try again."
+}
+
+@Composable
+fun ExternalSourceScreen(ref: ExternalSourceRef, vm: PlayerViewModel, nav: NavHostController) {
+    var attempt by remember { mutableIntStateOf(0) }
+    val ui by produceState<ExternalUi>(ExternalUi.Loading, ref, attempt) {
+        value = ExternalUi.Loading
+        value = try {
+            val data = loadExternalSource(ref)
+            ExternalSourcesStore.upsert(ref, data.title)
+            ExternalUi.Ready(data)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            ExternalUi.Failed(failureMessage(e))
+        }
+    }
+    val key = externalQueueKey(ref)
+    val records by ExternalSourcesStore.records.collectAsState()
+    val saved = records.any { it.queueKey == key && it.saved }
+
+    Column(Modifier.fillMaxSize()) {
+        val title = (ui as? ExternalUi.Ready)?.data?.title ?: externalSubtitle(ref)
+        Header(title, nav)
+        when (val s = ui) {
+            ExternalUi.Loading -> Loading()
+            is ExternalUi.Failed -> Column(Modifier.padding(16.dp)) {
+                Text(s.message, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag(A11yTags.EXTERNAL_ERROR))
+                TextButton(onClick = { attempt++ }) { Text("Retry") }
+            }
+            is ExternalUi.Ready -> ExternalTrackList(ref, s.data, saved, key, vm)
+        }
+    }
+}
+
+@Composable
+private fun ExternalTrackList(ref: ExternalSourceRef, data: LoadedExternal, saved: Boolean, key: String, vm: PlayerViewModel) {
+    // A Listening row routes here, so resuming has to happen on this screen.
+    val progress = loadOnce(key) { vm.progressFor(key) }.value?.getOrNull()?.takeIf { !it.finished }
+    LazyColumn(Modifier.fillMaxSize()) {
+        item {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Text(
+                    "${data.tracks.size} ${plural(data.tracks.size, "track")} · ${externalSubtitle(ref)}",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 13.sp,
+                )
+                if (data.skipped > 0) {
+                    Text(
+                        "${data.skipped} ${if (data.skipped == 1) "entry" else "entries"} skipped (not https or unreadable)",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+                if (progress != null) {
+                    ResumeBanner(progress, Modifier.padding(top = 8.dp).testTag(A11yTags.EXTERNAL_RESUME)) {
+                        val idx = externalResumeIndex(data.tracks, progress)
+                        if (idx != null) {
+                            vm.playExternal(ref, data.title, data.tracks, idx, progress.positionMs, isResume = true)
+                        } else {
+                            // The saved track left the list; its position belongs to a different track.
+                            vm.playExternal(ref, data.title, data.tracks, progress.trackIndex.coerceIn(0, data.tracks.lastIndex))
+                        }
+                    }
+                }
+                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { vm.playExternal(ref, data.title, data.tracks, 0) },
+                        modifier = Modifier.testTag(A11yTags.EXTERNAL_PLAY),
+                    ) { Text("Play") }
+                    OutlinedButton(
+                        onClick = { ExternalSourcesStore.setSaved(key, !saved) },
+                        modifier = Modifier.testTag(A11yTags.EXTERNAL_SAVE),
+                    ) { Text(if (saved) "Saved" else "Save") }
+                }
+            }
+        }
+        itemsIndexed(data.tracks, key = { _, t -> t.id }) { i, t ->
+            Column {
+                if (t.setName.isNotBlank() && (i == 0 || data.tracks[i - 1].setName != t.setName)) {
+                    Text(
+                        t.setName,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .padding(start = 16.dp, top = 12.dp, bottom = 4.dp)
+                            .testTag(A11yTags.externalSetHeader(t.setName)),
+                    )
+                }
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .testTag(A11yTags.externalTrack(i))
+                        .clickable { vm.playExternal(ref, data.title, data.tracks, i) }
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(t.title, modifier = Modifier.weight(1f), maxLines = 2)
+                    if (t.durationMs > 0) {
+                        Text(fmt(t.durationMs), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Library's "Open URL": validates inline so junk never reaches the network. */
+@Composable
+fun OpenUrlDialog(onDismiss: () -> Unit, onOpen: (ExternalSourceRef) -> Unit) {
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(shape = MaterialTheme.shapes.extraLarge, tonalElevation = 6.dp) {
+            OpenUrlContent(onDismiss, onOpen)
+        }
+    }
+}
+
+/** The dialog body, split out so tests can render it without a dialog window. */
+@Composable
+internal fun OpenUrlContent(onDismiss: () -> Unit, onOpen: (ExternalSourceRef) -> Unit, initialText: String = "") {
+    var text by rememberSaveable { mutableStateOf(initialText) }
+    var error by rememberSaveable { mutableStateOf(false) }
+    Column(Modifier.padding(24.dp)) {
+        Text("Open URL", fontSize = 20.sp, fontWeight = FontWeight.Medium)
+        OutlinedTextField(
+            value = text,
+            onValueChange = { text = it; error = false },
+            label = { Text("archive.org item or .m3u link") },
+            singleLine = true,
+            isError = error,
+            modifier = Modifier.fillMaxWidth().padding(top = 12.dp).testTag(A11yTags.OPEN_URL_FIELD),
+        )
+        if (error) {
+            Text(
+                "That isn't an archive.org item or an https .m3u playlist.",
+                color = MaterialTheme.colorScheme.error,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(top = 4.dp).testTag(A11yTags.OPEN_URL_ERROR),
+            )
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(
+                onClick = {
+                    val ref = parseExternalSourceUrl(text)
+                    if (ref == null) error = true else onOpen(ref)
+                },
+                modifier = Modifier.testTag(A11yTags.OPEN_URL_CONFIRM),
+            ) { Text("Open") }
+        }
+    }
+}

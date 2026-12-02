@@ -111,11 +111,23 @@ class MainActivity : ComponentActivity() {
     /** Set when launched from the media notification; consumed once the UI has navigated. */
     private val openNowPlaying = mutableStateOf(false)
 
+    /** An archive.org / M3U link shared to us; consumed once the UI has navigated. */
+    private val pendingExternal = mutableStateOf<ExternalSourceRef?>(null)
+
+    private fun handleShare(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_SEND) return
+        val text = intent.getStringExtra(Intent.EXTRA_TEXT)
+        val ref = sharedExternalRef(text)
+        if (ref != null) pendingExternal.value = ref
+        else android.widget.Toast.makeText(this, "That link isn't an archive.org item or .m3u playlist", android.widget.Toast.LENGTH_LONG).show()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         // launchMode is singleTask, so a second tap re-enters through here, not onCreate.
         setIntent(intent)
         if (intent.getBooleanExtra(EXTRA_OPEN_NOW_PLAYING, false)) openNowPlaying.value = true
+        handleShare(intent)
         SyncApi.maybeApplyBaseUrlOverride(this, intent.getStringExtra(EXTRA_SYNC_BASE_URL))
     }
 
@@ -123,6 +135,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         openNowPlaying.value = intent?.getBooleanExtra(EXTRA_OPEN_NOW_PLAYING, false) == true
+        // Only a fresh launch: a rotation re-delivers the same intent and would re-open the screen.
+        if (savedInstanceState == null) handleShare(intent)
         SyncApi.maybeApplyBaseUrlOverride(this, intent?.getStringExtra(EXTRA_SYNC_BASE_URL))
 
         if (savedInstanceState == null) {
@@ -148,7 +162,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             CouchTourTheme {
-                Surface(modifier = Modifier.fillMaxSize().testTagsAsResourceIds()) { App(openNowPlaying = openNowPlaying) }
+                Surface(modifier = Modifier.fillMaxSize().testTagsAsResourceIds()) { App(openNowPlaying = openNowPlaying, pendingExternal = pendingExternal) }
             }
         }
     }
@@ -163,8 +177,10 @@ class MainActivity : ComponentActivity() {
 fun App(
     vm: PlayerViewModel = viewModel(),
     openNowPlaying: MutableState<Boolean> = remember { mutableStateOf(false) },
+    pendingExternal: MutableState<ExternalSourceRef?> = remember { mutableStateOf(null) },
 ) {
     val nav = rememberNavController()
+    OpenSharedSourceEffect(pendingExternal, nav)
     val state by vm.state.collectAsState()
 
     // Arriving from the media notification. Waits for the queue to be known — not just the
@@ -307,6 +323,10 @@ fun App(
             composable("local-playlists") { LocalPlaylistsScreen(vm, nav) }
             composable("local-playlist/{id}") { entry ->
                 LocalPlaylistScreen(entry.arguments?.getString("id").orEmpty(), vm, nav)
+            }
+            composable(EXTERNAL_ROUTE) { entry ->
+                val ref = externalRefFromRoute(entry.arguments?.getString("kind"), entry.arguments?.getString("value"))
+                if (ref != null) ExternalSourceScreen(ref, vm, nav) else Loading()
             }
             composable("sync") { SyncScreen(vm, nav) }
             composable("scan") { ScanScreen(nav) }
@@ -710,9 +730,9 @@ internal fun SearchResultsList(
 // ---------------------------------------------------------------- pieces
 
 @Composable
-internal fun ResumeBanner(progress: Progress, onResume: () -> Unit) {
+internal fun ResumeBanner(progress: Progress, modifier: Modifier = Modifier, onResume: () -> Unit) {
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
             .clickable(onClick = onResume)
             .background(MaterialTheme.colorScheme.primaryContainer)
@@ -748,8 +768,9 @@ internal fun openQueueKey(
             nav.navigate("recording/${Backend.RELISTEN.id}/${rec.artistSlug}/${rec.date}?src=${rec.sourceId}")
         }
         QueueKind.LOCAL_PLAYLIST -> nav.navigate("local-playlist/${ref.id}")
-        // No screen yet; #881 wires archive.org / M3U navigation.
-        QueueKind.ARCHIVE, QueueKind.M3U -> Unit
+        QueueKind.ARCHIVE -> nav.navigate(externalRoute(ExternalSourceRef.Archive(ref.id)))
+        // An m3u key is a hash; a device that never opened the URL has nothing to open.
+        QueueKind.M3U -> ExternalSourcesStore.m3uUrlFor(ref.key)?.let { nav.navigate(externalRoute(ExternalSourceRef.M3u(it))) }
         QueueKind.YOUTUBE -> nav.navigate(
             youtubeRoute(ref.id, trackTitle, artUrl, artistName, artistId = "")
         )

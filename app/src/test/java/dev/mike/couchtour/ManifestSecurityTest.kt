@@ -160,7 +160,7 @@ class ManifestSecurityTest {
     }
 
     @Test
-    fun `MainActivity has only MAIN intent filter and does not declare MEDIA_PLAY_FROM_SEARCH`() {
+    fun `MainActivity has only MAIN and SEND intent filters and does not declare MEDIA_PLAY_FROM_SEARCH`() {
         val manifestFile = listOf(
             File("src/main/AndroidManifest.xml"),
             File("app/src/main/AndroidManifest.xml")
@@ -203,7 +203,9 @@ class ManifestSecurityTest {
         }
 
         val mainActions = actionsByActivity["MainActivity"] ?: emptySet()
-        assertEquals(setOf("android.intent.action.MAIN"), mainActions)
+        // SEND is the share-sheet entry for archive.org / M3U links (#881); the exported-component
+        // set is unchanged because it rides on the existing MainActivity.
+        assertEquals(setOf("android.intent.action.MAIN", "android.intent.action.SEND"), mainActions)
         assertFalse(
             "MainActivity must not declare MEDIA_PLAY_FROM_SEARCH",
             mainActions.contains("android.media.action.MEDIA_PLAY_FROM_SEARCH")

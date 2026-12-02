@@ -271,4 +271,49 @@ class PlaybackServiceResumeTest {
         assertEquals(2, recorded!!.trackIndex)
         assertEquals("Position should advance to new timestamp", 50_000L, recorded.positionMs)
     }
+
+    @Test
+    fun `archive and m3u queues resume back into items and an unknown hash resumes nothing`() {
+        val ext = ExternalServers()
+        ext.start()
+        try {
+            ext.m3uBody = ExternalServers.M3U_V2
+            ExternalSourcesStore.init(ApplicationProvider.getApplicationContext())
+            ExternalSourcesStore.clearForTest()
+            val m3u = ExternalSourceRef.M3u(ExternalServers.M3U_URL)
+            ExternalSourcesStore.upsert(m3u, "Christmas")
+
+            val archiveKey = archiveQueueKey(ExternalServers.ARCHIVE_ID)
+            val archiveItems = runBlocking { externalResumeItems(parseQueueKey(archiveKey)!!) }
+            assertEquals(63, archiveItems.size)
+            assertEquals(archiveKey, archiveItems.first().mediaMetadata.extras?.getString(Keys.QUEUE_KEY))
+
+            val m3uKey = m3uQueueKey(m3u.url)
+            val m3uItems = runBlocking { externalResumeItems(parseQueueKey(m3uKey)!!) }
+            assertEquals(listOf("Alpha Song", "Gamma Song"), m3uItems.map { it.mediaMetadata.title.toString() })
+            assertEquals(m3uKey, m3uItems.first().mediaMetadata.extras?.getString(Keys.QUEUE_KEY))
+
+            val unknown = parseQueueKey("m3u:" + "0".repeat(64))!!
+            assertEquals(emptyList<Any>(), runBlocking { externalResumeItems(unknown) })
+
+            // And through the phone's resume path, into the real player.
+            val app = ApplicationProvider.getApplicationContext<Application>()
+            val vm = PlayerViewModel(app)
+            vm.attach(controller)
+            vm.resume(
+                Progress(
+                    queueKey = m3uKey, title = "Christmas", subtitle = "M3U playlist", artUrl = null,
+                    trackIndex = 1, positionMs = 12_000L, trackTitle = "Gamma Song", updatedAt = 1L, artist = "Christmas",
+                )
+            )
+            val deadline = System.currentTimeMillis() + 5_000
+            while (controller.mediaItemCount == 0 && System.currentTimeMillis() < deadline) {
+                Thread.sleep(20)
+                shadowOf(Looper.getMainLooper()).idle()
+            }
+            assertEquals(2, controller.mediaItemCount)
+        } finally {
+            ext.shutdown()
+        }
+    }
 }
