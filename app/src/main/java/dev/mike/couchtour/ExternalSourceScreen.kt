@@ -119,6 +119,12 @@ internal suspend fun externalResumeItems(ref: QueueRef): List<MediaItem> {
     return externalTrackItems(ref.key, loaded.title, externalSubtitle(externalRef), loaded.tracks)
 }
 
+/** Matches by title so an edited M3U doesn't resume on whatever now sits at the old index. */
+internal fun externalResumeIndex(tracks: List<PlayableTrack>, progress: Progress): Int? {
+    if (tracks.getOrNull(progress.trackIndex)?.title == progress.trackTitle) return progress.trackIndex
+    return tracks.indexOfFirst { it.title == progress.trackTitle }.takeIf { it >= 0 }
+}
+
 private sealed interface ExternalUi {
     data object Loading : ExternalUi
     data class Failed(val message: String) : ExternalUi
@@ -166,6 +172,8 @@ fun ExternalSourceScreen(ref: ExternalSourceRef, vm: PlayerViewModel, nav: NavHo
 
 @Composable
 private fun ExternalTrackList(ref: ExternalSourceRef, data: LoadedExternal, saved: Boolean, key: String, vm: PlayerViewModel) {
+    // A Listening row routes here, so resuming has to happen on this screen.
+    val progress = loadOnce(key) { vm.progressFor(key) }.value?.getOrNull()?.takeIf { !it.finished }
     LazyColumn(Modifier.fillMaxSize()) {
         item {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -181,6 +189,17 @@ private fun ExternalTrackList(ref: ExternalSourceRef, data: LoadedExternal, save
                         fontSize = 13.sp,
                         modifier = Modifier.padding(top = 4.dp),
                     )
+                }
+                if (progress != null) {
+                    ResumeBanner(progress, Modifier.padding(top = 8.dp).testTag(A11yTags.EXTERNAL_RESUME)) {
+                        val idx = externalResumeIndex(data.tracks, progress)
+                        if (idx != null) {
+                            vm.playExternal(ref, data.title, data.tracks, idx, progress.positionMs, isResume = true)
+                        } else {
+                            // The saved track left the list; its position belongs to a different track.
+                            vm.playExternal(ref, data.title, data.tracks, progress.trackIndex.coerceIn(0, data.tracks.lastIndex))
+                        }
+                    }
                 }
                 Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(

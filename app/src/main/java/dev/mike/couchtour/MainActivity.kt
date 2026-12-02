@@ -730,9 +730,9 @@ internal fun SearchResultsList(
 // ---------------------------------------------------------------- pieces
 
 @Composable
-internal fun ResumeBanner(progress: Progress, onResume: () -> Unit) {
+internal fun ResumeBanner(progress: Progress, modifier: Modifier = Modifier, onResume: () -> Unit) {
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
             .clickable(onClick = onResume)
             .background(MaterialTheme.colorScheme.primaryContainer)

@@ -367,11 +367,14 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
      * No filler filtering: resume re-fetches and indexes into the same list, so dropping rows
      * here would shift every saved index.
      */
-    fun playExternal(ref: ExternalSourceRef, title: String, tracks: List<PlayableTrack>, startIndex: Int = 0) {
+    fun playExternal(
+        ref: ExternalSourceRef, title: String, tracks: List<PlayableTrack>, startIndex: Int = 0,
+        startPositionMs: Long = 0L, isResume: Boolean = false,
+    ) {
         activeShowSummary = null
         _postShowPrompt.value = null
         lastResolvedEndedShowDate = null
-        start(externalTrackItems(externalQueueKey(ref), title, externalSubtitle(ref), tracks), startIndex, 0L)
+        start(externalTrackItems(externalQueueKey(ref), title, externalSubtitle(ref), tracks), startIndex, startPositionMs, isResume = isResume)
     }
 
     /** Play one tape of a Relisten show. [detail] already picked the recording (P3). */

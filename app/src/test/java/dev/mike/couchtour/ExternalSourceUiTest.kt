@@ -14,6 +14,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.semantics.getOrNull
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -139,10 +140,54 @@ class ExternalSourceUiTest {
 
         val pending = mutableStateOf<ExternalSourceRef?>(null)
         val nav = ui.setScreen { OpenSharedSourceEffect(pending, it) }
-        pending.value = sharedExternalRef(text)
+        ui.compose.runOnUiThread { pending.value = sharedExternalRef(text) }
         ui.waitFor { nav().currentRoute == EXTERNAL_ROUTE }
         assertEquals(ExternalServers.ARCHIVE_ID, nav().arg("value"))
         assertNull("consumed once", pending.value)
+    }
+
+    private fun track(title: String) = PlayableTrack(id = title, title = title, url = "https://example.com/$title.mp3")
+
+    @Test
+    fun `resume index follows the saved track by title when the list shifts`() {
+        fun progress(index: Int, title: String) = Progress(
+            queueKey = "archive:x", title = "x", subtitle = "archive.org", artUrl = null,
+            trackIndex = index, positionMs = 1L, trackTitle = title, updatedAt = 1L,
+        )
+        val same = listOf("a", "b", "c").map(::track)
+        assertEquals(1, externalResumeIndex(same, progress(1, "b")))
+        val shifted = listOf("new", "a", "b", "c").map(::track)
+        assertEquals(3, externalResumeIndex(shifted, progress(2, "c")))
+        assertNull(externalResumeIndex(listOf("a", "b").map(::track), progress(1, "gone")))
+        assertNull(externalResumeIndex(emptyList(), progress(0, "a")))
+    }
+
+    @Test
+    fun `listening history progress shows a resume banner that resumes at the saved track and position`() {
+        val ref = ExternalSourceRef.Archive(ExternalServers.ARCHIVE_ID)
+        val sixth = parseArchiveMetadata(ExternalServers.ARCHIVE_ID, servers.archiveBody).tracks[5]
+        runBlocking {
+            vm.progressDao.put(
+                Progress(
+                    queueKey = externalQueueKey(ref), title = "Saint Nick", subtitle = "archive.org", artUrl = null,
+                    trackIndex = 5, positionMs = 61_000L, trackTitle = sixth.title, updatedAt = 1L,
+                )
+            )
+        }
+        val player = FakePlayer()
+        ui.compose.runOnUiThread { vm.attach(player) }
+        ui.setScreen { ExternalSourceScreen(ref, vm, it) }
+        ui.waitFor { ui.compose.onNodeWithTag(A11yTags.EXTERNAL_RESUME).exists() }
+        ui.compose.onNodeWithText("Resume", substring = true).assertExists()
+        ui.compose.onNodeWithTag(A11yTags.EXTERNAL_RESUME).performClick()
+        ui.waitFor { player.mediaItemCount == 63 }
+        ui.compose.runOnUiThread {
+            assertEquals(5, player.currentMediaItemIndex)
+            assertEquals(61_000L, player.currentPosition)
+        }
+        // Process-wide DB and a live player must not leak into the next test.
+        ui.compose.runOnUiThread { player.release() }
+        runBlocking { vm.progressDao.clear(externalQueueKey(ref), 2L) }
     }
 
     private fun hasTestTagStartingWith(prefix: String) = androidx.compose.ui.test.SemanticsMatcher(
