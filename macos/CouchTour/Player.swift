@@ -486,6 +486,42 @@ final class Player: NSObject, ObservableObject {
         }
     }
 
+    /// Applies a progress row pulled by sync to Now Playing, but only when the local player is
+    /// idle and the pulled row is newer than the loaded queue — never yanks active playback
+    /// (D362). Reuses `play(detail:startIndex:resumePositionMs:)` to resolve and load the
+    /// queue, then pauses instead of playing so Now Playing shows the remote show/track/position
+    /// without starting playback.
+    func applyRemoteProgressIfIdle(_ progress: PlaybackProgress) {
+        guard !isPlaying else { return } // Never yank active playback.
+        // Only apply when the pulled row is newer than the currently-loaded queue's row.
+        let loadedUpdatedAt: Int64
+        if let queueKey, let row = try? progressStore?.get(key: queueKey) {
+            loadedUpdatedAt = row.updatedAt
+        } else {
+            loadedUpdatedAt = 0
+        }
+        guard NowPlayingSyncPolicy.shouldApply(playerIsPlaying: isPlaying,
+                                               remoteUpdatedAt: progress.updatedAt,
+                                               loadedQueueUpdatedAt: loadedUpdatedAt) else { return }
+        Task {
+            do {
+                let detail = try await resolveShowDetail(for: progress, localPlaylistStore: nil)
+                guard !detail.tracks.isEmpty else { return }
+                let startIndex = progress.finished ? 0 : resumeStartIndex(for: progress, in: detail.tracks)
+                let resumePositionMs = progress.finished ? 0 : progress.positionMs
+                play(detail: detail, startIndex: startIndex, resumePositionMs: resumePositionMs)
+                // Load paused: never start playback from a sync pull.
+                playWhenReady = false
+                queuePlayer.pause()
+                isPlaying = false
+                updateNowPlayingInfo()
+                claimNowPlaying(playing: false)
+            } catch {
+                NSLog("Sync update to Now Playing failed: \(error)")
+            }
+        }
+    }
+
     /// Routes a YouTube video tap from the artist page into the player (#230). Playback
     /// itself is #231 (a WKWebView IFrame surface); this stub only defines the route
     /// contract: any in-flight show/track queue is torn down, the video's thumbnail becomes

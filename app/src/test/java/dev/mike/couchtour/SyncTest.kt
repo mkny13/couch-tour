@@ -1,8 +1,13 @@
 package dev.mike.couchtour
 
+import android.app.Application
 import android.content.Context
+import android.os.Looper
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.MimeTypes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -884,5 +889,114 @@ class PollingTest {
         advanceTimeBy(30_000)
         assertEquals(2, saves)
         job.cancel()
+    }
+}
+
+/**
+ * Sync pulls write into the local `progress` store (Home's In Progress list reads it) but must
+ * also surface the most-recent pulled live row to Now Playing — without yanking an actively
+ * playing local player (D362).
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class SyncNowPlayingTest {
+
+    private lateinit var server: MockWebServer
+    private lateinit var app: Application
+    private lateinit var db: PhishInDb
+
+    @Before
+    fun setUp() {
+        app = ApplicationProvider.getApplicationContext<Application>()
+        server = MockWebServer()
+        server.start()
+        SyncApi.baseUrl = server.url("/")
+        SyncSession.init(app)
+        SyncSession.unlink()
+        db = Room.inMemoryDatabaseBuilder(app, PhishInDb::class.java).allowMainThreadQueries().build()
+        claimPairing()
+    }
+
+    @After
+    fun tearDown() {
+        db.close()
+        server.shutdown()
+        SyncSession.unlink()
+        SyncApi.baseUrl = "https://couch-tour-sync.mkastellec.workers.dev".toHttpUrl()
+    }
+
+    private fun claimPairing() = runBlocking {
+        server.enqueue("""{"deviceId":"d2","deviceToken":"ct_y"}""")
+        SyncSession.claimPairing("ABCD1234")
+        server.takeRequest() // the pair/claim request itself
+    }
+
+    private fun enqueuePulledRow() {
+        server.enqueue(
+            """{"seq":3,"changes":[{"queueKey":"show:1997-11-17","title":"1997-11-17","subtitle":"Hampton Coliseum","artUrl":null,"trackIndex":2,"positionMs":9000,"trackTitle":"Tweezer","updatedAt":5000,"finished":false,"dismissed":false,"artist":"Phish","deletedAt":null}]}""",
+        )
+    }
+
+    private fun mediaItem(title: String) = MediaItem.Builder()
+        .setMediaId(title)
+        .setUri("https://invalid")
+        .setMimeType(MimeTypes.AUDIO_MPEG)
+        .setMediaMetadata(MediaMetadata.Builder().setTitle(title).build())
+        .build()
+
+    /** Pumps the main looper until the ViewModel has applied the pulled row, or a deadline passes. */
+    private fun waitUntilNowPlayingMatches(vm: PlayerViewModel, expectedKey: String) {
+        val deadline = System.currentTimeMillis() + 5_000
+        while (System.currentTimeMillis() < deadline && vm.state.value.queueKey != expectedKey) {
+            Thread.sleep(20)
+            org.robolectric.Shadows.shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
+    @Test
+    fun `remote newer while paused → Now Playing updates`() {
+        val fake = FakePlayer()
+        val vm = PlayerViewModel(app)
+        vm.attach(fake) // idle/paused, no queue loaded
+
+        enqueuePulledRow()
+        runBlocking { SyncSession.sync(db.progressDao()) }
+
+        waitUntilNowPlayingMatches(vm, "show:1997-11-17")
+
+        val state = vm.state.value
+        assertEquals("show:1997-11-17", state.queueKey)
+        assertEquals("Tweezer", state.trackTitle)
+        assertEquals(9000L, state.positionMs)
+        assertFalse(state.isPlaying)
+    }
+
+    @Test
+    fun `remote row while actively playing → Now Playing left untouched`() {
+        val fake = FakePlayer()
+        fake.handleSetMediaItems(mutableListOf(mediaItem("Old Track")), 0, 0)
+        fake.setPlayWhenReady(true) // actively playing
+
+        val vm = PlayerViewModel(app)
+        vm.attach(fake)
+
+        val before = vm.state.value
+        assertTrue(before.isPlaying)
+        assertEquals("Old Track", before.trackTitle)
+
+        enqueuePulledRow()
+        runBlocking { SyncSession.sync(db.progressDao()) }
+
+        // Give the idle rule every chance to fire, then confirm nothing changed.
+        repeat(50) {
+            Thread.sleep(20)
+            org.robolectric.Shadows.shadowOf(Looper.getMainLooper()).idle()
+        }
+        val after = vm.state.value
+        assertTrue(after.isPlaying)
+        assertEquals("Old Track", after.trackTitle)
+        assertNull(after.queueKey)
+        // Sync surfaced the pulled row (In Progress would update), but Now Playing is untouched.
+        assertEquals("show:1997-11-17", SyncSession.lastPulledProgress.value!!.queueKey)
     }
 }

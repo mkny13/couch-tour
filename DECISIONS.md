@@ -764,3 +764,22 @@ Android half of D359; rules are shared by both platforms. **Why raw archive.org 
 ### D363: Bug reports go through the sync Worker, not a browser URL (#902)
 
 The Help/feedback button used to open GitHub's pre-filled new-issue page (#295, D180). That needs a signed-in GitHub account allowed to post on an outside repo, which company-managed (EMU) accounts are not: the owner's work profile showed "Unable to create issue", and a signed-out user hits a login wall. Either way the report was lost. **Decision:** both apps show an in-app form (title + description, diagnostics attached when the existing toggle is on) that POSTs to the sync Worker's `POST /feedback`; the Worker files the issue on `mkny13/couch-tour` with a fine-grained token (issues:write, this repo only) held as the Worker secret `GITHUB_TOKEN`, never in an app. Body follows `bug_report.md`; the only label is `type:bug` (never `mahler`: the text is written by anyone and must not feed the autonomous queue), and callers cannot choose labels or repo. Auth is optional: a sync token limits per device, otherwise per IP (`FEEDBACK_LIMITER`, 3 per 60s), with a 64 KB body cap and per-field caps (413/400). On any failure the app copies the whole report to the clipboard and says so. `buildFeedbackUrl` / `feedbackIssueURL` and Android's `launchFeedback` stay in the code as a documented browser fallback but no UI calls them. Owner step: create the token and `wrangler secret put GITHUB_TOKEN` (prod and staging); until then `/feedback` returns 503 and the apps fall back to the clipboard.
+
+### D364 — Sync pulls update Now Playing only when the local player is idle (#904)
+
+When a sync pull writes newer progress into the local `progress` store, Home's In Progress
+list updates (it reads `inProgress()`/`store.inProgress()`) but the Now Playing surface
+(Android: `PlayerViewModel.state`; macOS: `PlayerRailView` reading `Player`) never did — it
+kept showing the stale local queue.
+
+**Rule:** Now Playing is updated from a sync pull only when the local player is idle — not
+actively playing (`isPlaying == false` / `playWhenReady == false`) — and the pulled live
+row's `updatedAt` is newer than the currently-loaded queue's row. While the player is
+actively playing, sync never touches Now Playing (no yank of active playback).
+
+**Policy (pure, testable, shared by both platforms):** extracted so it can be unit-tested
+without a real player.
+- Android: `PlayerViewModel.shouldApplyRemoteProgress` / `applyRemoteProgressIfIdle` in `PlayerViewModel.kt`, driven from `SyncSession.lastPulledProgress` surfaced in `Sync.kt`'s `syncOnce`.
+- macOS: `NowPlayingSyncPolicy` in CouchTourKit, applied by `Player.applyRemoteProgressIfIdle(_:)`, wired from `AppModel.syncNow()`.
+
+**Tests:** Android `SyncTest.kt` "remote newer while paused → Now Playing updates" (fake Player idle → state updates to the pulled row; actively-playing fake left untouched; not-newer row skipped); macOS `NowPlayingSyncPolicyTests` (idle + newer → apply; playing → do not).
