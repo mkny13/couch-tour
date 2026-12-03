@@ -85,4 +85,10 @@ public enum AXIdentifiers {
     // Player
     public static let playerRail = "player.rail"
     public static let playerRailLike = "player.rail.like"
+
+    // Bug report sheet (#902)
+    public static let feedbackButton = "feedback.button"
+    public static let feedbackTitle = "feedback.title"
+    public static let feedbackDescription = "feedback.description"
+    public static let feedbackSend = "feedback.send"
 }

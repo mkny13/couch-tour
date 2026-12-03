@@ -329,6 +329,12 @@ public enum SyncAPI {
         return (try decoder.decode(SyncResponse.self, from: result.data), result.rotatedToken)
     }
 
+    /// Files a bug report via the Worker's `POST /feedback` (#902). The token is optional.
+    public static func submitFeedback(_ body: Data, token: String?) async throws -> FeedbackResult {
+        let result = try orThrow(try await execute(request(path("feedback"), method: "POST", token: token, body: body)))
+        return try decoder.decode(FeedbackResult.self, from: result.data)
+    }
+
     public static func devices(token: String) async throws -> [DeviceInfo] {
         let result = try orThrow(try await execute(request(path("devices"), method: "GET", token: token)))
         return try decoder.decode(DevicesResponse.self, from: result.data).devices
@@ -459,6 +465,13 @@ public final class SyncSession: ObservableObject {
         }
         self.paired = store.deviceToken != nil
         self.lastSyncedAt = store.lastSyncedAt > 0 ? store.lastSyncedAt : nil
+    }
+
+    /// The device token, only when this host issued it, for the optional auth on `POST /feedback`.
+    public var feedbackToken: String? {
+        guard let token = store.deviceToken else { return nil }
+        let issuer = store.tokenHost ?? SyncAPI.defaultBase.host
+        return issuer == SyncAPI.baseURL.host ? token : nil
     }
 
     /// Bootstraps a new group if unpaired, or mints a fresh code inside the existing group if
