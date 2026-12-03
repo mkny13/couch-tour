@@ -9,6 +9,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -113,6 +114,28 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private var lastResolvedEndedShowDate: String? = null
 
     /**
+     * The `updatedAt` of the queue currently loaded in the player, so a sync pull can tell
+     * whether the pulled row is newer than what's showing in Now Playing. Zero means no queue
+     * is loaded (or its updatedAt isn't known), in which case any pulled row is treated as
+     * newer. Set by [resume] and by [applyRemoteProgressIfIdle].
+     */
+    private var loadedQueueUpdatedAt: Long = 0L
+
+    /**
+     * The idle rule (D362): a sync pull may refresh Now Playing only when the local player is
+     * not actively playing and the pulled row's `updatedAt` is newer than the loaded queue's
+     * row. Never yanks active playback.
+     */
+    internal fun shouldApplyRemoteProgress(
+        playerIsPlaying: Boolean,
+        remoteUpdatedAt: Long,
+        loadedQueueUpdatedAt: Long,
+    ): Boolean {
+        if (playerIsPlaying) return false
+        return loadedQueueUpdatedAt == 0L || remoteUpdatedAt > loadedQueueUpdatedAt
+    }
+
+    /**
      * The stream-resolution seam (#234, D253): the real resolver talks to YouTube through
      * NewPipe and is verified on device (UAT); unit tests swap in a fake.
      */
@@ -142,6 +165,16 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 .onSuccess { attach(it) }
                 .onFailure { Log.w("PlayerViewModel", "MediaController failed to connect", it) }
         }, MoreExecutors.directExecutor())
+
+        // Refresh Now Playing when a sync pull brings a newer in-progress row, but only when
+        // the local player is idle — never yank active playback (D362). The collection runs on
+        // viewModelScope so it dies with the ViewModel; `applyRemoteProgressIfIdle` guards
+        // itself with the idle/newer policy and no-ops when no player is attached yet.
+        viewModelScope.launch {
+            SyncSession.lastPulledProgress.collect { progress ->
+                progress?.let { runCatching { applyRemoteProgressIfIdle(it) } }
+            }
+        }
     }
 
     @VisibleForTesting
@@ -565,6 +598,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
      * the last second of the final track.
      */
     fun resume(progress: Progress) {
+        loadedQueueUpdatedAt = progress.updatedAt
         val ref = parseQueueKey(progress.queueKey) ?: return
         val index = if (progress.finished) 0 else progress.trackIndex
         val position = if (progress.finished) 0L else progress.positionMs
@@ -615,6 +649,57 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 Log.w("PlayerViewModel", "resume(${ref.kind}) failed after ${(System.nanoTime() - startNanos) / 1_000_000}ms: ${e.javaClass.simpleName}: ${e.message}")
             }
         }
+    }
+
+    /**
+     * Applies a progress row pulled by sync to Now Playing, but only when the local player is
+     * idle and the pulled row is newer than the loaded queue — never yanks active playback
+     * (D362). Loads the queue paused at the remote `trackIndex`/`positionMs` so Now Playing
+     * shows the remote show/track/position without starting playback. Mirrors
+     * [resume]'s index/position resolution, but builds the single pulled track as the queue
+     * (the row already carries every display field, so no re-fetch is needed) and skips
+     * [start]'s `c.play()`.
+     */
+    internal fun applyRemoteProgressIfIdle(progress: Progress) {
+        val c = controller ?: return
+        if (c.isPlaying) return // Never yank active playback.
+        val ref = parseQueueKey(progress.queueKey) ?: return
+        val index = if (progress.finished) 0 else progress.trackIndex
+        val position = if (progress.finished) 0L else progress.positionMs
+        // Don't overwrite a queue that's at or ahead of the pulled row.
+        if (!shouldApplyRemoteProgress(c.isPlaying, progress.updatedAt, loadedQueueUpdatedAt)) return
+
+        val items = listOf(remoteProgressMediaItem(progress))
+        val safeIndex = index.coerceIn(0, items.lastIndex)
+        c.setMediaItems(items, safeIndex, position)
+        c.prepare()
+        loadedQueueUpdatedAt = progress.updatedAt
+        refresh()
+    }
+
+    /** Builds a single-item [MediaItem] carrying the pulled row's display fields, keyed under
+     * [Keys.QUEUE_KEY] so [refresh()] reports it as Now Playing's queue. No playback URI is
+     * needed — the item is loaded paused, only to surface the remote show/track/position. */
+    private fun remoteProgressMediaItem(progress: Progress): MediaItem {
+        val extras = Bundle().apply {
+            putString(Keys.QUEUE_KEY, progress.queueKey)
+            putString(Keys.QUEUE_TITLE, progress.title)
+            putString(Keys.QUEUE_SUBTITLE, progress.subtitle)
+            putString(Keys.ARTIST_NAME, progress.artist)
+            progress.artUrl?.let { putString(Keys.QUEUE_ART, it) }
+        }
+        val meta = MediaMetadata.Builder()
+            .setTitle(progress.trackTitle)
+            .setArtist(progress.artist)
+            .setSubtitle("${progress.title} · ${progress.subtitle}")
+            .setExtras(extras)
+            .build()
+        return MediaItem.Builder()
+            .setMediaId(progress.queueKey)
+            .setUri("https://invalid")
+            .setMimeType(MimeTypes.AUDIO_MPEG)
+            .setMediaMetadata(meta)
+            .build()
     }
 
     /**

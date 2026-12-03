@@ -760,3 +760,22 @@ Port of the Android parsing core (#879) with the same rules; no UI yet (#882). N
 ### D360: archive.org item and M3U playlist parsing core, Android (#879, part of #878)
 
 Android half of D359; rules are shared by both platforms. **Why raw archive.org is allowed:** MULTI-ARTIST-PLAN decision 1 (Relisten over raw archive.org for *artist browsing*) still holds. This feature plays one pasted item or one curated list, where the files' own titles are the setlist, so no catalog browsing is bypassed. **Keys (no migration, D6/D31):** `archive:<identifier>` and `m3u:<lowercase hex SHA-256 of the trimmed playlist URL, UTF-8>`; `Progress` already denormalizes title/subtitle/art, and `Queue.kt` stays byte-identical with `QueueKey.swift`. `parseQueueKey` returns null for an empty id or an `m3u:` id that isn't 64 lowercase hex chars. **Archive item → tracks:** keep `.mp3` files (case-insensitive); of several derivatives of one `original`, keep the VBR. Order by `s<N>t<NN>` when every kept file matches, set name `Set N`; otherwise by numeric `track` then `name`, set name `""`. Title = file `title` else filename stem; duration = `length` as `ss`, `ss.fff`, `mm:ss` or `h:mm:ss` (0 if missing/unparseable); URL = `https://archive.org/download/<id>/<percent-encoded name>`; waveform = the D224 `.png` sibling; item title = `metadata.title` else the identifier. Identifiers must match `^[A-Za-z0-9._-]+$` before any network call. **URLs:** trimmed `https://(www.)archive.org/details/<id>[/…]` → archive; any other `https://` URL whose path ends `.m3u`/`.m3u8` → M3U; everything else (incl. `http://`) → null. **M3U:** BOM and CRLF tolerant, `#EXTM3U` optional; `#EXTINF:<secs>,<label>` applies to the next URL line (`-1`/garbage → 0 ms); only absolute `https://` lines are kept, relative/`http://`/malformed lines are counted in `rejectedCount`; `#EXT-X-TARGETDURATION` / `#EXT-X-STREAM-INF` (HLS) rejects the whole playlist (`UnsupportedPlaylistException`). Entry title = label else last path segment decoded without extension. Track ids: `archive:<id>/<file name>`, `m3u:<hash>/<index>` (macOS D359 uses the file name / entry URL; ids are not synced, so the difference is harmless). Until #881 the new kinds are no-ops: resume returns an empty list, Library labels them with the stored title, NextStop skips them.
+
+### D362 — Sync pulls update Now Playing only when the local player is idle (#904)
+
+When a sync pull writes newer progress into the local `progress` store, Home's In Progress
+list updates (it reads `inProgress()`/`store.inProgress()`) but the Now Playing surface
+(Android: `PlayerViewModel.state`; macOS: `PlayerRailView` reading `Player`) never did — it
+kept showing the stale local queue.
+
+**Rule:** Now Playing is updated from a sync pull only when the local player is idle — not
+actively playing (`isPlaying == false` / `playWhenReady == false`) — and the pulled live
+row's `updatedAt` is newer than the currently-loaded queue's row. While the player is
+actively playing, sync never touches Now Playing (no yank of active playback).
+
+**Policy (pure, testable, shared by both platforms):** extracted so it can be unit-tested
+without a real player.
+- Android: `PlayerViewModel.shouldApplyRemoteProgress` / `applyRemoteProgressIfIdle` in `PlayerViewModel.kt`, driven from `SyncSession.lastPulledProgress` surfaced in `Sync.kt`'s `syncOnce`.
+- macOS: `NowPlayingSyncPolicy` in CouchTourKit, applied by `Player.applyRemoteProgressIfIdle(_:)`, wired from `AppModel.syncNow()`.
+
+**Tests:** Android `SyncTest.kt` "remote newer while paused → Now Playing updates" (fake Player idle → state updates to the pulled row; actively-playing fake left untouched; not-newer row skipped); macOS `NowPlayingSyncPolicyTests` (idle + newer → apply; playing → do not).

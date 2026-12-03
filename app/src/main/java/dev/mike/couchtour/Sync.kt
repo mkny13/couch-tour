@@ -470,6 +470,18 @@ object SyncSession {
     private val _lastError = MutableStateFlow<String?>(null)
     val lastError: StateFlow<String?> = _lastError.asStateFlow()
 
+    /**
+     * The most-recent live (non-deleted, non-finished, non-dismissed) progress row pulled by a
+     * successful sync, or null if none has been pulled yet. The player layer observes this so a
+     * pull that brings a newer position/show can refresh Now Playing — Home's In Progress list
+     * already updates via `progressDao.put`, but the player bar never heard about the pull.
+     * Only the latest pulled row is kept: an older value is overwritten, and the idle/newer
+     * policy in [PlayerViewModel.applyRemoteProgressIfIdle] guards against yanking active
+     * playback or rewinding a loaded queue.
+     */
+    private val _lastPulledProgress = MutableStateFlow<Progress?>(null)
+    val lastPulledProgress: StateFlow<Progress?> = _lastPulledProgress.asStateFlow()
+
     /** Clears a stale error message after a deliberate, unrelated state change — e.g. the user
      *  tapping "unlink" themselves shouldn't leave an old "was revoked" message on screen. */
     fun clearError() {
@@ -673,6 +685,12 @@ object SyncSession {
         }
 
         response.changes.forEach { progressDao.put(it.toEntity()) }
+        // Surface the most-recent pulled live row so the player layer can refresh Now Playing.
+        response.changes
+            .map(::toEntity)
+            .filter { it.deletedAt == null && !it.finished && !it.dismissed }
+            .maxByOrNull { it.updatedAt }
+            ?.let { _lastPulledProgress.value = it }
         Favorites.applyFromSync(response.favoriteArtistChanges.map { it.toEntity() })
         store.lastSeq = response.seq
         if (toPush.isNotEmpty()) store.lastPushWatermark = toPush.maxOf { it.updatedAt }
