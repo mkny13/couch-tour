@@ -2,6 +2,10 @@ export interface Env {
   DB: D1Database;
   /** See the `[[ratelimits]]` block in wrangler.toml, and D150. */
   PAIR_START_LIMITER: RateLimit;
+  /** Per-caller cap on POST /feedback. See wrangler.toml. */
+  FEEDBACK_LIMITER: RateLimit;
+  /** Fine-grained PAT, issues:write on the one repo. `wrangler secret put GITHUB_TOKEN`; never in the apps. */
+  GITHUB_TOKEN?: string;
 }
 
 export interface DeviceRow {

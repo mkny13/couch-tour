@@ -168,7 +168,7 @@ variant (D233).
 
 ## Tests
 
-923 Android unit tests (including Robolectric Compose UI suites), no device or emulator required:
+931 Android unit tests (including Robolectric Compose UI suites), no device or emulator required:
 
 ```bash
 JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./gradlew testDebugUnitTest
@@ -177,7 +177,7 @@ JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./gradle
 Or just `./gradlew testDebugUnitTest` if `JAVA_HOME` is already set. Full HTML report lands in
 `app/build/reports/tests/testDebugUnitTest/index.html`.
 
-606 macOS package tests under `macos/Packages/CouchTourKit`:
+613 macOS package tests under `macos/Packages/CouchTourKit`:
 
 ```bash
 cd macos/Packages/CouchTourKit && swift test
@@ -189,7 +189,7 @@ And a deterministic macOS app-target XCUITest suite (16 tests):
 cd macos && xcodegen generate && xcodebuild -project CouchTour.xcodeproj -scheme CouchTour -destination 'platform=macOS' test -only-testing:CouchTourUITests
 ```
 
-45 sync backend tests, run against real Miniflare D1 rather than a mock:
+55 sync backend tests, run against real Miniflare D1 rather than a mock:
 
 ```bash
 cd sync && npm test

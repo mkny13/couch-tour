@@ -164,7 +164,7 @@ Long-standing items that predate this sprint.
 
 ## Help/Feedback button issue submission (#295, macOS)
 
-- [ ] `uat-057` **Help button opens a submittable GitHub issue form** (macOS) — Click the Help (question-mark bubble) toolbar button. The browser opens the `mkny13/couch-tour` new-issue form with the bug report template pre-selected and the title/body pre-filled — no "Error. Unable to create issue" banner. Edit the description and submit; the issue is created successfully.
+- [ ] `uat-057` **Help button files a bug report in-app** (macOS, Android) — Click the Help (question-mark bubble) toolbar button (Android: the feedback icon). An in-app form opens with Title and description fields. Fill both and Send: the sheet shows "Filed as issue #N" with a link, and the issue exists on `mkny13/couch-tour` with the `type:bug` label and the bug-report template layout (works from a browser signed in to a work/managed GitHub account, or none, because the browser is never involved). Then turn on airplane mode/disconnect and Send again: the sheet says the report was copied to the clipboard, and pasting shows the title, description and diagnostics. Needs `GITHUB_TOKEN` set on the Worker (#902).
 
 ## YouTube API client & stream resolution (#232, Android)
 

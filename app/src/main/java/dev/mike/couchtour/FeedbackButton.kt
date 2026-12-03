@@ -12,7 +12,20 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.withContext
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Feedback
 import androidx.compose.material3.Icon
@@ -139,6 +152,10 @@ fun buildFeedbackUrl(title: String, body: String): String {
             "&body=${Uri.encode(body)}"
 }
 
+/**
+ * Legacy browser path (#295), no longer wired to the button: it needs a GitHub account that may
+ * post on this repo, which managed accounts lack (#902). Kept as a documented fallback.
+ */
 fun launchFeedback(
     context: Context,
     routeName: String?,
@@ -181,6 +198,117 @@ fun launchFeedback(
     }
 }
 
+/** Outcome of [submitBugReport]; the dialog renders it and the failure path has already copied. */
+sealed interface BugReportOutcome {
+    data class Filed(val result: FeedbackResult) : BugReportOutcome
+    /** The report did not reach GitHub; [BugReport.toClipboardText] is now on the clipboard. */
+    data class CopiedInstead(val reason: String) : BugReportOutcome
+}
+
+/** Sync token to send, only when it was issued by the host being called (never replayed cross-host). */
+private fun feedbackToken(): String? {
+    if (!SyncSession.isStoreInitialized()) return null
+    val store = SyncSession.currentStore()
+    val token = store.deviceToken ?: return null
+    val issuedBy = store.tokenHost ?: SyncApi.DEFAULT_BASE.host
+    return token.takeIf { issuedBy == SyncApi.baseUrl.host }
+}
+
+/**
+ * Submits [report] to the sync Worker. On any failure the report is copied to the clipboard so
+ * nothing the user typed is lost (#902). [copy] is injected for tests.
+ */
+suspend fun submitBugReport(
+    report: BugReport,
+    token: String? = feedbackToken(),
+    copy: (String) -> Unit,
+): BugReportOutcome = try {
+    BugReportOutcome.Filed(SyncApi.submitFeedback(report.toRequestJson(), token))
+} catch (e: kotlin.coroutines.cancellation.CancellationException) {
+    throw e
+} catch (e: Exception) {
+    copy(report.toClipboardText())
+    BugReportOutcome.CopiedInstead(
+        if (e is SyncException && e.code == 429) "Too many reports just now" else "Couldn't reach the server"
+    )
+}
+
+@Composable
+fun BugReportDialog(routeName: String?, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var title by remember { mutableStateOf("") }
+    var description by remember { mutableStateOf("") }
+    var sending by remember { mutableStateOf(false) }
+    var outcome by remember { mutableStateOf<BugReportOutcome?>(null) }
+
+    AlertDialog(
+        onDismissRequest = { if (!sending) onDismiss() },
+        title = { Text("Report a problem") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                when (val o = outcome) {
+                    is BugReportOutcome.Filed -> {
+                        Text("Thanks! Filed as issue #${o.result.number}.")
+                        Text(o.result.url, color = MaterialTheme.colorScheme.primary)
+                    }
+                    is BugReportOutcome.CopiedInstead -> Text(
+                        "${o.reason}, so your report was copied to the clipboard. " +
+                            "You can paste it into an issue at github.com/mkny13/couch-tour."
+                    )
+                    null -> {
+                        OutlinedTextField(title, { title = it.take(200) }, label = { Text("Title") }, singleLine = true, enabled = !sending)
+                        OutlinedTextField(
+                            description, { description = it.take(8000) },
+                            label = { Text("What went wrong?") }, minLines = 4, enabled = !sending,
+                        )
+                        if (FeedbackSettings.includeDiagnostics.value) {
+                            Text("Recent diagnostics are attached automatically.", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (outcome != null) {
+                TextButton(onClick = onDismiss) { Text("Done") }
+            } else {
+                TextButton(
+                    enabled = !sending && title.isNotBlank() && description.isNotBlank(),
+                    onClick = {
+                        sending = true
+                        scope.launch {
+                            val diag = FeedbackSettings.includeDiagnostics.value
+                            val (summary, tail) = if (diag) withContext(Dispatchers.IO) {
+                                DiagnosticsLog.summaryLines() to DiagnosticsLog.tailLines(200).joinToString("\n")
+                            } else "" to ""
+                            val report = BugReport(
+                                title = title.trim(),
+                                description = description.trim(),
+                                appVersion = BuildConfig.VERSION_NAME,
+                                device = "${Build.MANUFACTURER} ${Build.MODEL}",
+                                osVersion = "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
+                                screen = routeName ?: "Unknown",
+                                diagnosticsSummary = summary,
+                                diagnosticsTail = tail,
+                                channel = if (BuildConfig.DEBUG) "Debug" else "Production",
+                            )
+                            outcome = submitBugReport(report) { text ->
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                cm?.setPrimaryClip(ClipData.newPlainText("Couch Tour bug report", text))
+                            }
+                            sending = false
+                        }
+                    },
+                ) { Text(if (sending) "Sending…" else "Send") }
+            }
+        },
+        dismissButton = {
+            if (outcome == null) TextButton(onClick = onDismiss, enabled = !sending) { Text("Cancel") }
+        },
+    )
+}
+
 @Composable
 fun FeedbackButton(
     nav: NavController,
@@ -188,11 +316,13 @@ fun FeedbackButton(
     iconSize: Dp = 26.dp,
     tint: Color = LocalContentColor.current,
 ) {
-    val context = LocalContext.current
+    var open by remember { mutableStateOf(false) }
+    var route by remember { mutableStateOf<String?>(null) }
+    if (open) BugReportDialog(route) { open = false }
     IconButton(
         onClick = {
-            val route = nav.currentDestination?.route
-            launchFeedback(context, route)
+            route = nav.currentDestination?.route
+            open = true
         },
         modifier = modifier
     ) {
