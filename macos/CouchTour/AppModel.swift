@@ -52,7 +52,7 @@ final class AppModel: ObservableObject {
     /// read the trail back out, and `NavigationPath` is type-erased.
     @Published var path: [Route] = []
     /// The `Player` Now Playing surface, set by `CouchTourApp` after both are constructed so a
-    /// completed sync can refresh it without yanking active playback (D362).
+    /// completed sync can refresh it without yanking active playback (D364).
     var player: Player?
     /// The persistent toolbar search field's text. Shared rather than owned by SearchView
     /// because the field is now chrome that outlives the results screen it pushes.
@@ -147,7 +147,7 @@ final class AppModel: ObservableObject {
         Task {
             try? await syncSession.sync(progressStore, favorites: favorites)
             // After a successful pull, refresh Now Playing from the most-recent pulled live
-            // row — but never yank active playback (the idle rule, D362).
+            // row — but never yank active playback (the idle rule, D364).
             if let pulled = syncSession.lastPulledProgress {
                 player?.applyRemoteProgressIfIdle(pulled)
             }

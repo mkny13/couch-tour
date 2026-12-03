@@ -738,7 +738,7 @@ final class PeriodicSyncPolicyTests: XCTestCase {
     }
 }
 
-/// The idle rule (D362): Now Playing is refreshed from a sync pull only when the local player
+/// The idle rule (D364): Now Playing is refreshed from a sync pull only when the local player
 /// is idle and the pulled row is newer than the loaded queue; active playback is never yanked.
 final class NowPlayingSyncPolicyTests: XCTestCase {
     func testAppliesWhenIdleAndRemoteIsNewer() {

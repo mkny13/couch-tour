@@ -895,7 +895,7 @@ class PollingTest {
 /**
  * Sync pulls write into the local `progress` store (Home's In Progress list reads it) but must
  * also surface the most-recent pulled live row to Now Playing — without yanking an actively
- * playing local player (D362).
+ * playing local player (D364).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -926,14 +926,15 @@ class SyncNowPlayingTest {
     }
 
     private fun claimPairing() = runBlocking {
-        server.enqueue("""{"deviceId":"d2","deviceToken":"ct_y"}""")
+        server.enqueue(MockResponse().setBody("""{"deviceId":"d2","deviceToken":"ct_y"}"""))
         SyncSession.claimPairing("ABCD1234")
         server.takeRequest() // the pair/claim request itself
     }
 
     private fun enqueuePulledRow() {
         server.enqueue(
-            """{"seq":3,"changes":[{"queueKey":"show:1997-11-17","title":"1997-11-17","subtitle":"Hampton Coliseum","artUrl":null,"trackIndex":2,"positionMs":9000,"trackTitle":"Tweezer","updatedAt":5000,"finished":false,"dismissed":false,"artist":"Phish","deletedAt":null}]}""",
+            MockResponse().setResponseCode(200).setBody(
+            """{"seq":3,"changes":[{"queueKey":"show:1997-11-17","title":"1997-11-17","subtitle":"Hampton Coliseum","artUrl":null,"trackIndex":2,"positionMs":9000,"trackTitle":"Tweezer","updatedAt":5000,"finished":false,"dismissed":false,"artist":"Phish","deletedAt":null}]}"""),
         )
     }
 
@@ -956,7 +957,7 @@ class SyncNowPlayingTest {
     @Test
     fun `remote newer while paused → Now Playing updates`() {
         val fake = FakePlayer()
-        val vm = PlayerViewModel(app)
+        val vm = playerViewModelForTest()
         vm.attach(fake) // idle/paused, no queue loaded
 
         enqueuePulledRow()
@@ -974,10 +975,10 @@ class SyncNowPlayingTest {
     @Test
     fun `remote row while actively playing → Now Playing left untouched`() {
         val fake = FakePlayer()
-        fake.handleSetMediaItems(mutableListOf(mediaItem("Old Track")), 0, 0)
+        fake.setMediaItems(listOf(mediaItem("Old Track")), 0, 0L)
         fake.setPlayWhenReady(true) // actively playing
 
-        val vm = PlayerViewModel(app)
+        val vm = playerViewModelForTest()
         vm.attach(fake)
 
         val before = vm.state.value

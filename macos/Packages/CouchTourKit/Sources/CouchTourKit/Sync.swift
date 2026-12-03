@@ -454,7 +454,7 @@ public final class SyncSession: ObservableObject {
     /// completes so Now Playing can be refreshed from it — Home's `inProgressShelf` already
     /// updates via `ProgressStore.put`, but the player bar never heard about the pull. Only the
     /// latest pulled row is kept; the idle/newer policy in `Player.applyRemoteProgressIfIdle`
-    /// guards against yanking active playback or rewinding a loaded queue (D362).
+    /// guards against yanking active playback or rewinding a loaded queue (D364).
     public private(set) var lastPulledProgress: PlaybackProgress?
 
     /// The favorites store every sync applies server rows to. Held here so call sites that

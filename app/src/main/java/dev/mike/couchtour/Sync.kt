@@ -565,6 +565,8 @@ object SyncSession {
         store.clear()
         _paired.value = false
         _lastSyncedAt.value = 0L
+        // A pulled row from the account we just left must not re-apply to Now Playing later.
+        _lastPulledProgress.value = null
     }
 
     private data class SyncOnceResult(
@@ -696,7 +698,7 @@ object SyncSession {
         response.changes.forEach { progressDao.put(it.toEntity()) }
         // Surface the most-recent pulled live row so the player layer can refresh Now Playing.
         response.changes
-            .map(::toEntity)
+            .map { it.toEntity() }
             .filter { it.deletedAt == null && !it.finished && !it.dismissed }
             .maxByOrNull { it.updatedAt }
             ?.let { _lastPulledProgress.value = it }

@@ -122,7 +122,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private var loadedQueueUpdatedAt: Long = 0L
 
     /**
-     * The idle rule (D362): a sync pull may refresh Now Playing only when the local player is
+     * The idle rule (D364): a sync pull may refresh Now Playing only when the local player is
      * not actively playing and the pulled row's `updatedAt` is newer than the loaded queue's
      * row. Never yanks active playback.
      */
@@ -167,7 +167,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }, MoreExecutors.directExecutor())
 
         // Refresh Now Playing when a sync pull brings a newer in-progress row, but only when
-        // the local player is idle — never yank active playback (D362). The collection runs on
+        // the local player is idle — never yank active playback (D364). The collection runs on
         // viewModelScope so it dies with the ViewModel; `applyRemoteProgressIfIdle` guards
         // itself with the idle/newer policy and no-ops when no player is attached yet.
         viewModelScope.launch {
@@ -654,7 +654,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     /**
      * Applies a progress row pulled by sync to Now Playing, but only when the local player is
      * idle and the pulled row is newer than the loaded queue — never yanks active playback
-     * (D362). Loads the queue paused at the remote `trackIndex`/`positionMs` so Now Playing
+     * (D364). Loads the queue paused at the remote `trackIndex`/`positionMs` so Now Playing
      * shows the remote show/track/position without starting playback. Mirrors
      * [resume]'s index/position resolution, but builds the single pulled track as the queue
      * (the row already carries every display field, so no re-fetch is needed) and skips

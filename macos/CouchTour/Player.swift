@@ -488,7 +488,7 @@ final class Player: NSObject, ObservableObject {
 
     /// Applies a progress row pulled by sync to Now Playing, but only when the local player is
     /// idle and the pulled row is newer than the loaded queue — never yanks active playback
-    /// (D362). Reuses `play(detail:startIndex:resumePositionMs:)` to resolve and load the
+    /// (D364). Reuses `play(detail:startIndex:resumePositionMs:)` to resolve and load the
     /// queue, then pauses instead of playing so Now Playing shows the remote show/track/position
     /// without starting playback.
     func applyRemoteProgressIfIdle(_ progress: PlaybackProgress) {

@@ -1,6 +1,6 @@
 import Foundation
 
-/// The idle rule (D362), shared by both clients and pure so it can be unit-tested without a
+/// The idle rule (D364), shared by both clients and pure so it can be unit-tested without a
 /// real player.
 ///
 /// When a sync pull writes newer progress into the local store, Home's In Progress list
