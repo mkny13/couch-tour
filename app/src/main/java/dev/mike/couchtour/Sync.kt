@@ -287,6 +287,15 @@ object SyncApi {
         return json.decodeFromString<SyncResponse>(result.body) to result.rotatedToken
     }
 
+    /**
+     * Files a bug report via the Worker's `POST /feedback` (#902). The sync token is optional:
+     * pass it only when it was issued by the host being called, same rule as sync traffic.
+     */
+    suspend fun submitFeedback(payload: String, token: String?): FeedbackResult {
+        val result = post(path("feedback").build(), payload, token).orThrow()
+        return json.decodeFromString(result.body)
+    }
+
     suspend fun devices(token: String): List<DeviceInfo> {
         val result = get(path("devices").build(), token).orThrow()
         return json.decodeFromString<DevicesResponse>(result.body).devices
