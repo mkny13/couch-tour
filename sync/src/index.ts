@@ -858,6 +858,116 @@ async function handleDeviceRevoke(request: Request, env: Env, targetId: string):
 
 // ------------------------------------------------------------------ router
 
+// ------------------------------------------------------------- feedback
+
+/**
+ * In-app bug reports. The browser route (GitHub's new-issue page) needs the reporter to hold a
+ * GitHub account that may post on an outside repo, which managed/EMU accounts can't (#902), so
+ * the Worker files the issue itself with a repo-scoped token held only as a Worker secret.
+ */
+const FEEDBACK_REPO = "mkny13/couch-tour";
+const MAX_FEEDBACK_BODY_BYTES = 64 * 1024;
+const MAX_FEEDBACK_TITLE_CHARS = 200;
+const MAX_FEEDBACK_DESCRIPTION_CHARS = 8000;
+const MAX_FEEDBACK_FIELD_CHARS = 256;
+const MAX_FEEDBACK_SUMMARY_CHARS = 2000;
+const MAX_FEEDBACK_TAIL_CHARS = 30000;
+
+/** Optional string field: absent -> fallback, wrong type or too long -> ValidationError. */
+function optText(value: unknown, field: string, max: number, fallback = "Unknown"): string {
+  if (value === undefined || value === null || value === "") return fallback;
+  return text(value, field, max);
+}
+
+async function handleFeedback(request: Request, env: Env): Promise<Response> {
+  if (!env.GITHUB_TOKEN) return json({ error: "feedback is not configured" }, 503);
+
+  // Sync auth is optional: a device that has it is limited per device id, everyone else per IP.
+  const caller = await authenticate(request, env);
+  const key = caller
+    ? `feedback:dev:${caller.id}`
+    : `feedback:ip:${request.headers.get("CF-Connecting-IP") ?? "unknown"}`;
+  const { success } = await env.FEEDBACK_LIMITER.limit({ key });
+  if (!success) return json({ error: "too many reports; try again in a minute" }, 429);
+
+  let body: Record<string, unknown> | null;
+  try {
+    body = await readJson<Record<string, unknown>>(request, MAX_FEEDBACK_BODY_BYTES);
+  } catch (e) {
+    if (e instanceof BodyTooLargeError) return tooLarge(`request body exceeds ${MAX_FEEDBACK_BODY_BYTES} bytes`);
+    throw e;
+  }
+  if (!body || typeof body !== "object") return badRequest("invalid JSON body");
+
+  let issueTitle: string, description: string;
+  let platform: string, appVersion: string, device: string, osVersion: string, screen: string, channel: string;
+  let summary: string, tail: string;
+  try {
+    issueTitle = text(body.title, "title", MAX_FEEDBACK_TITLE_CHARS).trim();
+    description = text(body.description, "description", MAX_FEEDBACK_DESCRIPTION_CHARS).trim();
+    platform = optText(body.platform, "platform", MAX_FEEDBACK_FIELD_CHARS);
+    appVersion = optText(body.appVersion, "appVersion", MAX_FEEDBACK_FIELD_CHARS);
+    device = optText(body.device, "device", MAX_FEEDBACK_FIELD_CHARS);
+    osVersion = optText(body.osVersion, "osVersion", MAX_FEEDBACK_FIELD_CHARS);
+    screen = optText(body.screen, "screen", MAX_FEEDBACK_FIELD_CHARS);
+    channel = optText(body.channel, "channel", MAX_FEEDBACK_FIELD_CHARS, "");
+    summary = optText(body.diagnosticsSummary, "diagnosticsSummary", MAX_FEEDBACK_SUMMARY_CHARS, "");
+    tail = optText(body.diagnosticsTail, "diagnosticsTail", MAX_FEEDBACK_TAIL_CHARS, "");
+  } catch (e) {
+    if (e instanceof ValidationError) return badRequest(e.message);
+    throw e;
+  }
+  if (!issueTitle || !description) return badRequest("title and description are required");
+
+  // Mirrors .github/ISSUE_TEMPLATE/bug_report.md. Only `type:bug` is applied; never `mahler`,
+  // since this text is written by anyone and must not feed the autonomous build queue.
+  const fence = "```";
+  const lines = [
+    "**Describe the bug**",
+    description,
+    "",
+    "**Environment**",
+    `- Platform: ${platform}`,
+    `- App version: ${appVersion}`,
+    `- Device / model: ${device}`,
+    `- OS version: ${osVersion}`,
+  ];
+  if (channel) lines.push(`- Channel: ${channel}`);
+  lines.push("", "**Additional context**", `Screen: ${screen}. Filed from the in-app bug report form.`);
+  if (summary) lines.push("", "## Diagnostics", summary);
+  // A fence inside the log would end the block early, so it is defanged.
+  if (tail) lines.push("", "## Log", fence, tail.replaceAll(fence, "'''"), fence);
+  lines.push(
+    "",
+    "**Escape cause**",
+    "<!-- Filled in by whoever fixes it: why did this reach a beta/prod build? -->",
+    "",
+    "**Check that now catches it**",
+    "<!-- A test, CI step, lint or smoke journey that fails if this regresses, or why none is feasible. -->"
+  );
+
+  const gh = await fetch(`https://api.github.com/repos/${FEEDBACK_REPO}/issues`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${env.GITHUB_TOKEN}`,
+      Accept: "application/vnd.github+json",
+      "X-GitHub-Api-Version": "2022-11-28",
+      "User-Agent": "couch-tour-sync",
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({ title: issueTitle, body: lines.join("\n"), labels: ["type:bug"] }),
+  });
+  if (!gh.ok) {
+    console.error(`GitHub issue create failed: ${gh.status}`);
+    return json({ error: "could not file the report" }, 502);
+  }
+  const created = (await gh.json()) as { number?: unknown; html_url?: unknown };
+  if (typeof created.number !== "number" || typeof created.html_url !== "string") {
+    return json({ error: "could not file the report" }, 502);
+  }
+  return json({ number: created.number, url: created.html_url });
+}
+
 async function route(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
   const { pathname } = url;
@@ -867,6 +977,7 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (method === "POST" && pathname === "/pair/start") return handlePairStart(request, env);
   if (method === "POST" && pathname === "/pair/claim") return handlePairClaim(request, env);
   if (method === "POST" && pathname === "/sync") return handleSync(request, env);
+  if (method === "POST" && pathname === "/feedback") return handleFeedback(request, env);
   if (method === "GET" && pathname === "/devices") return handleDevicesList(request, env);
 
   const deviceMatch = pathname.match(/^\/devices\/([^/]+)$/);

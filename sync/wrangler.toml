@@ -28,6 +28,17 @@ namespace_id = "1001"
   limit = 5
   period = 10
 
+# POST /feedback files a GitHub issue with the Worker's own token, so each call spends a
+# shared resource: capped per device (when it sent a sync token) or per IP. 3 per 60s is
+# several times what a person reporting a bug needs. Per-location, like the limiter above.
+[[ratelimits]]
+name = "FEEDBACK_LIMITER"
+namespace_id = "1003"
+
+  [ratelimits.simple]
+  limit = 3
+  period = 60
+
 # Staging deploy target for the merge-gate pipeline (issue #249): `wrangler deploy --env
 # staging` ships to its own Worker + D1 database first, so a broken deploy 500s a throwaway
 # database instead of the one real devices sync through. Named environments don't inherit
@@ -50,3 +61,11 @@ namespace_id = "1002"
   [env.staging.ratelimits.simple]
   limit = 5
   period = 10
+
+[[env.staging.ratelimits]]
+name = "FEEDBACK_LIMITER"
+namespace_id = "1004"
+
+  [env.staging.ratelimits.simple]
+  limit = 3
+  period = 60
