@@ -16,13 +16,11 @@ struct CouchTourApp: App {
         // first and handed in rather than each @StateObject initializing independently.
         let model = AppModel()
         _appModel = StateObject(wrappedValue: model)
-        let player = Player(
+        _player = StateObject(wrappedValue: Player(
             progressStore: model.progressStore,
             syncSession: model.syncSession,
             playbackSettings: model.playbackSettings
-        )
-        model.player = player
-        _player = StateObject(wrappedValue: player)
+        ))
     }
 
     var body: some Scene {

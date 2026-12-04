@@ -772,14 +772,12 @@ list updates (it reads `inProgress()`/`store.inProgress()`) but the Now Playing 
 (Android: `PlayerViewModel.state`; macOS: `PlayerRailView` reading `Player`) never did — it
 kept showing the stale local queue.
 
-**Rule:** Now Playing is updated from a sync pull only when the local player is idle — not
-actively playing (`isPlaying == false` / `playWhenReady == false`) — and the pulled live
-row's `updatedAt` is newer than the currently-loaded queue's row. While the player is
-actively playing, sync never touches Now Playing (no yank of active playback).
+**Rule:** after a pull that changed rows, Now Playing follows the row Home's In Progress list now shows first (not just the best *pulled* row, which could be older than another local row). It is applied only when the local player is not active (playing, or buffering toward play) **and** that row differs from what is loaded (other queue, other track, or position more than 3 s apart). "Newer than the loaded queue" is realised as "top In Progress row differs from what is loaded": comparing `updatedAt` against the loaded queue's stored row cannot work, because the pull has already overwritten that row. Active playback is never yanked; the check is repeated after the queue resolves, because that is a network round trip.
 
-**Policy (pure, testable, shared by both platforms):** extracted so it can be unit-tested
-without a real player.
-- Android: `PlayerViewModel.shouldApplyRemoteProgress` / `applyRemoteProgressIfIdle` in `PlayerViewModel.kt`, driven from `SyncSession.lastPulledProgress` surfaced in `Sync.kt`'s `syncOnce`.
-- macOS: `NowPlayingSyncPolicy` in CouchTourKit, applied by `Player.applyRemoteProgressIfIdle(_:)`, wired from `AppModel.syncNow()`.
+**How it loads:** the real queue is resolved exactly like `resume` (so Play works and the whole show is there) but loaded **paused** at the remote track/position, without restamping the row as a local write. Never during Cast; YouTube rows are skipped (their stream resolves asynchronously). Android replays the latest pulled row when the controller attaches after the launch sync; macOS observes `SyncSession.lastPulledProgress`, so the debounced push path is covered too.
 
-**Tests:** Android `SyncTest.kt` "remote newer while paused → Now Playing updates" (fake Player idle → state updates to the pulled row; actively-playing fake left untouched; not-newer row skipped); macOS `NowPlayingSyncPolicyTests` (idle + newer → apply; playing → do not).
+**Policy (pure, testable, shared by both platforms):**
+- Android: `PlayerViewModel.shouldApplyRemoteProgress` / `applyRemoteProgressIfIdle`, fed by `SyncSession.lastPulledProgress` (`Sync.kt`).
+- macOS: `NowPlayingSyncPolicy.shouldApply(playerIsActive:…remote:)` in CouchTourKit, applied by `Player.applyRemoteProgressIfIdle(_:)`.
+
+**Tests:** Android `SyncTest.kt` "remote newer while paused → Now Playing updates" (real queue loaded paused at the remote track), attach-after-pull replay, active/buffering untouched, local-newer top row surfaced; macOS `NowPlayingSyncPolicy*Tests` and `testPullSurfacesTheTopInProgressRow…`.

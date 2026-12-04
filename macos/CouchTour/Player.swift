@@ -130,6 +130,9 @@ final class Player: NSObject, ObservableObject {
     private let progressStore: ProgressStore?
     private let syncSession: SyncSession?
     private let playbackSettings: PlaybackSettings?
+    /// Feeds sync pulls to `applyRemoteProgressIfIdle`, whichever path ran the sync (the debounced
+    /// push after a pause included).
+    private var syncObservation: AnyCancellable?
     /// The `NSImage` currently cached for `artURL`, and the URL it belongs to — so a late
     /// asynchronous load can be dropped if the show has changed by the time it finishes.
     private var artworkImage: NSImage?
@@ -178,6 +181,11 @@ final class Player: NSObject, ObservableObject {
             loudnessMeasurer = LoudnessMeasurer(cache: progressStore)
         }
         super.init()
+        if let syncSession {
+            syncObservation = syncSession.$lastPulledProgress
+                .compactMap { $0 }
+                .sink { [weak self] row in Task { @MainActor in self?.applyRemoteProgressIfIdle(row) } }
+        }
         levelVolumeObservation = playbackSettings?.$levelVolume.sink { [weak self] enabled in
             self?.levelVolumeDidChange(enabled)
         }
@@ -454,7 +462,7 @@ final class Player: NSObject, ObservableObject {
 
     /// Starts a queue-key-bearing show or recording. `resumePositionMs`, when non-zero, is
     /// applied once the starting track is actually ready — see `pendingResumeMs`.
-    func play(detail: ShowDetail, startIndex: Int = 0, resumePositionMs: Int64 = 0) {
+    func play(detail: ShowDetail, startIndex: Int = 0, resumePositionMs: Int64 = 0, autoplay: Bool = true) {
         show = detail.summary
         recording = detail.recording
         queueKey = detail.queueKey
@@ -482,40 +490,40 @@ final class Player: NSObject, ObservableObject {
             claimNowPlaying(playing: true)
             saveProgress(force: true)
         } else {
-            startQueue(tracks: detail.tracks, startIndex: startIndex, resumePositionMs: resumePositionMs)
+            startQueue(tracks: detail.tracks, startIndex: startIndex, resumePositionMs: resumePositionMs, autoplay: autoplay)
         }
     }
 
-    /// Applies a progress row pulled by sync to Now Playing, but only when the local player is
-    /// idle and the pulled row is newer than the loaded queue — never yanks active playback
-    /// (D364). Reuses `play(detail:startIndex:resumePositionMs:)` to resolve and load the
-    /// queue, then pauses instead of playing so Now Playing shows the remote show/track/position
-    /// without starting playback.
+    /// Whether the user is listening: playing, or about to (a resume seek pending with play wanted).
+    private var isPlaybackActive: Bool { isPlaying || (pendingReadyPlayback != nil && playWhenReady) }
+
+    private func shouldApplyRemote(_ progress: PlaybackProgress) -> Bool {
+        NowPlayingSyncPolicy.shouldApply(
+            playerIsActive: isPlaybackActive,
+            loadedQueueKey: queueKey,
+            loadedTrackIndex: currentIndex,
+            loadedPositionMs: positionMs,
+            remote: progress
+        )
+    }
+
+    /// Applies the In Progress row a sync pull left on top to Now Playing, but only when the local
+    /// player is not active and the row differs from what is loaded (D364). Resolves the queue like
+    /// a resume, then loads it paused at the remote track and position; never starts playback and
+    /// never touches a Cast session.
     func applyRemoteProgressIfIdle(_ progress: PlaybackProgress) {
-        guard !isPlaying else { return } // Never yank active playback.
-        // Only apply when the pulled row is newer than the currently-loaded queue's row.
-        let loadedUpdatedAt: Int64
-        if let queueKey, let row = try? progressStore?.get(key: queueKey) {
-            loadedUpdatedAt = row.updatedAt
-        } else {
-            loadedUpdatedAt = 0
-        }
-        guard NowPlayingSyncPolicy.shouldApply(playerIsPlaying: isPlaying,
-                                               remoteUpdatedAt: progress.updatedAt,
-                                               loadedQueueUpdatedAt: loadedUpdatedAt) else { return }
+        guard !isCasting, shouldApplyRemote(progress) else { return }
+        let generation = queueGeneration
         Task {
             do {
                 let detail = try await resolveShowDetail(for: progress, localPlaylistStore: nil)
                 guard !detail.tracks.isEmpty else { return }
+                // Resolution takes a network round trip: the user may have started something
+                // since, and that must win.
+                guard queueGeneration == generation, !isCasting, shouldApplyRemote(progress) else { return }
                 let startIndex = progress.finished ? 0 : resumeStartIndex(for: progress, in: detail.tracks)
                 let resumePositionMs = progress.finished ? 0 : progress.positionMs
-                play(detail: detail, startIndex: startIndex, resumePositionMs: resumePositionMs)
-                // Load paused: never start playback from a sync pull.
-                playWhenReady = false
-                queuePlayer.pause()
-                isPlaying = false
-                updateNowPlayingInfo()
-                claimNowPlaying(playing: false)
+                play(detail: detail, startIndex: startIndex, resumePositionMs: resumePositionMs, autoplay: false)
             } catch {
                 NSLog("Sync update to Now Playing failed: \(error)")
             }
@@ -660,7 +668,7 @@ final class Player: NSObject, ObservableObject {
     /// Offset of the current track's excerpt inside its file; 0 for whole tracks.
     private var clipStartMs: Int64 { currentTrack?.clipStartMs ?? 0 }
 
-    private func startQueue(tracks: [PlayableTrack], startIndex: Int, resumePositionMs: Int64 = 0) {
+    private func startQueue(tracks: [PlayableTrack], startIndex: Int, resumePositionMs: Int64 = 0, autoplay: Bool = true) {
         guard tracks.indices.contains(startIndex) else { return }
         let filtered = filterPlaybackTracks(
             tracks: tracks,
@@ -673,6 +681,9 @@ final class Player: NSObject, ObservableObject {
         preparedItems.removeAll()
         preparingItems.removeAll()
         pendingReadyPlayback = nil
+        // A paused load (sync refresh) must not start on its own, and a stale play-when-ready
+        // from the previous queue must not leak into the new one.
+        playWhenReady = autoplay
         queuePlayer.pause()
         queuePlayer.removeAllItems()
         // New queue → new items → new taps. Drop the old per-item gain state first.
@@ -693,7 +704,7 @@ final class Player: NSObject, ObservableObject {
         let firstItem = items[filtered.startIndex]
         if filtered.tracks[filtered.startIndex].clipStartMs > 0 || resumePositionMs > 0 {
             pendingReadyPlayback = firstItem
-            playWhenReady = true
+            playWhenReady = autoplay
         }
         observeItemsReadyForClipStart(startIndex: filtered.startIndex)
         // Gapless off: queue only the current item; currentItemDidChange loads the next one
@@ -704,10 +715,11 @@ final class Player: NSObject, ObservableObject {
         }
         scheduleGainTaps()
         scheduleLeveling()
-        if pendingReadyPlayback == nil { queuePlayer.play() }
+        if pendingReadyPlayback == nil && autoplay { queuePlayer.play() }
         updateNowPlayingInfo()
-        claimNowPlaying(playing: true)
-        saveProgress(force: true)
+        claimNowPlaying(playing: autoplay)
+        // A paused refresh just mirrors another device's row; saving would restamp it as ours.
+        if autoplay { saveProgress(force: true) }
     }
 
     // MARK: - Player observation
