@@ -40,6 +40,7 @@ public enum AXIdentifiers {
     public static let artistPeriodRow = "artist.period.row"
     public static let showsList = "shows.list"
     public static let showsRow = "shows.row"
+    public static let venueScreen = "venue.screen"
     public static let venueList = "venue.list"
     public static let venueRow = "venue.row"
     public static let showDetail = "show.detail"

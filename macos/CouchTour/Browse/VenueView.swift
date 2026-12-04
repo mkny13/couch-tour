@@ -1,8 +1,7 @@
 import CouchTourKit
 import SwiftUI
 
-/// Shows by favorite artists at one venue (#907). Reached via `Route.venue`; nothing links here
-/// yet (#905's macOS link sub-issue).
+/// Shows by favorite artists at one venue (#907). Reached via `Route.venue`, from every `EntityLink` venue (#909).
 struct VenueView: View {
     let venue: VenueRef
 
@@ -47,6 +46,14 @@ struct VenueView: View {
             } else {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+        }
+        .overlay(alignment: .topLeading) {
+            // Present while loading and when empty too, so a link click can be asserted
+            // without waiting on the catalog.
+            Color.clear
+                .frame(width: 1, height: 1)
+                .accessibilityElement()
+                .accessibilityIdentifier(AXIdentifiers.venueScreen)
         }
         .navigationTitle(venue.name)
         .task { await load() }

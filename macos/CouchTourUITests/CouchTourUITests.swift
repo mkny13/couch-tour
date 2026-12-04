@@ -377,4 +377,44 @@ final class CouchTourUITests: XCTestCase {
         XCTAssertFalse(tourPicker.exists, "tour picker sheet was presented")
         XCTAssertFalse(app.sheets.firstMatch.exists, "a sheet was presented")
     }
+
+    // MARK: - Entity links (#909)
+
+    /// Launches Home with the stubbed Phish next-tour-stop row, whose artist, date and venue
+    /// are each an `EntityLink`.
+    private func launchHomeWithNextStop() {
+        app.terminate()
+        app.launchEnvironment.removeValue(forKey: "COUCHTOUR_UI_TEST_MODE")
+        app.launchEnvironment["COUCHTOUR_UI_TEST_NEXT_STOP"] = "1"
+        app.launch()
+        let homeNav = app.descendants(matching: .any)["sidebar.nav.home"].firstMatch
+        XCTAssertTrue(homeNav.waitForExistence(timeout: 10), "sidebar.nav.home not present after launch")
+        homeNav.click()
+    }
+
+    private func clickLink(_ identifier: String, expecting screen: String, file: StaticString = #filePath, line: UInt = #line) {
+        let link = app.descendants(matching: .any)[identifier].firstMatch
+        XCTAssertTrue(link.waitForExistence(timeout: 10), "\(identifier) not found", file: file, line: line)
+        link.click()
+        let destination = app.descendants(matching: .any)[screen].firstMatch
+        if !destination.waitForExistence(timeout: 10) {
+            print("AXDUMP-BEGIN\n\(app.debugDescription)\nAXDUMP-END")
+            XCTFail("\(screen) not present after clicking \(identifier)", file: file, line: line)
+        }
+    }
+
+    func testDateLinkOpensTheShow() {
+        launchHomeWithNextStop()
+        clickLink("home.nextstop.link.date", expecting: "show.detail")
+    }
+
+    func testArtistLinkOpensTheArtist() {
+        launchHomeWithNextStop()
+        clickLink("home.nextstop.link.artist", expecting: "artist.screen")
+    }
+
+    func testVenueLinkOpensTheVenue() {
+        launchHomeWithNextStop()
+        clickLink("home.nextstop.link.venue", expecting: "venue.screen")
+    }
 }
