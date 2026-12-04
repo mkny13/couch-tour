@@ -73,7 +73,11 @@ class PlaybackControlsUiTest {
         ui.compose.onNodeWithText("Not Playing").assertIsDisplayed()
         startShow()
 
-        ui.compose.onNodeWithText("1997-11-22 · Phish · MP3").assertIsDisplayed()
+        // Date and artist are separate links now (#910), so the old single-string subtitle is
+        // asserted as its three parts.
+        ui.compose.onNodeWithText("1997-11-22").assertIsDisplayed()
+        ui.compose.onNodeWithText("Phish").assertIsDisplayed()
+        ui.compose.onNodeWithText(" · MP3").assertIsDisplayed()
         assertTrue("playShow should start playback", player.playWhenReady)
 
         ui.compose.onNodeWithContentDescription("Pause").performClick()

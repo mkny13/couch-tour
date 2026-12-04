@@ -865,6 +865,7 @@ internal fun MiniPlayer(state: PlayerState, vm: PlayerViewModel, nav: NavHostCon
         Row(
             Modifier
                 .fillMaxWidth()
+                .testTag(A11yTags.MINIPLAYER_ROW)
                 .clickable { nav.navigate("player") }
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -894,21 +895,52 @@ internal fun MiniPlayer(state: PlayerState, vm: PlayerViewModel, nav: NavHostCon
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                val subtitle = when {
-                    state.showDate.isNotEmpty() && state.artistName.isNotEmpty() -> "${state.showDate} · ${state.artistName} · ${state.audioFormat}"
-                    state.showDate.isNotEmpty() -> "${state.showDate} · ${state.audioFormat}"
-                    state.showTitle.isNotEmpty() -> "${state.showTitle} · ${state.audioFormat}"
-                    else -> state.queueTitle
-                }
-                if (subtitle.isNotEmpty()) {
-                    Text(
-                        text = subtitle,
-                        fontSize = 12.sp,
-                        color = ledger.textMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 1.dp)
-                    )
+                val miniArtist = if (state.backend == Backend.RELISTEN.id && state.artistId.isNotEmpty()) {
+                    ArtistRef(Backend.RELISTEN, state.artistId, state.artistName)
+                } else if (state.artistName.isNotEmpty() || state.backend == Backend.PHISHIN.id) PHISH else null
+                if (state.showDate.isNotEmpty() && miniArtist != null) {
+                    // Date and artist link out; the rest of the row still opens the player.
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 1.dp)) {
+                        EntityLink(
+                            text = state.showDate,
+                            onClick = { nav.openShow(miniArtist, state.showDate) },
+                            color = ledger.textMuted,
+                            fontSize = 12.sp,
+                            tag = A11yTags.MINIPLAYER_LINK_DATE,
+                            maxLines = 1,
+                            minTouchHeight = 24.dp,
+                        )
+                        if (state.artistName.isNotEmpty()) {
+                            Text(" · ", fontSize = 12.sp, color = ledger.textMuted)
+                            EntityLink(
+                                text = state.artistName,
+                                onClick = { nav.openArtist(miniArtist) },
+                                color = ledger.textMuted,
+                                fontSize = 12.sp,
+                                tag = A11yTags.MINIPLAYER_LINK_ARTIST,
+                                maxLines = 1,
+                                minTouchHeight = 24.dp,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                        }
+                        Text(" · ${state.audioFormat}", fontSize = 12.sp, color = ledger.textMuted, maxLines = 1)
+                    }
+                } else {
+                    val subtitle = when {
+                        state.showDate.isNotEmpty() -> "${state.showDate} · ${state.audioFormat}"
+                        state.showTitle.isNotEmpty() -> "${state.showTitle} · ${state.audioFormat}"
+                        else -> state.queueTitle
+                    }
+                    if (subtitle.isNotEmpty()) {
+                        Text(
+                            text = subtitle,
+                            fontSize = 12.sp,
+                            color = ledger.textMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 1.dp)
+                        )
+                    }
                 }
             }
             IconButton(onClick = { vm.togglePlayPause() }, modifier = Modifier.size(40.dp)) {

@@ -535,29 +535,49 @@ private fun NextTourStopCard(
                                         }
                                     }
                             ) {
-                                Text(
+                                EntityLink(
                                     text = show.artist.name,
+                                    onClick = { nav.openArtist(show.artist) },
+                                    color = ledger.textPrimary,
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.Medium,
-                                    color = ledger.textPrimary
-                                )
-                                Text(
-                                    text = show.date,
-                                    fontSize = 14.sp,
-                                    color = ledger.textSecondary,
-                                    modifier = Modifier.padding(top = 1.dp)
-                                )
-                                val subtitle = listOfNotNull(
-                                    show.where.ifBlank { null },
-                                    show.tourName
-                                ).joinToString(" · ")
-                                Text(
-                                    text = subtitle,
-                                    fontSize = 12.sp,
-                                    color = ledger.textSubtle,
+                                    tag = A11yTags.HOME_NEXTSTOP_LINK_ARTIST,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    minTouchHeight = 28.dp,
                                 )
+                                EntityLink(
+                                    text = show.date,
+                                    onClick = { nav.openShow(show.artist, show.date) },
+                                    color = ledger.textSecondary,
+                                    fontSize = 14.sp,
+                                    tag = A11yTags.HOME_NEXTSTOP_LINK_DATE,
+                                    minTouchHeight = 28.dp,
+                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    val venueName = show.venue
+                                    if (venueName != null) {
+                                        EntityLink(
+                                            text = venueName,
+                                            onClick = { nav.openVenue(venueName, show.location, show.artist) },
+                                            color = ledger.textSubtle,
+                                            fontSize = 12.sp,
+                                            tag = A11yTags.HOME_NEXTSTOP_LINK_VENUE,
+                                            maxLines = 1,
+                                            minTouchHeight = 24.dp,
+                                            modifier = Modifier.weight(1f, fill = false),
+                                        )
+                                    }
+                                    val rest = listOfNotNull(show.location, show.tourName).joinToString(" · ")
+                                    if (rest.isNotEmpty()) {
+                                        Text(
+                                            text = (if (venueName != null) " · " else "") + rest,
+                                            fontSize = 12.sp,
+                                            color = ledger.textSubtle,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
                             }
                             if (show.rating > 0.0) {
                                 Text(
@@ -693,22 +713,65 @@ internal fun InProgressLedgerRow(progress: Progress, vm: PlayerViewModel, nav: N
                 .padding(vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = progress.artist.ifBlank { "Phish" },
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Medium,
-                color = ledger.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(max = 136.dp)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = formatShowDate(progress.title),
-                fontSize = 15.sp,
-                color = ledger.textSecondary,
-                maxLines = 1
-            )
+            val queueArtist = artistRefForQueue(progress.queueKey, progress.artist)
+            val showQueue = isShowQueue(progress.queueKey)
+            Column(modifier = Modifier.widthIn(max = 190.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (queueArtist != null) {
+                        EntityLink(
+                            text = progress.artist.ifBlank { "Phish" },
+                            onClick = { nav.openArtist(queueArtist) },
+                            color = ledger.textPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium,
+                            tag = A11yTags.HOME_INPROGRESS_LINK_ARTIST,
+                            maxLines = 1,
+                            minTouchHeight = 28.dp,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                    } else {
+                        Text(
+                            text = progress.artist.ifBlank { "Phish" },
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = ledger.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    if (showQueue) {
+                        EntityLink(
+                            text = formatShowDate(progress.title),
+                            onClick = { openQueue(progress, nav) },
+                            color = ledger.textSecondary,
+                            fontSize = 15.sp,
+                            tag = A11yTags.HOME_INPROGRESS_LINK_DATE,
+                            maxLines = 1,
+                            minTouchHeight = 28.dp,
+                        )
+                    } else {
+                        Text(
+                            text = formatShowDate(progress.title),
+                            fontSize = 15.sp,
+                            color = ledger.textSecondary,
+                            maxLines = 1
+                        )
+                    }
+                }
+                if (showQueue && queueArtist != null && progress.subtitle.isNotBlank()) {
+                    EntityLink(
+                        text = progress.subtitle,
+                        onClick = { nav.openVenue(progress.subtitle, null, queueArtist) },
+                        color = ledger.textSubtle,
+                        fontSize = 12.sp,
+                        tag = A11yTags.HOME_INPROGRESS_LINK_VENUE,
+                        maxLines = 1,
+                        minTouchHeight = 24.dp,
+                    )
+                }
+            }
             Text(
                 text = progress.trackTitle,
                 fontSize = 14.sp,
@@ -813,32 +876,61 @@ private fun DiscoverLedgerRow(show: ShowSummary, nav: NavHostController, modifie
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
+                    EntityLink(
                         text = show.date,
+                        onClick = { nav.openShow(show.artist, show.date) },
+                        color = ledger.textPrimary,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Medium,
-                        color = ledger.textPrimary
+                        tag = A11yTags.HOME_DISCOVER_LINK_DATE,
+                        minTouchHeight = 28.dp,
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text(
+                    EntityLink(
                         text = show.artist.name,
+                        onClick = { nav.openArtist(show.artist) },
+                        color = ledger.textPrimary,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Medium,
-                        color = ledger.textPrimary,
+                        tag = A11yTags.HOME_DISCOVER_LINK_ARTIST,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        minTouchHeight = 28.dp,
                     )
                 }
-                val venueLocation = show.where.ifBlank { null }
-                if (venueLocation != null) {
-                    Text(
-                        text = venueLocation,
-                        fontSize = 12.sp,
-                        color = ledger.textSubtle,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 1.dp)
-                    )
+                val venueName = show.venue
+                if (venueName != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        EntityLink(
+                            text = venueName,
+                            onClick = { nav.openVenue(venueName, show.location, show.artist) },
+                            color = ledger.textSubtle,
+                            fontSize = 12.sp,
+                            tag = A11yTags.HOME_DISCOVER_LINK_VENUE,
+                            maxLines = 1,
+                            minTouchHeight = 24.dp,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        show.location?.let {
+                            Text(
+                                text = " · $it",
+                                fontSize = 12.sp,
+                                color = ledger.textSubtle,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                } else {
+                    show.where.ifBlank { null }?.let {
+                        Text(
+                            text = it,
+                            fontSize = 12.sp,
+                            color = ledger.textSubtle,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 1.dp)
+                        )
+                    }
                 }
             }
             if (show.rating > 0.0) {

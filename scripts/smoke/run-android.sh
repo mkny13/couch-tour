@@ -1007,6 +1007,65 @@ android_run_playback_reaches_playing() {
   fi
 }
 
+android_run_entity_links() {
+  local id="entity-links"
+  smoke::require_journeys_file "$id"
+  smoke::log "Executing journey $id..."
+
+  if [[ "$NO_INPUT" == "true" ]]; then
+    smoke::result "android" "$id" "SKIP" "--no-input active"
+    return 0
+  fi
+
+  # Playback has to exist for Now Playing to have a show; reuse the seed row logic.
+  android::tap "nav.home" 2>/dev/null || true
+  sleep 0.5
+  android::dump >/dev/null || true
+  if [[ "$(android::count "home.section.in-progress.row.")" -eq 0 ]]; then
+    smoke::result "android" "$id" "SKIP" "no in-progress row to start playback from"
+    return 0
+  fi
+  android::tap "home.section.in-progress.row." 2>/dev/null || true
+  sleep 1
+  android::dump >/dev/null || true
+  if [[ "$(android::count "Resume")" -gt 0 ]]; then
+    android::tap "Resume" 2>/dev/null || true
+  elif [[ "$(android::count "Play")" -gt 0 ]]; then
+    android::tap "Play" 2>/dev/null || true
+  fi
+  sleep 2
+  adb_cmd shell input keyevent KEYCODE_BACK >/dev/null 2>&1 || true
+  sleep 1
+  android::dump >/dev/null || true
+  if ! android::tap "miniplayer.row"; then
+    android_screenshot "$id"
+    smoke::result "android" "$id" "FAIL" "mini player never appeared after starting playback"
+    return 0
+  fi
+  sleep 1
+
+  local link expect
+  for link in "artist:artist.screen" "date:show.link.artist" "venue:venue.screen"; do
+    expect="${link#*:}"
+    android::dump >/dev/null || true
+    if ! android::tap "nowplaying.link.${link%%:*}"; then
+      android_screenshot "$id"
+      smoke::result "android" "$id" "FAIL" "nowplaying.link.${link%%:*} not found on Now Playing"
+      return 0
+    fi
+    sleep 1.5
+    android::dump >/dev/null || true
+    if [[ "$(android::count "$expect")" -eq 0 ]]; then
+      android_screenshot "$id"
+      smoke::result "android" "$id" "FAIL" "tapping nowplaying.link.${link%%:*} did not reach $expect"
+      return 0
+    fi
+    adb_cmd shell input keyevent KEYCODE_BACK >/dev/null 2>&1 || true
+    sleep 1
+  done
+  smoke::result "android" "$id" "PASS" "Now Playing artist, date and venue links open their screens"
+}
+
 # Sync steps (--sync-step), driven by sync-roundtrip.sh. Each step is one half of a cross-client
 # round trip: an action on this client, or an assertion that the other client's change arrived.
 # Exit 0 satisfied, 3 assertion timed out, 4 needed control/fixture unavailable.
@@ -1092,6 +1151,7 @@ ALL_JOURNEYS=(
   search-result-sections
   live-data-not-mockup
   playback-reaches-playing
+  entity-links
 )
 
 if [[ -n "$SYNC_STEP" ]]; then

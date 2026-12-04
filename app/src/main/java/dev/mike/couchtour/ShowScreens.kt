@@ -276,13 +276,17 @@ private fun RecordingHeader(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(
+                    EntityLink(
                         text = summary.artist.name,
+                        onClick = { nav.openArtist(summary.artist) },
+                        color = ledger.textHeadline,
                         fontSize = 24.sp,
                         fontWeight = FontWeight.Medium,
                         letterSpacing = (-0.02).sp,
-                        color = ledger.textHeadline
+                        tag = A11yTags.SHOW_LINK_ARTIST,
+                        minTouchHeight = 48.dp,
                     )
+                    // The date is this screen, so it stays plain text.
                     Text(
                         text = date,
                         fontSize = 24.sp,
@@ -292,12 +296,21 @@ private fun RecordingHeader(
                     )
                 }
                 summary.venue?.takeIf { it.isNotEmpty() }?.let { venue ->
-                    Text(
-                        text = listOfNotNull(venue, summary.location).joinToString(", "),
-                        fontSize = 14.sp,
-                        color = ledger.textSecondary,
-                        modifier = Modifier.padding(top = 4.dp)
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        EntityLink(
+                            text = venue,
+                            onClick = { nav.openVenue(venue, summary.location, summary.artist) },
+                            color = ledger.textSecondary,
+                            fontSize = 14.sp,
+                            tag = A11yTags.SHOW_LINK_VENUE,
+                            maxLines = 1,
+                            minTouchHeight = 40.dp,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        summary.location?.let {
+                            Text(text = ", $it", fontSize = 14.sp, color = ledger.textSecondary)
+                        }
+                    }
                 }
                 val ratingVal = detail.recording?.rating?.takeIf { it > 0.0 } ?: summary.rating
                 Row(

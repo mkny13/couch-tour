@@ -266,36 +266,49 @@ fun NowPlayingScreen(vm: PlayerViewModel, nav: NavHostController) {
                     .padding(horizontal = 24.dp)
                     .padding(top = 16.dp)
             ) {
+                // Each of artist, date and venue is its own link (#910); the row itself no longer
+                // swallows the tap, so a miss on the text does nothing rather than the wrong thing.
+                val nowArtist = if (state.backend == Backend.RELISTEN.id && state.artistId.isNotEmpty()) {
+                    ArtistRef(Backend.RELISTEN, state.artistId, state.artistName)
+                } else PHISH
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.clickable(onClick = onGoToShow)
                 ) {
-                    Text(
+                    EntityLink(
                         text = state.artistName.ifEmpty { "Phish" },
+                        onClick = onGoToArtist,
+                        color = ledger.textHeadline,
                         fontSize = 30.sp,
                         fontWeight = FontWeight.Medium,
                         letterSpacing = (-0.02).sp,
-                        color = ledger.textHeadline,
-                        lineHeight = 33.sp
+                        lineHeight = 33.sp,
+                        tag = A11yTags.NOWPLAYING_LINK_ARTIST,
+                        minTouchHeight = 48.dp,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
                     if (state.showDate.isNotEmpty()) {
-                        Text(
+                        EntityLink(
                             text = state.showDate,
+                            onClick = onGoToShow,
+                            color = ledger.textHeadline,
                             fontSize = 30.sp,
                             fontWeight = FontWeight.Medium,
                             letterSpacing = (-0.02).sp,
-                            color = ledger.textHeadline,
-                            lineHeight = 33.sp
+                            lineHeight = 33.sp,
+                            tag = A11yTags.NOWPLAYING_LINK_DATE,
+                            minTouchHeight = 48.dp,
                         )
                     }
                 }
                 if (state.venueName.isNotEmpty()) {
-                    Text(
+                    EntityLink(
                         text = state.venueName,
-                        fontSize = 15.sp,
+                        onClick = { nav.openVenue(state.venueName, null, nowArtist) },
                         color = ledger.textSecondary,
-                        modifier = Modifier.padding(top = 5.dp)
+                        fontSize = 15.sp,
+                        tag = A11yTags.NOWPLAYING_LINK_VENUE,
+                        minTouchHeight = 48.dp,
                     )
                 }
 

@@ -168,7 +168,7 @@ variant (D233).
 
 ## Tests
 
-945 Android unit tests (including Robolectric Compose UI suites), no device or emulator required:
+955 Android unit tests (including Robolectric Compose UI suites), no device or emulator required:
 
 ```bash
 JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./gradlew testDebugUnitTest
