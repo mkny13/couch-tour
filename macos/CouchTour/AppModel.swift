@@ -96,6 +96,7 @@ final class AppModel: ObservableObject {
         #endif
         syncSession.favorites = favorites
         syncSession.favoriteShows = favoriteShows
+        favoriteShows.onLocalChange = { [weak self] in self?.syncNow() }
 
         do {
             progressStore = try ProgressStore(url: databaseURL)
