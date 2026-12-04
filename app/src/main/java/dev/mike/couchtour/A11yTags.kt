@@ -43,6 +43,7 @@ object A11yTags {
     const val NOWPLAYING_LINK_ARTIST = "nowplaying.link.artist"
     const val NOWPLAYING_LINK_DATE = "nowplaying.link.date"
     const val NOWPLAYING_LINK_VENUE = "nowplaying.link.venue"
+    const val MINIPLAYER_ROW = "miniplayer.row"
     const val MINIPLAYER_LINK_ARTIST = "miniplayer.link.artist"
     const val MINIPLAYER_LINK_DATE = "miniplayer.link.date"
     const val HOME_INPROGRESS_LINK_ARTIST = "home.inprogress.link.artist"
@@ -54,6 +55,9 @@ object A11yTags {
     const val HOME_DISCOVER_LINK_ARTIST = "home.discover.link.artist"
     const val HOME_DISCOVER_LINK_DATE = "home.discover.link.date"
     const val HOME_DISCOVER_LINK_VENUE = "home.discover.link.venue"
+
+    const val SHOW_LINK_ARTIST = "show.link.artist"
+    const val SHOW_LINK_VENUE = "show.link.venue"
 
     // Venue screen (#908).
     const val VENUE_SCREEN = "venue.screen"

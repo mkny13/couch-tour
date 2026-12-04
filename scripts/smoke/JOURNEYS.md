@@ -36,6 +36,7 @@ All smoke test scripts and runners adhere to the following exit-code convention:
 | `search-result-sections` | mac, android | none | artists/shows/tracks sections render for a query that has all three |
 | `live-data-not-mockup` | mac, android | signed-in | a known current artist resolves to a real phish.in show — the #345 mockup-favorites regression guard |
 | `playback-reaches-playing` | android | none | starts playback and media session reaches PLAYING (state=3) |
+| `entity-links` | android | none | with playback started, Now Playing's artist, date and venue links open the artist, show and venue screens |
 
 ---
 
@@ -195,6 +196,14 @@ round trip: an action on one client (`--sync-step <action>`), then an assertion 
 - **fixture**: `none`
 - **steps**: Navigate to Home or search, initiate playback of a track or show (or via seed track tag), and poll media session state.
 - **pass condition**: After starting playback, `adb shell dumpsys media_session` for the app reports playback state `state=PLAYING` (`state=3`) within the timeout.
+
+### `entity-links`
+
+- **id**: `entity-links`
+- **platforms**: `android`
+- **fixture**: `none`
+- **steps**: Start playback as in `playback-reaches-playing`, open Now Playing from the mini player (`miniplayer.row`), then tap `nowplaying.link.artist`, go back, tap `nowplaying.link.date`, go back, tap `nowplaying.link.venue`.
+- **pass condition**: The artist link opens `artist.screen`, the date link opens a show screen (`show.link.artist` present), and the venue link opens `venue.screen`; each is asserted by tag after the tap (#910).
 
 ---
 

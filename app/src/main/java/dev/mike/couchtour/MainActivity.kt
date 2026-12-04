@@ -865,6 +865,7 @@ internal fun MiniPlayer(state: PlayerState, vm: PlayerViewModel, nav: NavHostCon
         Row(
             Modifier
                 .fillMaxWidth()
+                .testTag(A11yTags.MINIPLAYER_ROW)
                 .clickable { nav.navigate("player") }
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
