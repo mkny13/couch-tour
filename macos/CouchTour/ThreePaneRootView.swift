@@ -150,6 +150,8 @@ struct ThreePaneRootView: View {
                 YouTubeVideoView(video: video)
             case .externalSource(let ref, let title):
                 ExternalSourceView(ref: ref, initialTitle: title)
+            case .venue(let venue):
+                VenueView(venue: venue)
             }
         }
         .navigationBarBackButtonHidden(true)
