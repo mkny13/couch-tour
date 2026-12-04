@@ -1009,9 +1009,9 @@ describe("favorite shows (#915)", () => {
   test("a request without favoriteShowChanges gets no such field and still syncs other data", async () => {
     const { tokenA, tokenB } = await pairTwoDevices();
     await syncShows(tokenA, 0, [showChange()]);
-    const showAware = (await (await syncShows(tokenB, 0, [])).json()) as { favoriteShowChanges: ShowWire[] };
-    expect(showAware.favoriteShowChanges).toHaveLength(1);
-    expect(showAware.favoriteShowChanges).toEqual([showChange()]);
+    const pushed = (await (await syncShows(tokenB, 0, [])).json()) as { favoriteShowChanges: ShowWire[] };
+    expect(pushed.favoriteShowChanges).toHaveLength(1);
+    expect(pushed.favoriteShowChanges).toEqual([showChange()]);
     await sync(tokenA, 0, [change({ queueKey: "q1" })], [favoriteChange()]);
 
     const res = await syncShows(tokenB, 0, undefined);
@@ -1023,6 +1023,9 @@ describe("favorite shows (#915)", () => {
     const aware = (await (await sync(tokenB, 0, [])).json()) as Record<string, unknown>;
     expect("favoriteShowChanges" in aware).toBe(false);
     expect((aware.favoriteArtistChanges as unknown[]).length).toBe(1);
+
+    const showAware = (await (await syncShows(tokenB, 0, [])).json()) as { favoriteShowChanges: ShowWire[] };
+    expect(showAware.favoriteShowChanges).toEqual([showChange()]);
   });
 
   test("validation rejects bad input with 400 and field-named errors", async () => {
