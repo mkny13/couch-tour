@@ -13,6 +13,20 @@ final class LibrarySourcesTests: XCTestCase {
         )
     }
 
+    func testFavoriteShowsAppearInShowsCategory() {
+        let fav = FavoriteShowSyncRow(
+            showKey: "billy-strings/2026-11-21", artistKey: "billy-strings", artistName: "Billy Strings",
+            date: "2026-11-21", venue: "Hall", location: "Nashville, TN", updatedAt: 5, deletedAt: nil)
+        let items = LibrarySources.items(
+            playlists: [], playlistTracks: [], likedTracks: [], favoriteShows: [fav])
+        XCTAssertEqual(1, items.count)
+        XCTAssertEqual(.show, items[0].kind)
+        XCTAssertEqual("Billy Strings · 2026-11-21", items[0].name)
+        XCTAssertEqual("Hall · Nashville, TN", items[0].subtitle)
+        XCTAssertEqual(fav, items[0].favoriteShow)
+        XCTAssertEqual(5, items[0].addedAt)
+    }
+
     func testPlaylistsMapWithCountSubtitle() {
         let items = LibrarySources.items(
             playlists: [playlist("a", "Jams", count: 1, updated: 5), playlist("b", "Ballads", updated: 9)],

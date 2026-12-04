@@ -22,12 +22,15 @@ public struct LibrarySourceItem: Equatable, Identifiable {
     public let accountTrack: Track?
     /// Set for a saved archive.org item / M3U (#882); opens its source screen.
     public let externalSource: ExternalSourceRecord?
+    /// Set for a locally favorited show (#917); opens that artist + date.
+    public let favoriteShow: FavoriteShowSyncRow?
 
     init(
         id: String, kind: Kind, name: String, subtitle: String, artist: String, addedAt: Int64?,
         playlist: LocalPlaylist? = nil, likedTrack: LikedTrackRecord? = nil,
         accountPlaylist: PublicPlaylistSummary? = nil, accountShow: ShowSummary? = nil,
-        accountTrack: Track? = nil, externalSource: ExternalSourceRecord? = nil
+        accountTrack: Track? = nil, externalSource: ExternalSourceRecord? = nil,
+        favoriteShow: FavoriteShowSyncRow? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -41,6 +44,7 @@ public struct LibrarySourceItem: Equatable, Identifiable {
         self.accountShow = accountShow
         self.accountTrack = accountTrack
         self.externalSource = externalSource
+        self.favoriteShow = favoriteShow
     }
 }
 
@@ -87,7 +91,8 @@ public enum LibrarySources {
         playlistTracks: [LocalPlaylistTrack],
         likedTracks: [LikedTrackRecord],
         account: LibraryAccountData = .empty,
-        externalSources: [ExternalSourceRecord] = []
+        externalSources: [ExternalSourceRecord] = [],
+        favoriteShows: [FavoriteShowSyncRow] = []
     ) -> [LibrarySourceItem] {
         var result: [LibrarySourceItem] = playlists.map { pl in
             LibrarySourceItem(
@@ -128,6 +133,13 @@ public enum LibrarySources {
                 id: "account-playlist-\(pl.slug)", kind: .playlist, name: pl.name,
                 subtitle: "\(pl.tracksCount) \(pl.tracksCount == 1 ? "track" : "tracks")",
                 artist: pl.author ?? "phish.in", addedAt: nil, accountPlaylist: pl
+            ))
+        }
+        for fav in favoriteShows where fav.deletedAt == nil {
+            result.append(LibrarySourceItem(
+                id: "favorite-show-\(fav.showKey)", kind: .show, name: "\(fav.artistName) · \(fav.date)",
+                subtitle: [fav.venue ?? "", fav.location ?? ""].filter { !$0.isEmpty }.joined(separator: " · "),
+                artist: fav.artistName, addedAt: fav.updatedAt, favoriteShow: fav
             ))
         }
         for show in account.shows {
