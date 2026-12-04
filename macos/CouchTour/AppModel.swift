@@ -108,6 +108,8 @@ final class AppModel: ObservableObject {
         themeCancellable = themeSettings.objectWillChange.sink { [weak self] _ in
             self?.objectWillChange.send()
         }
+        // Wired after every stored property is set: the closure captures self.
+        favoriteShows.onLocalChange = { [weak self] in self?.syncNow() }
         reloadTaperPreferences()
     }
 
