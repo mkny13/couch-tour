@@ -63,6 +63,19 @@ data class SyncFavoriteArtistWire(
     val deletedAt: Long? = null,
 )
 
+/** Wire shape of a favorite show; `showKey` is `<artistKey>/<YYYY-MM-DD>` (#915). */
+@Serializable
+data class SyncFavoriteShowWire(
+    val showKey: String,
+    val artistKey: String,
+    val artistName: String,
+    val date: String,
+    val venue: String? = null,
+    val location: String? = null,
+    val updatedAt: Long,
+    val deletedAt: Long? = null,
+)
+
 @Serializable
 private data class PairStartRequest(val deviceName: String, val platform: String)
 
@@ -93,6 +106,7 @@ private data class SyncRequest(
     val since: Long,
     val changes: List<SyncProgressWire>,
     val favoriteArtistChanges: List<SyncFavoriteArtistWire> = emptyList(),
+    val favoriteShowChanges: List<SyncFavoriteShowWire> = emptyList(),
 )
 
 @Serializable
@@ -100,6 +114,7 @@ data class SyncResponse(
     val seq: Long,
     val changes: List<SyncProgressWire>,
     val favoriteArtistChanges: List<SyncFavoriteArtistWire> = emptyList(),
+    val favoriteShowChanges: List<SyncFavoriteShowWire> = emptyList(),
 )
 
 @Serializable
@@ -278,10 +293,11 @@ object SyncApi {
         since: Long,
         changes: List<SyncProgressWire>,
         favoriteArtistChanges: List<SyncFavoriteArtistWire> = emptyList(),
+        favoriteShowChanges: List<SyncFavoriteShowWire> = emptyList(),
     ): Pair<SyncResponse, String?> {
         val payload = json.encodeToString(
             SyncRequest.serializer(),
-            SyncRequest(since, changes, favoriteArtistChanges)
+            SyncRequest(since, changes, favoriteArtistChanges, favoriteShowChanges)
         )
         val result = post(path("sync").build(), payload, token).orThrow()
         return json.decodeFromString<SyncResponse>(result.body) to result.rotatedToken
@@ -315,6 +331,7 @@ private const val KEY_TOKEN_HOST = "tokenHost"
 private const val KEY_LAST_SEQ = "lastSeq"
 private const val KEY_LAST_PUSH_WATERMARK = "lastPushWatermark"
 private const val KEY_LAST_FAVORITES_PUSH_WATERMARK = "lastFavoritesPushWatermark"
+private const val KEY_LAST_FAVORITE_SHOWS_PUSH_WATERMARK = "lastFavoriteShowsPushWatermark"
 private const val KEY_LAST_SYNCED_AT = "lastSyncedAt"
 private const val KEY_BASE_URL_OVERRIDE = "baseUrlOverride"
 
@@ -350,6 +367,7 @@ class SyncTokenStore(context: Context) {
     private var memoryLastSeq: Long = 0L
     private var memoryLastPushWatermark: Long = 0L
     private var memoryLastFavoritesPushWatermark: Long = 0L
+    private var memoryLastFavoriteShowsPushWatermark: Long = 0L
     private var memoryLastSyncedAt: Long = 0L
 
     @Suppress("DEPRECATION")
@@ -427,6 +445,14 @@ class SyncTokenStore(context: Context) {
             prefs?.edit()?.putLong(KEY_LAST_FAVORITES_PUSH_WATERMARK, value)?.apply()
         }
 
+    /** The push watermark for [FavoriteShows.changedSince]. */
+    var lastFavoriteShowsPushWatermark: Long
+        get() = prefs?.getLong(KEY_LAST_FAVORITE_SHOWS_PUSH_WATERMARK, 0L) ?: memoryLastFavoriteShowsPushWatermark
+        set(value) {
+            memoryLastFavoriteShowsPushWatermark = value
+            prefs?.edit()?.putLong(KEY_LAST_FAVORITE_SHOWS_PUSH_WATERMARK, value)?.apply()
+        }
+
     /** Wall-clock time of the last successful sync round trip, for the "Last synced" UI. 0
      *  means never. */
     var lastSyncedAt: Long
@@ -443,6 +469,7 @@ class SyncTokenStore(context: Context) {
         memoryLastSeq = 0L
         memoryLastPushWatermark = 0L
         memoryLastFavoritesPushWatermark = 0L
+        memoryLastFavoriteShowsPushWatermark = 0L
         memoryLastSyncedAt = 0L
         prefs?.edit { clear() }
     }
@@ -545,6 +572,7 @@ object SyncSession {
         store.lastSeq = 0
         store.lastPushWatermark = 0
         store.lastFavoritesPushWatermark = 0
+        store.lastFavoriteShowsPushWatermark = 0
         _paired.value = true
     }
 
@@ -574,6 +602,8 @@ object SyncSession {
         val pushedFavorites: Int,
         val pulledProgress: Int,
         val pulledFavorites: Int,
+        val pushedFavoriteShows: Int,
+        val pulledFavoriteShows: Int,
         val hasMore: Boolean,
     )
 
@@ -602,6 +632,8 @@ object SyncSession {
         var totalPushedFavorites = 0
         var totalPulledProgress = 0
         var totalPulledFavorites = 0
+        var totalPushedFavoriteShows = 0
+        var totalPulledFavoriteShows = 0
         _syncing.value = true
         try {
             while (true) {
@@ -610,6 +642,8 @@ object SyncSession {
                 totalPushedFavorites += res.pushedFavorites
                 totalPulledProgress += res.pulledProgress
                 totalPulledFavorites += res.pulledFavorites
+                totalPushedFavoriteShows += res.pushedFavoriteShows
+                totalPulledFavoriteShows += res.pulledFavoriteShows
                 if (!res.hasMore) break
             }
             _lastError.value = null
@@ -623,6 +657,8 @@ object SyncSession {
                 "pushed_favorites" to totalPushedFavorites,
                 "pulled_progress" to totalPulledProgress,
                 "pulled_favorites" to totalPulledFavorites,
+                "pushed_favorite_shows" to totalPushedFavoriteShows,
+                "pulled_favorite_shows" to totalPulledFavoriteShows,
                 "ms" to elapsedMs,
                 "pushed_upto" to watermark,
                 "favorites_pushed_upto" to favoritesWatermark,
@@ -632,6 +668,7 @@ object SyncSession {
                 "Last sync",
                 "pushed_progress=$totalPushedProgress pushed_favorites=$totalPushedFavorites " +
                     "pulled_progress=$totalPulledProgress pulled_favorites=$totalPulledFavorites " +
+                    "pushed_favorite_shows=$totalPushedFavoriteShows pulled_favorite_shows=$totalPulledFavoriteShows " +
                     "ms=$elapsedMs pushed_upto=$watermark favorites_pushed_upto=$favoritesWatermark pulled_seq=$seq"
             )
         } catch (e: SyncException) {
@@ -688,8 +725,11 @@ object SyncSession {
         val pendingFavorites = Favorites.changedSince(store.lastFavoritesPushWatermark)
         val chunkFavorites = pendingFavorites.chunkToPushFavorites()
         val toPushFavorites = chunkFavorites.map { it.toWire() }
+        val pendingShows = FavoriteShows.changedSince(store.lastFavoriteShowsPushWatermark)
+        val chunkShows = pendingShows.chunkToPushBy { it.updatedAt }
+        val toPushShows = chunkShows.map { it.toWire() }
 
-        val (response, rotatedToken) = SyncApi.sync(token, store.lastSeq, toPush, toPushFavorites)
+        val (response, rotatedToken) = SyncApi.sync(token, store.lastSeq, toPush, toPushFavorites, toPushShows)
         rotatedToken?.let {
             store.tokenHost = SyncApi.baseUrl.host
             store.deviceToken = it
@@ -703,10 +743,14 @@ object SyncSession {
             progressDao.mostRecentInProgress()?.let { _lastPulledProgress.value = it }
         }
         Favorites.applyFromSync(response.favoriteArtistChanges.map { it.toEntity() })
+        FavoriteShows.applyFromSync(response.favoriteShowChanges.map { it.toEntity() })
         store.lastSeq = response.seq
         if (toPush.isNotEmpty()) store.lastPushWatermark = toPush.maxOf { it.updatedAt }
         if (toPushFavorites.isNotEmpty()) {
             store.lastFavoritesPushWatermark = toPushFavorites.maxOf { it.updatedAt }
+        }
+        if (toPushShows.isNotEmpty()) {
+            store.lastFavoriteShowsPushWatermark = toPushShows.maxOf { it.updatedAt }
         }
 
         val now = System.currentTimeMillis()
@@ -718,7 +762,10 @@ object SyncSession {
             pushedFavorites = toPushFavorites.size,
             pulledProgress = response.changes.size,
             pulledFavorites = response.favoriteArtistChanges.size,
-            hasMore = pending.size > chunk.size || pendingFavorites.size > chunkFavorites.size,
+            pushedFavoriteShows = toPushShows.size,
+            pulledFavoriteShows = response.favoriteShowChanges.size,
+            hasMore = pending.size > chunk.size || pendingFavorites.size > chunkFavorites.size ||
+                pendingShows.size > chunkShows.size,
         )
     }
 
@@ -779,13 +826,17 @@ private fun List<Progress>.chunkToPush(): List<Progress> {
         .ifEmpty { takeWhile { it.updatedAt == lastAt } }
 }
 
-private fun List<FavoriteArtistSyncRow>.chunkToPushFavorites(): List<FavoriteArtistSyncRow> {
+private fun List<FavoriteArtistSyncRow>.chunkToPushFavorites(): List<FavoriteArtistSyncRow> =
+    chunkToPushBy { it.updatedAt }
+
+/** [chunkToPush]'s run-boundary rule for any row type already sorted by [at] ascending. */
+private fun <T> List<T>.chunkToPushBy(at: (T) -> Long): List<T> {
     if (size <= MAX_PUSH_BATCH) return this
     val capped = take(MAX_PUSH_BATCH)
-    val lastAt = capped.last().updatedAt
-    if (this[MAX_PUSH_BATCH].updatedAt != lastAt) return capped
-    return capped.dropLastWhile { it.updatedAt == lastAt }
-        .ifEmpty { takeWhile { it.updatedAt == lastAt } }
+    val lastAt = at(capped.last())
+    if (at(this[MAX_PUSH_BATCH]) != lastAt) return capped
+    return capped.dropLastWhile { at(it) == lastAt }
+        .ifEmpty { takeWhile { at(it) == lastAt } }
 }
 
 private fun Progress.toWire() = SyncProgressWire(
@@ -806,6 +857,16 @@ private fun FavoriteArtistSyncRow.toWire() = SyncFavoriteArtistWire(
     artistKey = artistKey,
     updatedAt = updatedAt,
     deletedAt = deletedAt,
+)
+
+private fun FavoriteShowRecord.toWire() = SyncFavoriteShowWire(
+    showKey = showKey, artistKey = artistKey, artistName = artistName, date = date,
+    venue = venue, location = location, updatedAt = updatedAt, deletedAt = deletedAt,
+)
+
+private fun SyncFavoriteShowWire.toEntity() = FavoriteShowRecord(
+    showKey = showKey, artistKey = artistKey, artistName = artistName, date = date,
+    venue = venue, location = location, updatedAt = updatedAt, deletedAt = deletedAt,
 )
 
 private fun SyncFavoriteArtistWire.toEntity() = FavoriteArtistSyncRow(

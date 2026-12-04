@@ -84,7 +84,7 @@ fun LibraryScreen(vm: PlayerViewModel, nav: NavHostController) {
     val relistenLikedTracks by LikedTracks.entries.collectAsState()
 
     val rawPlaylists by vm.localPlaylistDao.playlists().collectAsState(initial = emptyList())
-    val rawShows by SavedShows.keys.collectAsState()
+    val rawShows by FavoriteShows.activeFlow.collectAsState()
     val rawTracks by vm.localPlaylistDao.allTracks().collectAsState(initial = emptyList())
     val historyCount by vm.progressDao.historyCount().collectAsState(initial = 0)
 
@@ -99,7 +99,7 @@ fun LibraryScreen(vm: PlayerViewModel, nav: NavHostController) {
         mergeLibraryPlaylists(localPlaylistItems, accountPlaylistItems)
     }
 
-    val localShowItems = remember(rawShows) { savedShowItems(rawShows) }
+    val localShowItems = remember(rawShows) { favoriteShowItems(rawShows) }
     val accountShowItems = remember(accountData.shows) { accountShowItems(accountData.shows) }
     val mergedShowItems = remember(localShowItems, accountShowItems) {
         mergeLibraryShows(localShowItems, accountShowItems)
@@ -132,7 +132,7 @@ fun LibraryScreen(vm: PlayerViewModel, nav: NavHostController) {
     LaunchedEffect(Unit) {
         recordLibraryCounts(
             vm.localPlaylistDao.playlists(),
-            SavedShows.keys,
+            FavoriteShows.keys,
             vm.localPlaylistDao.allTracks()
         )
     }
@@ -453,6 +453,8 @@ fun LibraryScreen(vm: PlayerViewModel, nav: NavHostController) {
                     val openShow = {
                         when (val target = item.target) {
                             is LibraryTarget.Show -> nav.navigate("show/${target.date}")
+                            is LibraryTarget.RelistenShow ->
+                                nav.navigate("recording/${Backend.RELISTEN.id}/${target.artistSlug}/${target.date}")
                             is LibraryTarget.Recording -> {
                                 val key = item.rawKey ?: "relisten:${target.id.id}"
                                 openQueueKey(key, nav)
@@ -484,13 +486,14 @@ fun LibraryScreen(vm: PlayerViewModel, nav: NavHostController) {
                                     openShow()
                                 }
                             )
-                            if (item.rawKey != null && SavedShows.contains(item.rawKey)) {
+                            if (item.rawKey != null && FavoriteShows.contains(item.rawKey)) {
                                 DropdownMenuItem(
                                     text = { Text("Remove from Library") },
                                     leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null) },
                                     onClick = {
                                         menuOpen = false
-                                        SavedShows.toggle(item.rawKey)
+                                        FavoriteShows.active().firstOrNull { it.showKey == item.rawKey }
+                                            ?.let { FavoriteShows.toggle(it) }
                                     }
                                 )
                             }
@@ -516,6 +519,8 @@ fun LibraryScreen(vm: PlayerViewModel, nav: NavHostController) {
                                     openQueueKey(key, nav)
                                 }
                                 is LibraryTarget.Show -> nav.navigate("show/${target.date}")
+                                is LibraryTarget.RelistenShow ->
+                                    nav.navigate("recording/${Backend.RELISTEN.id}/${target.artistSlug}/${target.date}")
                                 is LibraryTarget.Playlist -> nav.navigate("playlist/${target.slug}")
                                 is LibraryTarget.External -> nav.navigate(externalRoute(target.ref))
                             }

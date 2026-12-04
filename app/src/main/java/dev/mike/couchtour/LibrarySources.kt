@@ -18,6 +18,8 @@ sealed interface LibraryTarget {
     data class Playlist(val slug: String) : LibraryTarget
     data class Show(val date: String) : LibraryTarget
     data class Recording(val id: RecordingId) : LibraryTarget
+    /** A favorited Relisten show: artist slug + date, opened without a specific tape. */
+    data class RelistenShow(val artistSlug: String, val date: String) : LibraryTarget
     data class AccountTrack(val track: Track) : LibraryTarget
     /** A saved archive.org item or M3U playlist (#881). */
     data class External(val ref: ExternalSourceRef) : LibraryTarget
@@ -55,36 +57,24 @@ fun parseShowDate(rawDate: String): String? {
     return null
 }
 
-fun savedShowItems(keys: Set<String>): List<LibraryItem> =
-    keys.mapNotNull { rawKey ->
-        val trimmed = rawKey.trim()
-        val (date, target) = when {
-            trimmed.startsWith("relisten:") -> {
-                val rec = parseRecordingId(trimmed.removePrefix("relisten:")) ?: return@mapNotNull null
-                val validDate = parseShowDate(rec.date) ?: return@mapNotNull null
-                validDate to LibraryTarget.Recording(rec)
-            }
-            trimmed.startsWith("show:") -> {
-                val validDate = parseShowDate(trimmed.removePrefix("show:")) ?: return@mapNotNull null
-                validDate to LibraryTarget.Show(validDate)
-            }
-            QUEUE_PREFIXES.any { trimmed.startsWith(it) } -> return@mapNotNull null
-            else -> {
-                val validDate = parseShowDate(trimmed) ?: return@mapNotNull null
-                validDate to LibraryTarget.Show(validDate)
-            }
-        }
+/** Favorited shows (#916) as Library rows; Phish rows open the phish.in show, others the Relisten one. */
+fun favoriteShowItems(records: List<FavoriteShowRecord>): List<LibraryItem> =
+    records.filter { it.deletedAt == null }.map { r ->
+        val where = listOfNotNull(r.venue, r.location).filter { it.isNotBlank() }.joinToString(", ")
         LibraryItem(
-            key = "show_$rawKey",
-            rawKey = rawKey,
+            key = "fav_${r.showKey}",
+            rawKey = r.showKey,
             badge = "SHOW",
-            title = date,
-            subtitle = "Saved show",
-            addedAt = null,
-            sortKey = date,
-            target = target,
+            title = "${r.artistName} ${r.date}",
+            subtitle = where.ifEmpty { FAVORITE_SHOW_SUBTITLE },
+            addedAt = r.updatedAt,
+            sortKey = r.date,
+            target = if (r.artistKey == "phish") LibraryTarget.Show(r.date)
+                else LibraryTarget.RelistenShow(r.artistKey, r.date),
         )
     }.sortedByDescending { it.sortKey }
+
+private const val FAVORITE_SHOW_SUBTITLE = "Favorite show"
 
 fun playlistItems(local: List<LocalPlaylistEntity>): List<LibraryItem> =
     local.sortedByDescending { it.updatedAt }.map { playlist ->
@@ -328,6 +318,7 @@ fun mergeLibraryShows(local: List<LibraryItem>, account: List<LibraryItem>): Lis
         val key = when (val t = item.target) {
             is LibraryTarget.Show -> "show:${t.date}"
             is LibraryTarget.Recording -> "relisten:${t.id.artistSlug}/${t.id.date}/${t.id.sourceId}"
+            is LibraryTarget.RelistenShow -> "fav:${t.artistSlug}/${t.date}"
             else -> item.key
         }
         groups.getOrPut(key) { mutableListOf() }.add(item)
@@ -336,12 +327,18 @@ fun mergeLibraryShows(local: List<LibraryItem>, account: List<LibraryItem>): Lis
         if (group.size == 1) {
             group.first()
         } else {
+            val fav = group.firstOrNull { it.key.startsWith("fav_") }
+            val account = group.firstOrNull { !it.key.startsWith("fav_") }
             val dated = group.filter { it.addedAt != null }.maxByOrNull { it.addedAt!! }
-            if (dated != null) {
+            if (fav != null && account != null) {
+                // A local favorite and an account like of the same show: keep the account row's
+                // venue/location/search metadata, but remember the favorite so it can be removed.
+                account.copy(rawKey = fav.rawKey, addedAt = fav.addedAt)
+            } else if (dated != null) {
                 val rawKey = dated.rawKey ?: group.firstOrNull { it.rawKey != null }?.rawKey
                 dated.copy(rawKey = rawKey)
             } else {
-                val accountShow = group.firstOrNull { it.subtitle != "Saved show" } ?: group.first()
+                val accountShow = group.firstOrNull { it.subtitle != "Saved show" && it.subtitle != FAVORITE_SHOW_SUBTITLE } ?: group.first()
                 val rawKey = accountShow.rawKey ?: group.firstOrNull { it.rawKey != null }?.rawKey
                 accountShow.copy(rawKey = rawKey)
             }

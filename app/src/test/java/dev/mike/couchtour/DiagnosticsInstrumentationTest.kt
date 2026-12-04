@@ -292,18 +292,18 @@ class DiagnosticsInstrumentationTest {
     @Test
     fun `favorites and toggle events emit expected diagnostics lines`() {
         LikedTracks.init(context)
-        SavedShows.init(context)
+        FavoriteShows.init(context)
         Favorites.init(context)
 
         LikedTracks.toggle("track-uuid-99")
-        SavedShows.toggle("1997-11-17")
+        FavoriteShows.toggle(FavoriteShowRecord.of("phish", "Phish", "1997-11-17"))
         Favorites.toggle("phish")
 
         DiagnosticsLog.flushBlocking()
         val lines = DiagnosticsLog.tailLines(10)
 
         assertTrue("Expected liked track favorite", lines.any { it.contains("library.favorite\tkind=track id=track-uuid-99 on=true") })
-        assertTrue("Expected saved show favorite", lines.any { it.contains("library.favorite\tkind=show key=1997-11-17 on=true") })
+        assertTrue("Expected saved show favorite", lines.any { it.contains("library.favorite\tkind=show key=phish/1997-11-17 on=true") })
         assertTrue("Expected artist favorite", lines.any { it.contains("library.favorite\tkind=artist key=phish on=true") })
     }
 

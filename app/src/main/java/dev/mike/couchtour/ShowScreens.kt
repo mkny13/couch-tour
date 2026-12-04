@@ -23,14 +23,15 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.ui.platform.testTag
 import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material.icons.rounded.ThumbDown
 import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.DropdownMenu
@@ -97,16 +98,12 @@ fun ShowScreen(date: String, vm: PlayerViewModel, nav: NavHostController) {
                 )
             }
 
-            val savedKeys by SavedShows.keys.collectAsState()
-            val isSaved = s.date in savedKeys
-
             LazyColumn {
                 item {
                     ShowHeader(
                         show = s,
                         trackCount = playable.size,
                         hasProgress = progress != null,
-                        isSaved = isSaved,
                         onResume = {
                             if (progress != null) {
                                 vm.playShow(s, progress.trackIndex, progress.positionMs, isResume = true)
@@ -114,7 +111,6 @@ fun ShowScreen(date: String, vm: PlayerViewModel, nav: NavHostController) {
                                 vm.playShow(s, 0, 0)
                             }
                         },
-                        onSave = { SavedShows.toggle(s.date) },
                         onAdd = { addingToPlaylist = true }
                     )
                 }
@@ -201,8 +197,8 @@ fun RecordingScreen(
                 )
             }
 
-            val savedKeys by SavedShows.keys.collectAsState()
-            val isSaved = date in savedKeys
+            val favoriteKeys by FavoriteShows.keys.collectAsState()
+            val isSaved = "${detail.summary.artist.id}/$date" in favoriteKeys
 
             LazyColumn {
                 item {
@@ -222,7 +218,12 @@ fun RecordingScreen(
                                 vm.playRecording(detail, 0, 0)
                             }
                         },
-                        onSave = { SavedShows.toggle(date) },
+                        onSave = {
+                            val sum = detail.summary
+                            FavoriteShows.toggle(
+                                FavoriteShowRecord.of(sum.artist.id, sum.artist.name, date, sum.venue, sum.location)
+                            )
+                        },
                         onAdd = { addingToPlaylist = true }
                     )
                 }
@@ -391,26 +392,27 @@ private fun RecordingHeader(
                 )
             }
 
-            // Saved pill
+            // Favorite heart (#916): local, artist+date keyed, syncs. Phish shows use the account Like.
             Row(
                 modifier = Modifier
                     .height(36.dp)
                     .clip(RoundedCornerShape(18.dp))
                     .border(1.dp, if (isSaved) ledger.accentIcon else ledger.controlOutline, RoundedCornerShape(18.dp))
                     .background(if (isSaved) Color(0x299184D9) else Color.Transparent)
+                    .testTag("show.favorite")
                     .clickable(enabled = onSave != null) { onSave?.invoke() }
                     .padding(horizontal = 13.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
                 Icon(
-                    if (isSaved) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                    if (isSaved) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                     contentDescription = null,
                     tint = if (isSaved) ledger.accentTintText else ledger.textSecondary,
                     modifier = Modifier.size(15.dp)
                 )
                 Text(
-                    text = if (isSaved) "Saved" else "Save",
+                    text = if (isSaved) "Favorited" else "Favorite",
                     fontSize = 13.sp,
                     fontWeight = if (isSaved) FontWeight.Medium else FontWeight.Normal,
                     color = if (isSaved) ledger.accentTintText else ledger.textSecondary
@@ -725,9 +727,7 @@ private fun ShowHeader(
     show: Show,
     trackCount: Int,
     hasProgress: Boolean = false,
-    isSaved: Boolean = false,
     onResume: (() -> Unit)? = null,
-    onSave: (() -> Unit)? = null,
     onAdd: (() -> Unit)? = null
 ) {
     val ledger = LocalLedgerColors.current
@@ -855,32 +855,6 @@ private fun ShowHeader(
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
                     color = ledger.accentTintText
-                )
-            }
-
-            // Saved pill
-            Row(
-                modifier = Modifier
-                    .height(36.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .border(1.dp, if (isSaved) ledger.accentIcon else ledger.controlOutline, RoundedCornerShape(18.dp))
-                    .background(if (isSaved) Color(0x299184D9) else Color.Transparent)
-                    .clickable(enabled = onSave != null) { onSave?.invoke() }
-                    .padding(horizontal = 13.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp)
-            ) {
-                Icon(
-                    if (isSaved) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
-                    contentDescription = null,
-                    tint = if (isSaved) ledger.accentTintText else ledger.textSecondary,
-                    modifier = Modifier.size(15.dp)
-                )
-                Text(
-                    text = if (isSaved) "Saved" else "Save",
-                    fontSize = 13.sp,
-                    fontWeight = if (isSaved) FontWeight.Medium else FontWeight.Normal,
-                    color = if (isSaved) ledger.accentTintText else ledger.textSecondary
                 )
             }
 
