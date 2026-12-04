@@ -76,4 +76,10 @@ final class NavigationTests: XCTestCase {
         XCTAssertNotEqual(Route.youtube(video), .artist(dead))
         XCTAssertNotEqual(Route.externalSource(.archive("a"), title: "T"), .externalSource(.archive("b"), title: "T"))
     }
+
+    func testVenueRouteCrumbIsTheVenueName() {
+        let route = Route.venue(VenueRef(name: "Fillmore", location: "Denver, CO"))
+        XCTAssertEqual("Fillmore", route.crumbTitle)
+        XCTAssertEqual(["Couch Tour", "Fillmore"], breadcrumbTrail(path: [route]))
+    }
 }

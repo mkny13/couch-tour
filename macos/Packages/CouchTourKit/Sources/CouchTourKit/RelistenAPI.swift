@@ -495,6 +495,19 @@ public struct RelistenSliceWithShows: Codable, Equatable {
     enum CodingKeys: String, CodingKey { case name, shows }
 }
 
+/// One entry of `/v3/artists/{slug}/venues`.
+public struct RelistenArtistVenue: Decodable, Equatable {
+    public let uuid: String
+    public let name: String
+    public let location: String?
+
+    public init(uuid: String, name: String, location: String? = nil) {
+        self.uuid = uuid
+        self.name = name
+        self.location = location
+    }
+}
+
 /// Namespace prefixes for `PeriodRef.id` so `RelistenCatalogSource.shows` can dispatch a song
 /// or venue hit to the right endpoint instead of the ordinary year lookup. A bare uuid (no
 /// prefix) is still a year id — existing routes are untouched.
@@ -787,6 +800,13 @@ public enum RelistenAPI {
 
     public static func venue(artistIdOrSlug: String, venueUuid: String) async throws -> RelistenSliceWithShows {
         try decoder.decode(RelistenSliceWithShows.self, from: try await get(path("v3", "artists", artistIdOrSlug, "venues", venueUuid)))
+    }
+
+    /// The artist's own venue list; Relisten venue uuids are per-artist, so a cross-artist
+    /// page has to match these by name (#907). `/v2`, not `/v3`: `/v3/artists/{slug}/venues`
+    /// 404s in production while the `/v3/.../venues/{uuid}` detail works.
+    public static func venues(artistIdOrSlug: String) async throws -> [RelistenArtistVenue] {
+        try decoder.decode([RelistenArtistVenue].self, from: try await get(path("v2", "artists", artistIdOrSlug, "venues")))
     }
 
     /// The artist's shows sorted by `avg_rating`, best first. The endpoint defaults to 25.
