@@ -499,7 +499,10 @@ struct HomeView: View {
                     }
                     .font(.system(size: 12))
                     .foregroundStyle(colors.textMuted)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    // Priority + a floor keep the venue link from collapsing to zero width when the
+                    // window is narrow and the fixed-width columns around it use up the row.
+                    .layoutPriority(1)
+                    .frame(minWidth: 120, maxWidth: .infinity, alignment: .leading)
                     .lineLimit(1)
 
                     if show.rating > 0 {

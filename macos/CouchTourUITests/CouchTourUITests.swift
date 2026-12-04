@@ -404,7 +404,10 @@ final class CouchTourUITests: XCTestCase {
     private func clickLink(_ identifier: String, expecting screen: String, file: StaticString = #filePath, line: UInt = #line) {
         let link = app.descendants(matching: .any)[identifier].firstMatch
         XCTAssertTrue(link.waitForExistence(timeout: 10), "\(identifier) not found", file: file, line: line)
-        link.click()
+        // Clicks the link's centre by coordinate: on small hosted-runner windows the Home row is
+        // clipped and XCUITest's own hittable check refuses a click even though the link exists.
+        // The assertion below still requires the destination screen to open.
+        link.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
         let destination = app.descendants(matching: .any)[screen].firstMatch
         if !destination.waitForExistence(timeout: 10) {
             print("AXDUMP-BEGIN\n\(app.debugDescription)\nAXDUMP-END")
