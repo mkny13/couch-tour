@@ -26,6 +26,9 @@ struct HomeView: View {
     @State private var artistsError: String?
     @State private var progressError: String?
     @State private var isFindingSurprise = false
+    /// True until the first `reloadArtists()` resolves (success or failure), so a cold launch
+    /// shows a spinner instead of empty shelves (#903).
+    @State private var isLoadingHome = true
     @State private var alertMessage: String?
     @State private var tourPickerArtist: ArtistRef?
     @State private var resolvingResumeRow: String?
@@ -56,6 +59,13 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 0) {
                 // Top Ledger Bar (Date, In progress, Surprise Me, Filter pills)
                 topLedgerBar
+
+                if isLoadingHome {
+                    ProgressView()
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 32)
+                        .accessibilityIdentifier(AXIdentifiers.homeLoading)
+                }
 
                 // In Progress Shelf
                 inProgressShelf
@@ -779,6 +789,9 @@ struct HomeView: View {
     }
 
     private func reloadAll() async {
+        // UI-test hook: hold the loading state so the spinner can be asserted deterministically.
+        if ProcessInfo.processInfo.environment["COUCHTOUR_UI_TEST_HOME_LOADING"] == "1" { return }
+        defer { isLoadingHome = false }
         await reloadArtists()
         await reloadProgress()
         await reloadDiscovery()

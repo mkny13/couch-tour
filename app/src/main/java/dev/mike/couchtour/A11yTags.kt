@@ -10,6 +10,9 @@ object A11yTags {
     const val NAV_HISTORY = "nav.history"
     const val NAV_SETTINGS = "nav.settings"
 
+    // Spinner shown until Home's artist catalog resolves (#903); mirrors macOS home.loading.
+    const val HOME_LOADING = "home.loading"
+
     const val HOME_SECTION_IN_PROGRESS = "home.section.in-progress"
     fun homeInProgressRow(queueKey: String) = "$HOME_SECTION_IN_PROGRESS.row.$queueKey"
 

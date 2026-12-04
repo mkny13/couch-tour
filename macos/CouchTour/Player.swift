@@ -59,6 +59,9 @@ final class Player: NSObject, ObservableObject {
     @Published private(set) var queueKey: String?
     @Published private(set) var currentIndex: Int?
     @Published private(set) var isPlaying = false
+    /// True from a play request until audio actually starts (rate > 0), and cleared on pause,
+    /// error or teardown, so the play buttons can show a spinner instead of looking dead (#903).
+    @Published private(set) var isBuffering = false
     /// Milliseconds into the current track.
     @Published private(set) var positionMs: Int64 = 0
     @Published private(set) var artURL: String?
@@ -577,6 +580,7 @@ final class Player: NSObject, ObservableObject {
         preparingItems.removeAll()
         pendingReadyPlayback = nil
         pendingResumeMs = nil
+        isBuffering = false
         queuePlayer.pause()
         queuePlayer.removeAllItems()
         gainStorageByItem.removeAll()
@@ -619,6 +623,7 @@ final class Player: NSObject, ObservableObject {
             if pendingReadyPlayback != nil {
                 playWhenReady.toggle()
                 isPlaying = playWhenReady
+                isBuffering = playWhenReady
                 updateNowPlayingElapsedTime()
                 saveProgress(force: true)
                 return
@@ -626,6 +631,7 @@ final class Player: NSObject, ObservableObject {
             if queuePlayer.rate == 0 {
                 queuePlayer.play()
             } else {
+                isBuffering = false
                 queuePlayer.pause()
             }
         }
@@ -703,6 +709,7 @@ final class Player: NSObject, ObservableObject {
         // A paused load (sync refresh) must not start on its own, and a stale play-when-ready
         // from the previous queue must not leak into the new one.
         playWhenReady = autoplay
+        isBuffering = autoplay && !isCasting
         queuePlayer.pause()
         queuePlayer.removeAllItems()
         // New queue → new items → new taps. Drop the old per-item gain state first.
@@ -751,6 +758,7 @@ final class Player: NSObject, ObservableObject {
             Task { @MainActor in
                 guard let self, !self.isCasting else { return }
                 let newRate = change.newValue ?? 0
+                if newRate > 0 { self.isBuffering = false }
                 let isPlaying = newRate > 0
                 guard self.isPlaying != isPlaying else { return }
                 self.isPlaying = isPlaying
@@ -770,6 +778,7 @@ final class Player: NSObject, ObservableObject {
             let error = note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error
             Task { @MainActor in
                 guard let self, !self.isCasting else { return }
+                self.isBuffering = false
                 Diagnostics.playbackError(show: self.show?.date, trackIndex: self.currentIndex, error: error)
             }
         }
@@ -777,6 +786,11 @@ final class Player: NSObject, ObservableObject {
             forInterval: CMTime(seconds: 0.5, preferredTimescale: 600),
             queue: .main
         ) { [weak self] time in
+            // A load failure never reaches the failed-to-play-to-end notification, so clear the
+            // spinner here rather than leave it spinning forever.
+            if let self, self.isBuffering, self.queuePlayer.currentItem?.status == .failed {
+                self.isBuffering = false
+            }
             guard let self, !self.isCasting, self.pendingReadyPlayback == nil,
                   time.isValid, !time.isIndefinite else { return }
             self.positionMs = max(Int64(time.seconds * 1000) - self.clipStartMs, 0)
@@ -814,6 +828,7 @@ final class Player: NSObject, ObservableObject {
             }
             currentIndex = nil
             isPlaying = false
+            isBuffering = false
             showDidEnd()
             MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
             MPNowPlayingInfoCenter.default().playbackState = .stopped

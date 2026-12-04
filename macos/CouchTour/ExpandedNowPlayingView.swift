@@ -470,9 +470,16 @@ struct ExpandedNowPlayingView: View {
                             .fill(colors.textPrimary)
                             .frame(width: 82, height: 82)
                             .overlay(
-                                Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                                    .font(.system(size: 30))
-                                    .foregroundStyle(colors.background)
+                                Group {
+                                    if player.isBuffering {
+                                        ProgressView().controlSize(.regular)
+                                            .accessibilityIdentifier(AXIdentifiers.playerExpandedBuffering)
+                                    } else {
+                                        Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                                            .font(.system(size: 30))
+                                    }
+                                }
+                                .foregroundStyle(colors.background)
                             )
                     }
                     .buttonStyle(.plain)

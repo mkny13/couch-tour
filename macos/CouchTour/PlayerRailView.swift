@@ -400,9 +400,16 @@ struct PlayerRailView: View {
                                 .fill(colors.isDark ? Color(red: 0xF3 / 255.0, green: 0xF5 / 255.0, blue: 0xFE / 255.0) : Color(red: 0x20 / 255.0, green: 0x22 / 255.0, blue: 0x2C / 255.0))
                                 .frame(width: 72, height: 72)
                                 .overlay(
-                                    Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                                        .font(.system(size: 26))
-                                        .foregroundStyle(colors.isDark ? Color(red: 0x16 / 255.0, green: 0x18 / 255.0, blue: 0x26 / 255.0) : Color.white)
+                                    Group {
+                                        if player.isBuffering {
+                                            ProgressView().controlSize(.regular)
+                                                .accessibilityIdentifier(AXIdentifiers.playerRailBuffering)
+                                        } else {
+                                            Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                                                .font(.system(size: 26))
+                                        }
+                                    }
+                                    .foregroundStyle(colors.isDark ? Color(red: 0x16 / 255.0, green: 0x18 / 255.0, blue: 0x26 / 255.0) : Color.white)
                                 )
                         }
                         .buttonStyle(.plain)
