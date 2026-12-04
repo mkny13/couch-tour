@@ -5,6 +5,8 @@ struct ShowsView: View {
     let artist: ArtistRef
     let period: PeriodRef
 
+    @EnvironmentObject private var appModel: AppModel
+
     @State private var shows: [ShowSummary] = []
     @State private var loadState: LoadState = .loading
     @State private var sortOption: ShowSortOption = .dateDesc
@@ -77,9 +79,15 @@ struct ShowsView: View {
                                         }
                                     }
                                     if !show.where_.isEmpty {
-                                        Text(show.where_)
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
+                                        Group {
+                                            if let link = EntityLink.venue(show, text: show.where_, id: AXIdentifiers.showsLinkVenue, appModel: appModel) {
+                                                link
+                                            } else {
+                                                Text(show.where_)
+                                            }
+                                        }
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
                                     }
                                 }
                             }

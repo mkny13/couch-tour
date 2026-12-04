@@ -871,6 +871,63 @@ mac_run_jam_chart_note_details() {
   fi
 }
 
+# Player-bar links (#909): start playback, then click artist, venue and date and assert the
+# destination by identifier. The bar outlives navigation, so there is no Back between clicks.
+mac_run_entity_links() {
+  local id="entity-links"
+  smoke::require_journeys_file "$id"
+  smoke::log "Executing journey $id..."
+
+  if [[ "$NO_INPUT" == "true" ]]; then
+    smoke::result "mac" "$id" "SKIP" "input disabled"
+    return 0
+  fi
+
+  mac::close_auxiliary_windows
+
+  if [[ -z "$(mac::ax_query "playerbar.link.artist" "$DEEP")" ]]; then
+    # Nothing playing yet: open the first upcoming tour stop's show and press Play Show.
+    mac::click_retry "sidebar.nav.home" || true
+    mac::wait_for_id "home.next_tour_stops" "$TIMEOUT" "$DEEP" >/dev/null || true
+    local chip
+    chip="$(mac::ax_query "home.next_tour_stops.chip" "$DEEP" | head -n1 | cut -f1)"
+    if [[ -z "$chip" ]]; then
+      smoke::result "mac" "$id" "SKIP" "fixture unavailable: no upcoming tour stop to start playback from"
+      return 0
+    fi
+    mac::click "$chip" "$DEEP" || { smoke::result "mac" "$id" "FAIL" "could not click $chip"; return 0; }
+    mac::wait_for_id "show.detail" "$TIMEOUT" "$DEEP" >/dev/null || true
+    if ! mac::click "show.play" "$DEEP"; then
+      mac_screenshot "$id"
+      smoke::result "mac" "$id" "SKIP" "fixture unavailable: show.play not clickable (upcoming show may have no recording)"
+      return 0
+    fi
+  fi
+
+  if ! mac::wait_for_id "playerbar.link.artist" "$TIMEOUT" "$DEEP" >/dev/null; then
+    mac_screenshot "$id"
+    smoke::result "mac" "$id" "FAIL" "playerbar.link.artist not present after starting playback"
+    return 0
+  fi
+
+  local step link screen
+  for step in "artist:artist.screen" "venue:venue.screen" "date:show.detail"; do
+    link="playerbar.link.${step%%:*}"
+    screen="${step##*:}"
+    if ! mac::click "$link" "$DEEP"; then
+      mac_screenshot "$id"
+      smoke::result "mac" "$id" "FAIL" "could not click $link"
+      return 0
+    fi
+    if ! mac::wait_for_id "$screen" "$TIMEOUT" "$DEEP" >/dev/null; then
+      mac_screenshot "$id"
+      smoke::result "mac" "$id" "FAIL" "$screen not present after clicking $link"
+      return 0
+    fi
+  done
+  smoke::result "mac" "$id" "PASS" "player-bar artist, venue and date links opened artist.screen, venue.screen and show.detail"
+}
+
 mac_run_library_phishin_playlists() {
   local id="library-phishin-playlists"
   smoke::require_journeys_file "$id"
@@ -1173,6 +1230,7 @@ ALL_JOURNEYS=(
   nav-reaches-every-destination
   search-result-sections
   live-data-not-mockup
+  entity-links
 )
 
 if [[ -n "$SYNC_STEP" ]]; then

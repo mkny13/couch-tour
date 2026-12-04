@@ -80,6 +80,7 @@ struct PublicPlaylistsView: View {
 struct PublicPlaylistView: View {
     let summary: PublicPlaylistSummary
 
+    @EnvironmentObject private var appModel: AppModel
     @EnvironmentObject private var player: Player
     @Environment(\.ledgerColors) private var colors
 
@@ -87,6 +88,25 @@ struct PublicPlaylistView: View {
     @State private var isLoading = true
     @State private var error: String?
     @State private var query = ""
+
+    /// "date · venue" with each part a link; the tracks are phish.in's, so the artist is Phish.
+    @ViewBuilder
+    private func publicSubtitleLinks(_ track: Track) -> some View {
+        if let date = track.showDate {
+            let show = ShowSummary(artist: PHISH, date: date, venue: track.venueName, location: track.venueLocation)
+            HStack(spacing: 0) {
+                EntityLink.date(show, text: date, id: AXIdentifiers.playlistLinkDate, appModel: appModel)
+                if let venue = track.venueName, !venue.isEmpty,
+                   let link = EntityLink.venue(show, text: venue, id: AXIdentifiers.playlistLinkVenue, appModel: appModel) {
+                    Text(" · ")
+                    link
+                }
+                Spacer(minLength: 0)
+            }
+        } else {
+            Text(track.venueName ?? "")
+        }
+    }
 
     private func visibleEntries(_ playlist: PublicPlaylist) -> [PublicPlaylistEntry] {
         let q = query.trimmingCharacters(in: .whitespaces)
@@ -115,24 +135,20 @@ struct PublicPlaylistView: View {
                 List {
                     header(playlist)
                     ForEach(visibleEntries(playlist), id: \.position) { entry in
-                        Button {
-                            play(playlist, startingAt: entry)
-                        } label: {
-                            HStack {
-                                VStack(alignment: .leading) {
-                                    Text(entry.track.title)
-                                    Text([entry.track.showDate, entry.track.venueName].compactMap { $0 }.joined(separator: " · "))
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                Text(fmt(entry.duration > 0 ? entry.duration : entry.track.duration))
+                        HStack {
+                            VStack(alignment: .leading) {
+                                Text(entry.track.title)
+                                publicSubtitleLinks(entry.track)
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
-                            .contentShape(Rectangle())
+                            Spacer()
+                            Text(fmt(entry.duration > 0 ? entry.duration : entry.track.duration))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                         }
-                        .buttonStyle(.plain)
+                        .contentShape(Rectangle())
+                        .clickableRow { play(playlist, startingAt: entry) }
                     }
                 }
                 .searchable(text: $query, prompt: "Search this playlist…")

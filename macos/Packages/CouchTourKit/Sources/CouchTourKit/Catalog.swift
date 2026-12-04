@@ -465,6 +465,8 @@ public struct ShowSummary: Hashable, Sendable {
 public enum PlayerBarDestination: Hashable, Sendable {
     case show(ShowSummary)
     case artist(ArtistRef)
+    /// A venue name clicked in a row or the player bar (#909).
+    case venue(VenueRef)
 }
 
 /// One tape of one show.

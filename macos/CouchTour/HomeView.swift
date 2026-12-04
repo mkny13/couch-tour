@@ -260,12 +260,21 @@ struct HomeView: View {
                     .padding(.top, 8)
                     .lineLimit(1)
 
-                // Venue
-                Text("Live recording")
-                    .font(.system(size: 12))
-                    .foregroundStyle(colors.textMuted)
-                    .padding(.top, 2)
-                    .lineLimit(1)
+                // Venue: only a show's tape stores one (as the subtitle); other queues keep the
+                // generic line.
+                Group {
+                    if rowNamesAShow(item), !item.subtitle.isEmpty {
+                        EntityLink(item.subtitle, identifier: AXIdentifiers.homeInProgressLinkVenue) {
+                            Task { alertMessage = await appModel.open(.venue, of: item) }
+                        }
+                    } else {
+                        Text("Live recording")
+                    }
+                }
+                .font(.system(size: 12))
+                .foregroundStyle(colors.textMuted)
+                .padding(.top, 2)
+                .lineLimit(1)
 
                 inProgressPlayRow(item)
             }
@@ -287,15 +296,31 @@ struct HomeView: View {
         // Header: Artist + Date + Menu
         HStack(alignment: .top, spacing: 8) {
             VStack(alignment: .leading, spacing: 1) {
-                Text(ArtistAbbreviations.label(for: item.artist))
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(colors.textPrimary)
-                    .lineLimit(1)
+                Group {
+                    if rowNamesAShow(item) {
+                        EntityLink(ArtistAbbreviations.label(for: item.artist), identifier: AXIdentifiers.homeInProgressLinkArtist) {
+                            Task { alertMessage = await appModel.open(.artist, of: item) }
+                        }
+                    } else {
+                        Text(ArtistAbbreviations.label(for: item.artist))
+                    }
+                }
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(colors.textPrimary)
+                .lineLimit(1)
 
-                Text(formatShowDate(item.title))
-                    .font(.system(size: 15))
-                    .foregroundStyle(colors.textPrimary)
-                    .lineLimit(1)
+                Group {
+                    if rowNamesAShow(item) {
+                        EntityLink(formatShowDate(item.title), identifier: AXIdentifiers.homeInProgressLinkDate) {
+                            Task { alertMessage = await appModel.open(.date, of: item) }
+                        }
+                    } else {
+                        Text(formatShowDate(item.title))
+                    }
+                }
+                .font(.system(size: 15))
+                .foregroundStyle(colors.textPrimary)
+                .lineLimit(1)
             }
 
             Spacer()
@@ -434,29 +459,38 @@ struct HomeView: View {
 
     private func tourStopRow(show: ShowSummary) -> some View {
         HStack(spacing: 16) {
-            Button {
-                appModel.path.append(.show(show))
-            } label: {
+            // The row is clickable behind its links: the artist, date and venue are their own
+            // targets and the rest of the row (tour, rating, gaps) still opens the show.
+            do {
                 HStack(spacing: 16) {
-                    Text(ArtistAbbreviations.label(for: show.artist.name))
+                    EntityLink.artist(show.artist, text: ArtistAbbreviations.label(for: show.artist.name),
+                                      id: AXIdentifiers.homeNextStopLinkArtist, appModel: appModel)
                         .font(.system(size: 15, weight: .medium))
                         .foregroundStyle(colors.textPrimary)
                         .frame(width: 140, alignment: .leading)
                         .lineLimit(1)
 
-                    Text(formatShowDate(show.date))
+                    EntityLink.date(show, id: AXIdentifiers.homeNextStopLinkDate, appModel: appModel)
                         .font(.system(size: 15))
                         .foregroundStyle(colors.textPrimary)
                         .frame(width: 110, alignment: .leading)
 
-                    let subtitle = [show.where_.isEmpty ? nil : show.where_, show.tourName]
-                        .compactMap { $0 }
-                        .joined(separator: " · ")
-                    Text(subtitle)
-                        .font(.system(size: 12))
-                        .foregroundStyle(colors.textMuted)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .lineLimit(1)
+                    HStack(spacing: 0) {
+                        if !show.where_.isEmpty,
+                           let link = EntityLink.venue(show, text: show.where_, id: AXIdentifiers.homeNextStopLinkVenue, appModel: appModel) {
+                            link
+                        } else if !show.where_.isEmpty {
+                            Text(show.where_)
+                        }
+                        if let tour = show.tourName, !tour.isEmpty {
+                            Text(show.where_.isEmpty ? tour : " · \(tour)")
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .font(.system(size: 12))
+                    .foregroundStyle(colors.textMuted)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .lineLimit(1)
 
                     if show.rating > 0 {
                         Text(String(format: "★ %.1f", show.rating))
@@ -468,9 +502,10 @@ struct HomeView: View {
                     }
                 }
                 .contentShape(Rectangle())
+                .clickableRow(identifier: "\(AXIdentifiers.homeNextStopChip).\(show.artist.backend.rawValue).\(show.artist.id)") {
+                    appModel.path.append(.show(show))
+                }
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("\(AXIdentifiers.homeNextStopChip).\(show.artist.backend.rawValue).\(show.artist.id)")
 
             // Target resolution for "Track tour…" is direct (`show.artist`) since the control lives
             // directly on the per-artist `tourStopRow`, unlike Android's header action which resolves
@@ -574,10 +609,9 @@ struct HomeView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 14) {
                         ForEach(discoverShows, id: \.self) { show in
-                            NavigationLink(value: Route.show(show)) {
-                                discoverCard(show: show)
-                            }
-                            .buttonStyle(.plain)
+                            discoverCard(show: show)
+                                .contentShape(Rectangle())
+                                .onTapGesture { appModel.path.append(.show(show)) }
                         }
                     }
                     .padding(.horizontal, 24)
@@ -591,23 +625,30 @@ struct HomeView: View {
     private func discoverCard(show: ShowSummary) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
-                Text(ArtistAbbreviations.label(for: show.artist.name))
+                EntityLink.artist(show.artist, text: ArtistAbbreviations.label(for: show.artist.name),
+                                  id: AXIdentifiers.homeDiscoverLinkArtist, appModel: appModel)
                     .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(colors.textPrimary)
                     .lineLimit(1)
                 Spacer()
             }
 
-            Text(formatShowDate(show.date))
+            EntityLink.date(show, id: AXIdentifiers.homeDiscoverLinkDate, appModel: appModel)
                 .font(.system(size: 15))
                 .foregroundStyle(colors.textPrimary)
                 .padding(.top, 1)
 
-            Text(show.where_.isEmpty ? "Live Venue" : show.where_)
-                .font(.system(size: 12))
-                .foregroundStyle(colors.textMuted)
-                .padding(.top, 8)
-                .lineLimit(1)
+            Group {
+                if let link = EntityLink.venue(show, text: show.where_, id: AXIdentifiers.homeDiscoverLinkVenue, appModel: appModel) {
+                    link
+                } else {
+                    Text(show.where_.isEmpty ? "Live Venue" : show.where_)
+                }
+            }
+            .font(.system(size: 12))
+            .foregroundStyle(colors.textMuted)
+            .padding(.top, 8)
+            .lineLimit(1)
 
             HStack {
                 if show.rating > 0 {

@@ -33,3 +33,48 @@ Every place a show date, artist or venue is rendered as `Text`, and whether it i
 | Google TV (`TvBrowse.kt`, `TvNowPlaying.kt`) | | all | no | no | D-pad focus-driven; inline links inside focusable cards would break focus traversal |
 
 Follow-up: give `RowItem` structured date/artist/venue slots so the "no" rows above can adopt `EntityLink`.
+
+## macOS
+
+Every place a show date, artist or venue is rendered as `Text`, and whether it is a link
+(`EntityLink` in `macos/CouchTour/DesignSystem/EntityLink.swift`, #909). "Before" is the state at
+`5c90545`. Links route through `appModel.navigate(to:)` (`routes(for:)`), so Back walks up through
+the artist; the venue destination is `PlayerBarDestination.venue` → `Route.venue`.
+
+| surface | file:line | entity | linked before | linked after | reason if not linked |
+|---|---|---|---|---|---|
+| Home In Progress card | `HomeView.swift:~290` | artist | no (card menu "Open show" only) | yes `home.inprogress.link.artist` | Playlist / liked-track / external queues name no show, so the artist stays plain text there |
+| Home In Progress card | `HomeView.swift:~300` | date | no | yes `home.inprogress.link.date` | Same: show and recording queues only |
+| Home In Progress card | `HomeView.swift:~262` | venue | not shown ("Live recording") | yes `home.inprogress.link.venue` | Venue is `Progress.subtitle`; other queue kinds keep "Live recording" |
+| Home Next Tour Stop row | `HomeView.swift:~465` | artist | row-level click only | yes `home.nextstop.link.artist` | |
+| Home Next Tour Stop row | `HomeView.swift:~471` | date | row-level click only | yes `home.nextstop.link.date` | |
+| Home Next Tour Stop row | `HomeView.swift:~477` | venue | no | yes `home.nextstop.link.venue` | |
+| Home Next Tour Stop row | `HomeView.swift:~485` | tour | no | no | No tour → artist-period mapping exists in `ShowSummary` (only a name); stays text |
+| Home Discover cards | `HomeView.swift:~600` | artist, date, venue | card-level click only | yes `home.discover.link.{artist,date,venue}` | |
+| Home Favorites / Surprise me / Browse playlists | `HomeView.swift` | artist | n/a | unchanged | Not a date/artist/venue rendering; the control is its own destination |
+| Listening (In progress + History) | `ListeningView.swift:~212` | artist, date, venue | row-level click only | yes `listening.link.{artist,date,venue}` | Playlist / external rows name no show and keep plain text |
+| Show detail header | `ShowDetailView.swift:~154` | artist | no | yes `show.link.artist` | |
+| Show detail header | `ShowDetailView.swift:~166` | venue | no | yes `show.link.venue` | |
+| Show detail header | `ShowDetailView.swift:~159` | date | no | no | It is the page the user is already on |
+| Show detail header | `ShowDetailView.swift:~205` | tour | no | no | No tour → period mapping in `ShowSummary`; follow-up |
+| Show detail breadcrumb bar | `ShowDetailView.swift:107-123` | artist, year, date | no | no | Duplicates the header directly below it; the toolbar breadcrumb (`Breadcrumb.swift`) already navigates |
+| Player bar | `PlayerRailView.swift:~128` | artist | no (identity block opened Now Playing) | yes `playerbar.link.artist` | |
+| Player bar | `PlayerRailView.swift:~131` | date | no | yes `playerbar.link.date` | |
+| Player bar | `PlayerRailView.swift:~136` | venue | no | yes `playerbar.link.venue` | Falls back to plain "Live Concert" when the show has no venue |
+| Expanded Now Playing | `ExpandedNowPlayingView.swift:~163` | artist, date | no | yes `nowplaying.link.{artist,date}` | |
+| Expanded Now Playing | `ExpandedNowPlayingView.swift:~171` | venue | no | yes `nowplaying.link.venue` | Plain text when no show is loaded (external sources) |
+| Search: track rows | `SearchView.swift:~370` | artist, date, venue | row-level click only | yes `search.link.{artist,date,venue}` | Artist is always Phish (phish.in tracks) |
+| Search: show rows | `SearchView.swift:~470` | artist, date, venue | row-level click only | yes `search.link.{artist,date,venue}` | |
+| Search: slice (artist period) rows | `SearchView.swift:~640` | artist | row-level click only | yes `search.link.artist` | The period label is the row's own destination, so it is not a second link |
+| Search: artist rows | `SearchView.swift:~585` | artist | the row is the link | unchanged | |
+| Artist page period list | `PeriodsView.swift` | period label | row is the link | unchanged | |
+| Artist page show list (`ShowsView`) | `ShowsView.swift:~80` | venue | no | yes `shows.link.venue` | |
+| Artist page show list (`ShowsView`) | `ShowsView.swift:~65` | date | the row is the link | unchanged | A second link to the same place adds nothing |
+| Venue page rows | `VenueView.swift:~37` | artist, date | the row is the link | unchanged | Row opens the show |
+| Local playlist track rows | `LocalPlaylistView.swift:~80` | date, venue | no (row plays) | yes `playlist.link.{date,venue}` | |
+| Local playlist track rows | `LocalPlaylistView.swift:~80` | artist | not shown | no | Rows store only the backend slug, no display name or catalog ref worth a breadcrumb |
+| Public playlist track rows | `PublicPlaylistsView.swift:~124` | date, venue | no (row plays) | yes `playlist.link.{date,venue}` | Artist is always Phish and not rendered |
+| Library table (`LocalPlaylistsView`) | `LocalPlaylistsView.swift:~365,416` | artist, show subtitle | row-level click only | no | `LibrarySourceItem` carries display strings, not refs; needs structured fields. Follow-up |
+| Public playlists list | `PublicPlaylistsView.swift:~43` | author | n/a | no | Author is a phish.in user, not an artist |
+
+Verification: `EntityLink` hover underline / pointing-hand cursor and "a click on a link does not also trigger the row" are visual and need a human on the Mac. The XCUITest cases (`testDateLinkOpensTheShow`, `testArtistLinkOpensTheArtist`, `testVenueLinkOpensTheVenue`) and the `entity-links` smoke journey exercise the click-throughs, but could not run during the build because XCUITest automation mode timed out on the build host.
