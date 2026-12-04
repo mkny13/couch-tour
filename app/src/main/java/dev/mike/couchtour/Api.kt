@@ -72,6 +72,17 @@ data class Venue(
     val location: String? = null,
 )
 
+/** One entry of phish.in's `/venues` list; [slug] is what `/shows?venue_slug=` filters on. */
+@Serializable
+data class PhishVenueListItem(
+    val slug: String,
+    val name: String? = null,
+    val location: String? = null,
+)
+
+@Serializable
+internal data class VenuesPage(val venues: List<PhishVenueListItem> = emptyList())
+
 /** The three things phish.in lets you like. Matches the API's `likable_type` values. */
 enum class Likable { Show, Track, Playlist }
 
@@ -250,6 +261,21 @@ object PhishInApi {
             .addQueryParameter(if (period.contains("-")) "year_range" else "year", period)
             .addQueryParameter("audio_status", "complete_or_partial")
             .addQueryParameter("sort", "date:asc")
+            .addQueryParameter("per_page", "1000")
+            .build()
+        return json.decodeFromString<ShowsPage>(get(url)).shows
+    }
+
+    suspend fun venues(): List<PhishVenueListItem> {
+        val url = path("venues").addQueryParameter("per_page", "1000").build()
+        return json.decodeFromString<VenuesPage>(get(url)).venues
+    }
+
+    suspend fun showsForVenue(venueSlug: String): List<Show> {
+        val url = path("shows")
+            .addQueryParameter("venue_slug", venueSlug)
+            .addQueryParameter("audio_status", "complete_or_partial")
+            .addQueryParameter("sort", "date:desc")
             .addQueryParameter("per_page", "1000")
             .build()
         return json.decodeFromString<ShowsPage>(get(url)).shows

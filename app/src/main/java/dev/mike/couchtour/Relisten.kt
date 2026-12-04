@@ -59,6 +59,15 @@ data class RelistenVenue(
     val location: String? = null,
 )
 
+/** One entry of `/v3/artists/{slug}/venues` — the artist's venue list, with the uuid the
+ *  per-venue shows endpoint needs. */
+@Serializable
+data class RelistenVenueListItem(
+    val uuid: String,
+    val name: String? = null,
+    val location: String? = null,
+)
+
 @Serializable
 data class RelistenTour(
     val name: String? = null,
@@ -439,6 +448,9 @@ object RelistenApi {
 
     suspend fun song(artistIdOrSlug: String, songUuid: String): RelistenSliceWithShows =
         json.decodeFromString(get(path("v3", "artists", artistIdOrSlug, "songs", songUuid).build()))
+
+    suspend fun venues(artistIdOrSlug: String): List<RelistenVenueListItem> =
+        json.decodeFromString(get(path("v3", "artists", artistIdOrSlug, "venues").build()))
 
     suspend fun venue(artistIdOrSlug: String, venueUuid: String): RelistenSliceWithShows =
         json.decodeFromString(get(path("v3", "artists", artistIdOrSlug, "venues", venueUuid).build()))

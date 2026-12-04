@@ -39,6 +39,12 @@ object A11yTags {
     const val SEARCH_SECTION_TRACKS = "search.section.tracks"
     const val SEARCH_RESULTS = "search.results"
 
+    // Venue screen (#908).
+    const val VENUE_SCREEN = "venue.screen"
+    const val VENUE_EMPTY = "venue.empty"
+    const val VENUE_PARTIAL_NOTE = "venue.partial-note"
+    fun venueRow(artistKey: String, date: String) = "venue.row.$artistKey.$date"
+
     // archive.org / M3U sources (#881).
     const val LIBRARY_OPEN_URL = "library.open-url"
     const val OPEN_URL_FIELD = "open-url.field"

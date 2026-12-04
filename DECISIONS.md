@@ -781,3 +781,6 @@ kept showing the stale local queue.
 - macOS: `NowPlayingSyncPolicy.shouldApply(playerIsActive:…remote:)` in CouchTourKit, applied by `Player.applyRemoteProgressIfIdle(_:)`.
 
 **Tests:** Android `SyncTest.kt` "remote newer while paused → Now Playing updates" (real queue loaded paused at the remote track), attach-after-pull replay, active/buffering untouched, local-newer top row surfaced; macOS `NowPlayingSyncPolicy*Tests` and `testPullSurfacesTheTopInProgressRow…`.
+
+## D365 — Android venue screen: cross-artist venue identity (#908)
+Venue identity is the normalized name (lower-cased, punctuation and leading "the" stripped, whitespace collapsed); location only breaks ties between equal names. Artists searched = favorites plus the tapped artist. Each artist's venue list is matched by normalized name, then that venue's shows are fetched concurrently; a failing artist is reported inline and the screen still renders. Rows are newest first and open the show. Route: `venue?name=&location=&artist={backend}/{id}` via `venueRoute()`. Mirrors the macOS venue screen.

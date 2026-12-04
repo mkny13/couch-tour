@@ -328,6 +328,21 @@ fun App(
                 val ref = externalRefFromRoute(entry.arguments?.getString("kind"), entry.arguments?.getString("value"))
                 if (ref != null) ExternalSourceScreen(ref, vm, nav) else Loading()
             }
+            composable(
+                VENUE_ROUTE,
+                arguments = listOf(
+                    navArgument("name") { type = NavType.StringType; defaultValue = "" },
+                    navArgument("location") { type = NavType.StringType; defaultValue = "" },
+                    navArgument("artist") { type = NavType.StringType; defaultValue = "" },
+                ),
+            ) { entry ->
+                VenueScreen(
+                    name = entry.arguments?.getString("name").orEmpty(),
+                    location = entry.arguments?.getString("location").orEmpty(),
+                    artist = entry.arguments?.getString("artist").orEmpty(),
+                    nav = nav,
+                )
+            }
             composable("sync") { SyncScreen(vm, nav) }
             composable("scan") { ScanScreen(nav) }
         }
