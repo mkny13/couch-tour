@@ -332,7 +332,7 @@ fun mergeLibraryShows(local: List<LibraryItem>, account: List<LibraryItem>): Lis
                 val rawKey = dated.rawKey ?: group.firstOrNull { it.rawKey != null }?.rawKey
                 dated.copy(rawKey = rawKey)
             } else {
-                val accountShow = group.firstOrNull { it.subtitle != FAVORITE_SHOW_SUBTITLE } ?: group.first()
+                val accountShow = group.firstOrNull { it.subtitle != "Saved show" && it.subtitle != FAVORITE_SHOW_SUBTITLE } ?: group.first()
                 val rawKey = accountShow.rawKey ?: group.firstOrNull { it.rawKey != null }?.rawKey
                 accountShow.copy(rawKey = rawKey)
             }

@@ -42,7 +42,7 @@ data class FavoriteShowRecord(
 }
 
 /**
- * Favorited shows, replacing the date-only `SavedShows` bookmark (#916). Plain
+ * Favorited shows, replacing the old date-only show bookmark (#916). Plain
  * `SharedPreferences` JSON with tombstones, modeled on [Favorites].
  */
 object FavoriteShows {
@@ -118,7 +118,7 @@ object FavoriteShows {
     }
 
     /**
-     * One-shot import of the date-only `SavedShows` bookmarks. The artist can't be recovered
+     * One-shot import of the date-only bookmarks. The artist can't be recovered
      * from a bare date, so each becomes a Phish show (the bookmark predates multi-artist
      * support). Stamped at the epoch floor so it never beats a tombstone another device synced.
      */

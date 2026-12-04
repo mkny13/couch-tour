@@ -61,7 +61,7 @@ class FavoriteShowsTest {
     }
 
     @Test
-    fun `legacy SavedShows dates migrate to phish once`() {
+    fun `legacy bookmark dates migrate to phish once`() {
         context.getSharedPreferences("favorite_shows", Context.MODE_PRIVATE).edit().clear().commit()
         context.getSharedPreferences("saved_shows", Context.MODE_PRIVATE).edit()
             .putStringSet("show_keys", setOf("1997-11-17", "show:1998-01-02", "garbage")).commit()
