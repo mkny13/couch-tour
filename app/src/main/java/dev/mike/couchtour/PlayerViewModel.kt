@@ -113,6 +113,25 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private var lastResolvedEndedShowDate: String? = null
 
     /**
+     * The idle rule (D364): a sync pull may refresh Now Playing only when the local player is
+     * not active (playing, or trying to: buffering with play-when-ready) and the pulled
+     * In Progress row says something different from what is already loaded. Never yanks
+     * active playback.
+     */
+    internal fun shouldApplyRemoteProgress(
+        playerIsActive: Boolean,
+        loadedQueueKey: String?,
+        loadedTrackIndex: Int,
+        loadedPositionMs: Long,
+        remote: Progress,
+    ): Boolean {
+        if (playerIsActive) return false
+        if (loadedQueueKey != remote.queueKey) return true
+        if (loadedTrackIndex != remote.trackIndex) return true
+        return kotlin.math.abs(loadedPositionMs - remote.positionMs) > REMOTE_POSITION_TOLERANCE_MS
+    }
+
+    /**
      * The stream-resolution seam (#234, D253): the real resolver talks to YouTube through
      * NewPipe and is verified on device (UAT); unit tests swap in a fake.
      */
@@ -142,6 +161,17 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 .onSuccess { attach(it) }
                 .onFailure { Log.w("PlayerViewModel", "MediaController failed to connect", it) }
         }, MoreExecutors.directExecutor())
+
+        // Refresh Now Playing when a sync pull brings a newer in-progress row, but only when
+        // the local player is idle — never yank active playback (D364). The collection runs on
+        // viewModelScope so it dies with the ViewModel; `applyRemoteProgressIfIdle` guards
+        // itself with the idle policy and no-ops when no player is attached yet; `attach`
+        // replays the latest row for a pull that finished before the controller connected.
+        viewModelScope.launch {
+            SyncSession.lastPulledProgress.collect { progress ->
+                progress?.let { runCatching { applyRemoteProgressIfIdle(it) } }
+            }
+        }
     }
 
     @VisibleForTesting
@@ -151,6 +181,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             override fun onEvents(player: Player, events: Player.Events) = refresh()
         })
         refresh()
+        // The launch sync can finish before the controller connects; the collector dropped that row.
+        SyncSession.lastPulledProgress.value?.let { runCatching { applyRemoteProgressIfIdle(it) } }
     }
 
     /** Called on a UI tick so the scrubber advances between player events. */
@@ -331,7 +363,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------------ play
 
-    fun playShow(show: Show, startIndex: Int = 0, startPositionMs: Long = 0, isResume: Boolean = false) {
+    fun playShow(show: Show, startIndex: Int = 0, startPositionMs: Long = 0, isResume: Boolean = false, autoplay: Boolean = true) {
         activeShowSummary = ShowSummary(artist = PHISH, date = show.date, venue = show.venueName, location = show.location, tourName = show.tourName)
         _postShowPrompt.value = null
         lastResolvedEndedShowDate = null
@@ -340,10 +372,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val subtitle = listOfNotNull(show.venueName, show.location).joinToString(" · ")
         val art = show.albumCoverUrl ?: show.coverArtUrls?.medium
         val info = QueueInfo(showQueueKey(show.date), show.date, subtitle, art)
-        start(filtered.items.map { mediaItem(it, info) }, filtered.startIndex, startPositionMs, isResume = isResume)
+        start(filtered.items.map { mediaItem(it, info) }, filtered.startIndex, startPositionMs, isResume = isResume, autoplay = autoplay)
     }
 
-    fun playPlaylist(playlist: Playlist, startIndex: Int = 0, startPositionMs: Long = 0, isResume: Boolean = false) {
+    fun playPlaylist(playlist: Playlist, startIndex: Int = 0, startPositionMs: Long = 0, isResume: Boolean = false, autoplay: Boolean = true) {
         activeShowSummary = null
         _postShowPrompt.value = null
         lastResolvedEndedShowDate = null
@@ -359,7 +391,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             subtitle,
             playable.firstOrNull()?.track?.showAlbumCoverUrl,
         )
-        start(filtered.items.map { mediaItem(it.track, info, it) }, filtered.startIndex, startPositionMs, isResume = isResume)
+        start(filtered.items.map { mediaItem(it.track, info, it) }, filtered.startIndex, startPositionMs, isResume = isResume, autoplay = autoplay)
     }
 
     /**
@@ -369,16 +401,16 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun playExternal(
         ref: ExternalSourceRef, title: String, tracks: List<PlayableTrack>, startIndex: Int = 0,
-        startPositionMs: Long = 0L, isResume: Boolean = false,
+        startPositionMs: Long = 0L, isResume: Boolean = false, autoplay: Boolean = true,
     ) {
         activeShowSummary = null
         _postShowPrompt.value = null
         lastResolvedEndedShowDate = null
-        start(externalTrackItems(externalQueueKey(ref), title, externalSubtitle(ref), tracks), startIndex, startPositionMs, isResume = isResume)
+        start(externalTrackItems(externalQueueKey(ref), title, externalSubtitle(ref), tracks), startIndex, startPositionMs, isResume = isResume, autoplay = autoplay)
     }
 
     /** Play one tape of a Relisten show. [detail] already picked the recording (P3). */
-    fun playRecording(detail: ShowDetail, startIndex: Int = 0, startPositionMs: Long = 0, isResume: Boolean = false) {
+    fun playRecording(detail: ShowDetail, startIndex: Int = 0, startPositionMs: Long = 0, isResume: Boolean = false, autoplay: Boolean = true) {
         activeShowSummary = detail.summary
         _postShowPrompt.value = null
         lastResolvedEndedShowDate = null
@@ -392,7 +424,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             artist = summary.artist.name,
             artistId = summary.artist.id,
         )
-        start(filtered.items.map { recordingMediaItem(it, info) }, filtered.startIndex, startPositionMs, isResume = isResume)
+        start(filtered.items.map { recordingMediaItem(it, info) }, filtered.startIndex, startPositionMs, isResume = isResume, autoplay = autoplay)
     }
 
     /**
@@ -422,13 +454,16 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun start(items: List<MediaItem>, startIndex: Int, startPositionMs: Long, isResume: Boolean = false) {
+    private fun start(items: List<MediaItem>, startIndex: Int, startPositionMs: Long, isResume: Boolean = false, autoplay: Boolean = true) {
         val c = controller ?: run {
             Log.w("PlayerViewModel", "start() called before MediaController connected; dropping the tap")
             return
         }
         if (items.isEmpty()) return
-        
+        // A sync-driven paused load resolves asynchronously: the user may have started
+        // something in the meantime, and that must win (D364).
+        if (!autoplay && isPlayerActive(c)) return
+
         val effectiveResume = isResume || startPositionMs > 0L
         val safeIndex = startIndex.coerceIn(0, items.lastIndex)
 
@@ -446,8 +481,12 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
         c.setMediaItems(modifiedItems, safeIndex, startPositionMs)
         c.prepare()
-        c.play()
+        if (autoplay) c.play()
     }
+
+    /** Playing, or trying to (buffering with play-when-ready): either way the user is listening. */
+    private fun isPlayerActive(c: Player): Boolean =
+        c.isPlaying || (c.playWhenReady && c.mediaItemCount > 0 && c.playbackState != Player.STATE_ENDED)
 
     // -------------------------------------------------------- YouTube (#234)
 
@@ -571,49 +610,83 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val startNanos = System.nanoTime()
         viewModelScope.launch {
             runCatching {
-                when (ref.kind) {
-                    QueueKind.PLAYLIST ->
-                        playPlaylist(PhishInApi.playlist(ref.id), index, position, isResume = true)
-                    QueueKind.SHOW ->
-                        playShow(PhishInApi.show(ref.id), index, position, isResume = true)
-                    QueueKind.RECORDING -> {
-                        val rec = parseRecordingId(ref.id) ?: return@runCatching
-                        // The real ArtistRef, not a name-only stand-in: hasSets controls
-                        // whether toShowDetail suppresses the set-name divider, and getting
-                        // it wrong here would only show up on resume, not on first play.
-                        // progress.artist is the fallback if the artist list can't be
-                        // fetched (e.g. offline) — degrades to showing that divider rather
-                        // than failing to resume at all.
-                        val artist = RelistenCatalogSource.artists().firstOrNull { it.id == rec.artistSlug }
-                            ?: ArtistRef(Backend.RELISTEN, rec.artistSlug, progress.artist)
-                        // The stored source id, not the current default tape — resuming
-                        // must reopen the exact tape the position was recorded against.
-                        playRecording(RelistenCatalogSource.show(artist, rec.date, rec.sourceId), index, position, isResume = true)
-                    }
-                    QueueKind.LOCAL_PLAYLIST -> start(localPlaylistItems(ref.id), index, position, isResume = true)
-                    QueueKind.ARCHIVE, QueueKind.M3U -> {
-                        // Re-fetched lists can shift under us; match by title, and start from
-                        // the top if the saved track is gone rather than play a wrong one.
-                        val q = externalResumeQueue(ref, progress)
-                        if (progress.finished || !q.found) start(q.items, 0, 0L, isResume = true)
-                        else start(q.items, q.startIndex, progress.positionMs, isResume = true)
-                    }
-                    QueueKind.YOUTUBE -> playYouTube(
-                        YouTubeVideo(
-                            id = ref.id,
-                            title = progress.trackTitle,
-                            channelId = "",
-                            thumbnailUrl = progress.artUrl,
-                        ),
-                        artistName = progress.artist.ifBlank { "Phish" },
-                        isResume = true,
-                    )
-                }
+                loadQueue(progress, ref, index, position, autoplay = true)
             }.onSuccess {
                 Log.d("PlayerViewModel", "resume(${ref.kind}) ready after ${(System.nanoTime() - startNanos) / 1_000_000}ms")
             }.onFailure { e ->
                 Log.w("PlayerViewModel", "resume(${ref.kind}) failed after ${(System.nanoTime() - startNanos) / 1_000_000}ms: ${e.javaClass.simpleName}: ${e.message}")
             }
+        }
+    }
+
+    /**
+     * Re-fetches the queue behind [progress] and loads it at [index]/[position]. [autoplay] false
+     * loads it paused (sync-driven Now Playing refresh); YouTube resumes are not applied that way
+     * because their stream resolves asynchronously and can't be loaded paused.
+     */
+    private suspend fun loadQueue(progress: Progress, ref: QueueRef, index: Int, position: Long, autoplay: Boolean) {
+        when (ref.kind) {
+            QueueKind.PLAYLIST ->
+                playPlaylist(PhishInApi.playlist(ref.id), index, position, isResume = true, autoplay = autoplay)
+            QueueKind.SHOW ->
+                playShow(PhishInApi.show(ref.id), index, position, isResume = true, autoplay = autoplay)
+            QueueKind.RECORDING -> {
+                val rec = parseRecordingId(ref.id) ?: return
+                // The real ArtistRef, not a name-only stand-in: hasSets controls
+                // whether toShowDetail suppresses the set-name divider, and getting
+                // it wrong here would only show up on resume, not on first play.
+                // progress.artist is the fallback if the artist list can't be
+                // fetched (e.g. offline) — degrades to showing that divider rather
+                // than failing to resume at all.
+                val artist = RelistenCatalogSource.artists().firstOrNull { it.id == rec.artistSlug }
+                    ?: ArtistRef(Backend.RELISTEN, rec.artistSlug, progress.artist)
+                // The stored source id, not the current default tape — resuming
+                // must reopen the exact tape the position was recorded against.
+                playRecording(RelistenCatalogSource.show(artist, rec.date, rec.sourceId), index, position, isResume = true, autoplay = autoplay)
+            }
+            QueueKind.LOCAL_PLAYLIST -> start(localPlaylistItems(ref.id), index, position, isResume = true, autoplay = autoplay)
+            QueueKind.ARCHIVE, QueueKind.M3U -> {
+                // Re-fetched lists can shift under us; match by title, and start from
+                // the top if the saved track is gone rather than play a wrong one.
+                val q = externalResumeQueue(ref, progress)
+                if (progress.finished || !q.found) start(q.items, 0, 0L, isResume = true, autoplay = autoplay)
+                else start(q.items, q.startIndex, progress.positionMs, isResume = true, autoplay = autoplay)
+            }
+            QueueKind.YOUTUBE -> playYouTube(
+                YouTubeVideo(
+                    id = ref.id,
+                    title = progress.trackTitle,
+                    channelId = "",
+                    thumbnailUrl = progress.artUrl,
+                ),
+                artistName = progress.artist.ifBlank { "Phish" },
+                isResume = true,
+            )
+        }
+    }
+
+    /**
+     * Applies the In Progress row a sync pull left on top to Now Playing, but only when the local
+     * player is not active (playing, or buffering toward play) and the row differs from what is
+     * loaded (D364). Resolves the real queue exactly like [resume] — so Play afterwards works
+     * and the rest of the show is there — but loads it paused at the remote
+     * `trackIndex`/`positionMs`.
+     */
+    internal fun applyRemoteProgressIfIdle(progress: Progress) {
+        val c = controller ?: return
+        val ref = parseQueueKey(progress.queueKey) ?: return
+        if (ref.kind == QueueKind.YOUTUBE) return // Resolves asynchronously; can't load paused.
+        if (!shouldApplyRemoteProgress(
+                playerIsActive = isPlayerActive(c),
+                loadedQueueKey = _state.value.queueKey,
+                loadedTrackIndex = c.currentMediaItemIndex,
+                loadedPositionMs = c.currentPosition,
+                remote = progress,
+            )
+        ) return
+        viewModelScope.launch {
+            runCatching { loadQueue(progress, ref, progress.trackIndex, progress.positionMs, autoplay = false) }
+                .onFailure { Log.w("PlayerViewModel", "Sync refresh of Now Playing failed: ${it.message}") }
         }
     }
 
@@ -819,3 +892,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         super.onCleared()
     }
 }
+
+/** How far the loaded position may sit from a pulled row's before Now Playing is refreshed. */
+private const val REMOTE_POSITION_TOLERANCE_MS = 3_000L

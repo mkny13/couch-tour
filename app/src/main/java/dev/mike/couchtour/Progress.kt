@@ -71,6 +71,10 @@ interface ProgressDao {
     @Query("SELECT * FROM progress WHERE finished = 0 AND dismissed = 0 AND deletedAt IS NULL ORDER BY updatedAt DESC LIMIT 25")
     fun inProgress(): Flow<List<Progress>>
 
+    /** The row Home's In Progress list shows first: what Now Playing should agree with (D364). */
+    @Query("SELECT * FROM progress WHERE finished = 0 AND dismissed = 0 AND deletedAt IS NULL ORDER BY updatedAt DESC LIMIT 1")
+    suspend fun mostRecentInProgress(): Progress?
+
     /** Everything ever played, including finished and dismissed queues. */
     @Query("SELECT * FROM progress WHERE deletedAt IS NULL ORDER BY updatedAt DESC")
     fun history(): Flow<List<Progress>>

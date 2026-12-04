@@ -449,6 +449,14 @@ public final class SyncSession: ObservableObject {
     /// Last writer wins when sync calls overlap; the error policy is deliberately not per-call.
     @Published public private(set) var lastError: String?
 
+    /// The most-recent live (non-deleted, non-finished, non-dismissed) progress row pulled by a
+    /// successful sync, or nil if none has been pulled yet. `AppModel` reads this after a sync
+    /// completes so Now Playing can be refreshed from it — Home's `inProgressShelf` already
+    /// updates via `ProgressStore.put`, but the player bar never heard about the pull. Only the
+    /// latest pulled row is kept; the idle policy in `Player.applyRemoteProgressIfIdle`
+    /// guards against yanking active playback or rewinding a loaded queue (D364).
+    @Published public private(set) var lastPulledProgress: PlaybackProgress?
+
     /// The favorites store every sync applies server rows to. Held here so call sites that
     /// don't pass one (the debounced playback push) still apply pulled favorites; otherwise
     /// they'd advance the shared pull cursor past favorite rows they threw away.
@@ -653,6 +661,12 @@ public final class SyncSession: ObservableObject {
         }
 
         for change in response.changes { try progressStore.put(change.toEntity()) }
+        // Surface the row Home's In Progress list now shows first, not just the best pulled one:
+        // a pulled row older than another local row must not make Now Playing disagree with
+        // In Progress (D364). Every sync path lands here, including the debounced push.
+        if !response.changes.isEmpty, let top = try progressStore.inProgress().first {
+            await MainActor.run { lastPulledProgress = top }
+        }
         _ = await MainActor.run { favorites?.applyFromSync(response.favoriteArtistChanges.map { $0.toEntity() }) ?? 0 }
         diagnostics.pulled += response.changes.count
         diagnostics.pushed += toPush.count

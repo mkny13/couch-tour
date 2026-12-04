@@ -517,6 +517,24 @@ final class SyncSessionTests: XCTestCase {
         XCTAssertEqual(9_000, row.positionMs)
     }
 
+    func testPullSurfacesTheTopInProgressRowEvenWhenAnotherLocalRowIsNewer() async throws {
+        try await claim()
+        try store.put(PlaybackProgress(queueKey: "show:1998-01-01", title: "t", subtitle: "s", artUrl: nil,
+            trackIndex: 0, positionMs: 1, trackTitle: "Local", updatedAt: 9_000, finished: false,
+            dismissed: false, artist: "Phish", deletedAt: nil))
+        server.enqueue(
+            """
+            {"seq":3,"changes":[{"queueKey":"show:1997-11-17","title":"t","subtitle":"s",
+            "artUrl":null,"trackIndex":2,"positionMs":9000,"trackTitle":"Tweezer",
+            "updatedAt":5000,"finished":false,"dismissed":false,"artist":"Phish","deletedAt":null}]}
+            """
+        )
+
+        try await session.sync(store)
+
+        XCTAssertEqual("show:1998-01-01", session.lastPulledProgress?.queueKey)
+    }
+
     func testARotatedTokenIsUsedOnTheNextCall() async throws {
         try await claim()
         server.enqueue(#"{"seq":1,"changes":[]}"#, headers: ["X-Sync-Token-Rotated": "ct_rotated"])
@@ -735,5 +753,49 @@ final class PeriodicSyncPolicyTests: XCTestCase {
     func testSyncsOnlyWhileTheAppIsActive() {
         XCTAssertTrue(PeriodicSyncPolicy.shouldSync(appIsActive: true))
         XCTAssertFalse(PeriodicSyncPolicy.shouldSync(appIsActive: false))
+    }
+}
+
+/// The idle rule (D364): Now Playing is refreshed from a sync pull only when the local player
+/// is idle and the pulled row is newer than the loaded queue; active playback is never yanked.
+final class NowPlayingSyncPolicyTests: XCTestCase {
+    func testAppliesWhenIdleAndRemoteIsNewer() {
+        XCTAssertTrue(NowPlayingSyncPolicy.shouldApply(playerIsPlaying: false, remoteUpdatedAt: 5_000, loadedQueueUpdatedAt: 1_000))
+        XCTAssertTrue(NowPlayingSyncPolicy.shouldApply(playerIsPlaying: false, remoteUpdatedAt: 5_000, loadedQueueUpdatedAt: 0))
+    }
+
+    func testNeverYanksActivePlayback() {
+        XCTAssertFalse(NowPlayingSyncPolicy.shouldApply(playerIsPlaying: true, remoteUpdatedAt: 5_000, loadedQueueUpdatedAt: 1_000))
+    }
+
+    func testDoesNotApplyWhenRemoteIsNotNewer() {
+        XCTAssertFalse(NowPlayingSyncPolicy.shouldApply(playerIsPlaying: false, remoteUpdatedAt: 1_000, loadedQueueUpdatedAt: 5_000))
+        XCTAssertFalse(NowPlayingSyncPolicy.shouldApply(playerIsPlaying: false, remoteUpdatedAt: 5_000, loadedQueueUpdatedAt: 5_000))
+    }
+}
+
+final class NowPlayingSyncPolicyRemoteNewerWhilePausedTests: XCTestCase {
+    private func remote(index: Int = 2, pos: Int64 = 9_000) -> PlaybackProgress {
+        PlaybackProgress(queueKey: "show:1997-11-17", title: "t", subtitle: "s", artUrl: nil,
+            trackIndex: index, positionMs: pos, trackTitle: "Tweezer", updatedAt: 5_000, finished: false,
+            dismissed: false, artist: "Phish", deletedAt: nil)
+    }
+
+    func testRemoteNewerWhilePausedUpdatesNowPlayingEvenForTheSameShow() {
+        // Same show loaded paused at an older spot: the store's stamp already equals the
+        // remote's after the pull, so only the loaded state can tell it moved.
+        XCTAssertTrue(NowPlayingSyncPolicy.shouldApply(playerIsActive: false, loadedQueueKey: "show:1997-11-17",
+            loadedTrackIndex: 0, loadedPositionMs: 0, remote: remote()))
+        XCTAssertTrue(NowPlayingSyncPolicy.shouldApply(playerIsActive: false, loadedQueueKey: "show:other",
+            loadedTrackIndex: 2, loadedPositionMs: 9_000, remote: remote()))
+        XCTAssertTrue(NowPlayingSyncPolicy.shouldApply(playerIsActive: false, loadedQueueKey: nil,
+            loadedTrackIndex: nil, loadedPositionMs: 0, remote: remote()))
+    }
+
+    func testActivePlaybackIsNeverYankedAndAlreadyShownIsLeftAlone() {
+        XCTAssertFalse(NowPlayingSyncPolicy.shouldApply(playerIsActive: true, loadedQueueKey: nil,
+            loadedTrackIndex: nil, loadedPositionMs: 0, remote: remote()))
+        XCTAssertFalse(NowPlayingSyncPolicy.shouldApply(playerIsActive: false, loadedQueueKey: "show:1997-11-17",
+            loadedTrackIndex: 2, loadedPositionMs: 9_500, remote: remote()))
     }
 }

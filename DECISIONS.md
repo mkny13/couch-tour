@@ -764,3 +764,20 @@ Android half of D359; rules are shared by both platforms. **Why raw archive.org 
 ### D363: Bug reports go through the sync Worker, not a browser URL (#902)
 
 The Help/feedback button used to open GitHub's pre-filled new-issue page (#295, D180). That needs a signed-in GitHub account allowed to post on an outside repo, which company-managed (EMU) accounts are not: the owner's work profile showed "Unable to create issue", and a signed-out user hits a login wall. Either way the report was lost. **Decision:** both apps show an in-app form (title + description, diagnostics attached when the existing toggle is on) that POSTs to the sync Worker's `POST /feedback`; the Worker files the issue on `mkny13/couch-tour` with a fine-grained token (issues:write, this repo only) held as the Worker secret `GITHUB_TOKEN`, never in an app. Body follows `bug_report.md`; the only label is `type:bug` (never `mahler`: the text is written by anyone and must not feed the autonomous queue), and callers cannot choose labels or repo. Auth is optional: a sync token limits per device, otherwise per IP (`FEEDBACK_LIMITER`, 3 per 60s), with a 64 KB body cap and per-field caps (413/400). On any failure the app copies the whole report to the clipboard and says so. `buildFeedbackUrl` / `feedbackIssueURL` and Android's `launchFeedback` stay in the code as a documented browser fallback but no UI calls them. Owner step: create the token and `wrangler secret put GITHUB_TOKEN` (prod and staging); until then `/feedback` returns 503 and the apps fall back to the clipboard.
+
+### D364 — Sync pulls update Now Playing only when the local player is idle (#904)
+
+When a sync pull writes newer progress into the local `progress` store, Home's In Progress
+list updates (it reads `inProgress()`/`store.inProgress()`) but the Now Playing surface
+(Android: `PlayerViewModel.state`; macOS: `PlayerRailView` reading `Player`) never did — it
+kept showing the stale local queue.
+
+**Rule:** after a pull that changed rows, Now Playing follows the row Home's In Progress list now shows first (not just the best *pulled* row, which could be older than another local row). It is applied only when the local player is not active (playing, or buffering toward play) **and** that row differs from what is loaded (other queue, other track, or position more than 3 s apart). "Newer than the loaded queue" is realised as "top In Progress row differs from what is loaded": comparing `updatedAt` against the loaded queue's stored row cannot work, because the pull has already overwritten that row. Active playback is never yanked; the check is repeated after the queue resolves, because that is a network round trip.
+
+**How it loads:** the real queue is resolved exactly like `resume` (so Play works and the whole show is there) but loaded **paused** at the remote track/position, without restamping the row as a local write. Never during Cast; YouTube rows are skipped (their stream resolves asynchronously). Android replays the latest pulled row when the controller attaches after the launch sync; macOS observes `SyncSession.lastPulledProgress`, so the debounced push path is covered too.
+
+**Policy (pure, testable, shared by both platforms):**
+- Android: `PlayerViewModel.shouldApplyRemoteProgress` / `applyRemoteProgressIfIdle`, fed by `SyncSession.lastPulledProgress` (`Sync.kt`).
+- macOS: `NowPlayingSyncPolicy.shouldApply(playerIsActive:…remote:)` in CouchTourKit, applied by `Player.applyRemoteProgressIfIdle(_:)`.
+
+**Tests:** Android `SyncTest.kt` "remote newer while paused → Now Playing updates" (real queue loaded paused at the remote track), attach-after-pull replay, active/buffering untouched, local-newer top row surfaced; macOS `NowPlayingSyncPolicy*Tests` and `testPullSurfacesTheTopInProgressRow…`.
