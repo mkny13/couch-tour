@@ -374,7 +374,9 @@ final class CouchTourUITests: XCTestCase {
 
         let chip = app.descendants(matching: .any)["home.next_tour_stops.chip.phishin.phish"].firstMatch
         XCTAssertTrue(chip.waitForExistence(timeout: 10), "Next stop chip not found in home.next_tour_stops")
-        chip.click()
+        // The row's centre now hosts the venue link (#924), so click its trailing gap, which
+        // only the row itself handles.
+        chip.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).click()
 
         let showDetail = app.descendants(matching: .any)["show.detail"].firstMatch
         if !showDetail.waitForExistence(timeout: 10) {
