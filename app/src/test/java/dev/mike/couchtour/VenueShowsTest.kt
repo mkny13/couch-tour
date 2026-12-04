@@ -44,6 +44,14 @@ class VenueShowsTest {
     }
 
     @Test
+    fun `sole same-named venue with mismatching location returns empty`() {
+        data class V(val n: String, val l: String)
+        val vs = listOf(V("The Fillmore", "Charlotte, NC"))
+        val result = pickVenueMatches(vs, "The Fillmore", "San Francisco, CA", { it.n }, { it.l })
+        assertTrue(result.isEmpty())
+    }
+
+    @Test
     fun `location matches with or without a country suffix`() {
         data class V(val n: String, val l: String?)
         val vs = listOf(
