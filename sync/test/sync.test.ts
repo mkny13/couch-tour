@@ -1,6 +1,6 @@
 import { env, createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { beforeEach, describe, expect, test } from "vitest";
-import worker, { applyIncomingChanges, purgeOldTombstones } from "../src/index";
+import worker, { applyIncomingChanges, applyIncomingFavoriteShowChanges, purgeOldTombstones } from "../src/index";
 import { sha256Hex } from "../src/crypto";
 import type { DeviceRow } from "../src/types";
 import schemaSql from "../schema.sql?raw";
@@ -1065,5 +1065,109 @@ describe("favorite shows (#915)", () => {
       .bind(device.groupId)
       .first<{ c: number }>();
     expect(left!.c).toBe(0);
+  });
+});
+
+describe("favorite shows: review fixes (#915)", () => {
+  test("a show written by another device mid-pull does not hide that device's progress", async () => {
+    const { tokenA, tokenB } = await pairTwoDevices();
+    const deviceB = await deviceRowForToken(tokenB);
+    const originalPrepare = env.DB.prepare.bind(env.DB);
+    let injected = false;
+    // Device B pushes progress then a show after A's progress query but before A's show query.
+    (env.DB as any).prepare = (sql: string) => {
+      const stmt = originalPrepare(sql);
+      if (!sql.startsWith("SELECT * FROM favorite_shows")) return stmt;
+      return {
+        bind: (...args: unknown[]) => ({
+          all: async () => {
+            if (!injected) {
+              injected = true;
+              await originalPrepare("UPDATE seqs SET next = next + 2 WHERE groupId = ?").bind(deviceB.groupId).run();
+              const next = (await originalPrepare("SELECT next FROM seqs WHERE groupId = ?")
+                .bind(deviceB.groupId)
+                .first<{ next: number }>())!.next;
+              await originalPrepare(
+                `INSERT INTO progress
+                   (groupId, queueKey, title, subtitle, artUrl, trackIndex, positionMs, trackTitle,
+                    updatedAt, finished, dismissed, artist, deletedAt, seq, lastWriterDeviceId)
+                 VALUES (?, 'late', 't', 's', NULL, 0, 0, 't', 5, 0, 0, 'a', NULL, ?, ?)`
+              ).bind(deviceB.groupId, next - 2, deviceB.id).run();
+              await originalPrepare(
+                `INSERT INTO favorite_shows
+                   (groupId, showKey, artistKey, artistName, date, venue, location, updatedAt, deletedAt, seq, lastWriterDeviceId)
+                 VALUES (?, 'phish/2026-11-21', 'phish', 'Phish', '2026-11-21', NULL, NULL, 5, NULL, ?, ?)`
+              ).bind(deviceB.groupId, next - 1, deviceB.id).run();
+            }
+            return stmt.bind(...args).all();
+          },
+        }),
+      } as unknown as D1PreparedStatement;
+    };
+    let first: { seq: number; changes: { queueKey: string }[] };
+    try {
+      first = (await (await syncShows(tokenA, 0, [])).json()) as typeof first;
+    } finally {
+      env.DB.prepare = originalPrepare;
+    }
+    const second = (await (await syncShows(tokenA, first.seq, [])).json()) as typeof first;
+    const seen = [...first.changes, ...second.changes].map((c) => c.queueKey);
+    expect(seen).toContain("late");
+  });
+
+  test("a stale tombstone cannot overwrite a newer favorite committed after the lookup", async () => {
+    const { tokenA } = await pairTwoDevices();
+    const device = await deviceRowForToken(tokenA);
+    await applyIncomingFavoriteShowChanges(env, device, [showChange({ updatedAt: 500 }) as any], Date.now());
+
+    const originalBatch = env.DB.batch.bind(env.DB);
+    (env.DB as any).batch = async (stmts: D1PreparedStatement[]) => {
+      // Another device's newer favorite lands between our existence lookup and our write.
+      await env.DB.prepare(
+        "UPDATE favorite_shows SET updatedAt = 2000, deletedAt = NULL WHERE groupId = ?"
+      ).bind(device.groupId).run();
+      return originalBatch(stmts);
+    };
+    try {
+      await applyIncomingFavoriteShowChanges(
+        env,
+        device,
+        [showChange({ updatedAt: 1000, deletedAt: 1000 }) as any],
+        Date.now()
+      );
+    } finally {
+      env.DB.batch = originalBatch;
+    }
+    const row = await env.DB.prepare("SELECT updatedAt, deletedAt FROM favorite_shows WHERE groupId = ?")
+      .bind(device.groupId)
+      .first<{ updatedAt: number; deletedAt: number | null }>();
+    expect(row).toEqual({ updatedAt: 2000, deletedAt: null });
+  });
+
+  test("show favorites require auth and never cross groups", async () => {
+    const { tokenA } = await pairTwoDevices();
+    await syncShows(tokenA, 0, [showChange()]);
+
+    const unauth = await call(
+      req("/sync", { method: "POST", body: JSON.stringify({ since: 0, changes: [], favoriteShowChanges: [showChange()] }) })
+    );
+    expect(unauth.status).toBe(401);
+    const bad = await call(
+      req("/sync", {
+        method: "POST",
+        headers: { authorization: "Bearer not-a-token" },
+        body: JSON.stringify({ since: 0, changes: [], favoriteShowChanges: [] }),
+      })
+    );
+    expect(bad.status).toBe(401);
+
+    const other = await pairStart("other-group");
+    const otherPull = (await (await syncShows(other.deviceToken, 0, [])).json()) as { favoriteShowChanges: unknown[] };
+    expect(otherPull.favoriteShowChanges).toEqual([]);
+    // The other group writing the same showKey must not touch group A's row.
+    await syncShows(other.deviceToken, 0, [showChange({ updatedAt: 9000, deletedAt: 9000 })]);
+    const aPull = (await (await syncShows(tokenA, 0, [])).json()) as { favoriteShowChanges: ShowWire[] };
+    expect(aPull.favoriteShowChanges).toHaveLength(1);
+    expect(aPull.favoriteShowChanges[0]).toMatchObject({ updatedAt: 1000, deletedAt: null });
   });
 });

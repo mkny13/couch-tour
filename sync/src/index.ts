@@ -626,9 +626,10 @@ async function pullChanges(
     progressResults.length > 0 ? progressResults[progressResults.length - 1].seq : since;
   const lastFavoriteSeq =
     favoriteResults.length > 0 ? favoriteResults[favoriteResults.length - 1].seq : since;
-  const lastShowSeq =
-    favoriteShowResults.length > 0 ? favoriteShowResults[favoriteShowResults.length - 1].seq : since;
-  const lastRowSeq = Math.max(lastProgressSeq, lastFavoriteSeq, lastShowSeq);
+  // Show rows are deliberately not part of the cursor. They are read after the progress query, so a
+  // show another device wrote in between would advance the cursor past progress rows this response
+  // never saw. Shows are replayed from 0 on every aware request, so they don't need the cursor.
+  const lastRowSeq = Math.max(lastProgressSeq, lastFavoriteSeq);
   const currentSeq = Math.max(lastRowSeq, retentionFloorSeq);
   return { progressResults, favoriteResults, favoriteShowResults, currentSeq };
 }
@@ -870,6 +871,8 @@ export async function applyIncomingFavoriteShowChanges(
   if (!bumped) throw new Error(`no seq counter for group ${device.groupId}`);
   const firstSeq = bumped.next - accepted.length;
 
+  // The WHERE on the upsert re-checks last-writer-wins at write time: the lookup above is a
+  // separate round trip, so a newer write from another device may have landed since.
   const statements = accepted.map((change, i) =>
     env.DB.prepare(
       `INSERT INTO favorite_shows
@@ -880,7 +883,8 @@ export async function applyIncomingFavoriteShowChanges(
          artistKey = excluded.artistKey, artistName = excluded.artistName, date = excluded.date,
          venue = excluded.venue, location = excluded.location,
          updatedAt = excluded.updatedAt, deletedAt = excluded.deletedAt, seq = excluded.seq,
-         lastWriterDeviceId = excluded.lastWriterDeviceId`
+         lastWriterDeviceId = excluded.lastWriterDeviceId
+       WHERE excluded.updatedAt >= favorite_shows.updatedAt`
     ).bind(
       device.groupId,
       change.showKey,
