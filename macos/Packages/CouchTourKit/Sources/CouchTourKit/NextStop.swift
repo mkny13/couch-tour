@@ -335,3 +335,31 @@ public func findNextTourStop(
     }
     return nil
 }
+
+/// The artist's chronologically next show after `currentDate` that has an available recording
+/// (#906) — any artist, favorite or not, regardless of tour. Unlike `findNextTourStop` this
+/// pages forward through every later period until something turns up; nil means the catalog ends.
+public func findNextShow(
+    artist: ArtistRef,
+    currentDate: String,
+    source: (Backend) -> MusicSource = sourceFor
+) async -> ShowSummary? {
+    let src = source(artist.backend)
+    guard let periods = try? await src.periods(artist: artist) else { return nil }
+    let valid = periods.filter { $0.id != "popular" }
+    let yearStr = String(currentDate.prefix(4))
+    guard let year = Int(yearStr) else { return nil }
+    func startYear(_ p: PeriodRef) -> Int? { Int(p.label.prefix(4)) ?? Int(p.id.prefix(4)) }
+    // The period containing the current year (phish.in groups some years into ranges), then every later one.
+    let current = valid.filter { startYear($0) == year || $0.label.contains(yearStr) }
+    let later = valid.filter { (startYear($0) ?? Int.min) > year }
+        .sorted { (startYear($0) ?? 0) < (startYear($1) ?? 0) }
+    var seen = Set<String>()
+    for period in current + later where seen.insert(period.id).inserted {
+        let shows = (try? await src.shows(artist: artist, period: period)) ?? []
+        if let next = shows.filter({ $0.date > currentDate && $0.recordingCount > 0 }).min(by: { $0.date < $1.date }) {
+            return next
+        }
+    }
+    return nil
+}

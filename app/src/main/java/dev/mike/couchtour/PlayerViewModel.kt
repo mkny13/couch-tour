@@ -310,7 +310,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         } else emptyList()
 
     /**
-     * After a show plays to its end (after encore, #85), prompt for the next tour stop, but
+     * After a show plays to its end (after encore, #85), prompt for the artist's next show with a recording (#906), but
      * only once per show and only when the identity resolved from the queue matches a real
      * show/recording.
      */
@@ -332,7 +332,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         if (active != null && lastResolvedEndedShowDate != active.date) {
             lastResolvedEndedShowDate = active.date
             viewModelScope.launch {
-                val nextStop = findNextTourStop(active.artist, active.date, active.tourName)
+                val nextStop = findNextShow(active.artist, active.date)
                 if (nextStop != null) {
                     _postShowPrompt.value = nextStop
                 }

@@ -310,6 +310,7 @@ final class Player: NSObject, ObservableObject {
             }
             self.currentIndex = nil
             self.isPlaying = false
+            showDidEnd()
             MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
             MPNowPlayingInfoCenter.default().playbackState = .stopped
         }
@@ -458,11 +459,29 @@ final class Player: NSObject, ObservableObject {
         }
     }
 
+    // MARK: - Post-show prompt (#906)
+
+    /// The artist's next show with a recording, offered when a show plays to its end. Only ever
+    /// set here; nothing advances to it until the user clicks Play.
+    @Published var postShowPrompt: ShowSummary?
+
+    private func showDidEnd() {
+        guard let ended = show else { return }
+        Task { [weak self] in
+            let next = await findNextShow(artist: ended.artist, currentDate: ended.date)
+            guard let self, self.show?.date == ended.date, self.currentIndex == nil else { return }
+            self.postShowPrompt = next
+        }
+    }
+
+    func dismissPostShowPrompt() { postShowPrompt = nil }
+
     // MARK: - Queue Playback
 
     /// Starts a queue-key-bearing show or recording. `resumePositionMs`, when non-zero, is
     /// applied once the starting track is actually ready — see `pendingResumeMs`.
     func play(detail: ShowDetail, startIndex: Int = 0, resumePositionMs: Int64 = 0, autoplay: Bool = true) {
+        postShowPrompt = nil
         show = detail.summary
         recording = detail.recording
         queueKey = detail.queueKey
@@ -795,6 +814,7 @@ final class Player: NSObject, ObservableObject {
             }
             currentIndex = nil
             isPlaying = false
+            showDidEnd()
             MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
             MPNowPlayingInfoCenter.default().playbackState = .stopped
             return

@@ -44,6 +44,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -234,7 +235,7 @@ fun NowPlayingScreen(vm: PlayerViewModel, nav: NavHostController) {
 
             val postShowPrompt: ShowSummary? by vm.postShowPrompt.collectAsState()
             postShowPrompt?.let { prompt ->
-                PostShowTourPromptBanner(
+                PostShowPromptBanner(
                     prompt = prompt,
                     onPlay = { vm.playNextTourStop(prompt) },
                     onDismiss = { vm.dismissPostShowPrompt() },
@@ -724,7 +725,7 @@ fun NowPlayingScreen(vm: PlayerViewModel, nav: NavHostController) {
 }
 
 @Composable
-internal fun PostShowTourPromptBanner(
+internal fun PostShowPromptBanner(
     prompt: ShowSummary,
     onPlay: () -> Unit,
     onDismiss: () -> Unit,
@@ -748,14 +749,9 @@ internal fun PostShowTourPromptBanner(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "NEXT TOUR STOP",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                Text(
-                    text = listOfNotNull(prompt.date, prompt.where.ifBlank { null } ?: prompt.artist.name).joinToString(" · "),
+                    text = postShowPromptText(prompt),
                     style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -767,12 +763,14 @@ internal fun PostShowTourPromptBanner(
                 Text("Play")
             }
             Spacer(Modifier.width(4.dp))
-            IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
-                Icon(Icons.Default.Close, contentDescription = "Dismiss", modifier = Modifier.size(18.dp))
-            }
+            TextButton(onClick = onDismiss) { Text("Not now") }
         }
     }
 }
+
+/** The prompt copy: "Continue to <date> at <venue>?" (#906); venue falls back to the artist. */
+internal fun postShowPromptText(prompt: ShowSummary): String =
+    "Continue to ${prompt.date} at ${prompt.where.ifBlank { null } ?: prompt.artist.name}?"
 
 /** Top-bar title while a Google Cast session is live; null when playing locally. */
 internal fun castHeaderTitle(castDevice: String?): String? =

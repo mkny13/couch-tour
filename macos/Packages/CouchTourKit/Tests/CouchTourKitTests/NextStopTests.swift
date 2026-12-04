@@ -183,6 +183,43 @@ final class NextStopTests: XCTestCase {
         }
     }
 
+    func testFindNextShowPicksNextWithRecordingIgnoringTour() async {
+        let mock = MockMusicSource(backend: .phishin)
+        mock.periodsHandler = { _ in [PeriodRef(id: "1997", label: "1997")] }
+        mock.showsHandler = { _, _ in [
+            ShowSummary(artist: PHISH, date: "1997-11-17", tourName: "Fall"),
+            ShowSummary(artist: PHISH, date: "1997-11-18", tourName: "Fall", recordingCount: 0),
+            ShowSummary(artist: PHISH, date: "1997-11-30", tourName: "Other"),
+            ShowSummary(artist: PHISH, date: "1997-11-21", tourName: "Other"),
+        ] }
+        let next = await findNextShow(artist: PHISH, currentDate: "1997-11-17", source: { _ in mock })
+        XCTAssertEqual("1997-11-21", next?.date)
+    }
+
+    func testFindNextShowCrossesPeriodsForNonFavoriteRelistenArtist() async {
+        let mock = MockMusicSource(backend: .relisten)
+        mock.periodsHandler = { _ in [
+            PeriodRef(id: "u1979", label: "1979"), PeriodRef(id: "u1977", label: "1977"), PeriodRef(id: "u1978", label: "1978"),
+        ] }
+        mock.showsHandler = { artist, period in
+            switch period.label {
+            case "1977": return [ShowSummary(artist: artist, date: "1977-12-31")]
+            case "1978": return [ShowSummary(artist: artist, date: "1978-01-05", recordingCount: 0)]
+            default: return [ShowSummary(artist: artist, date: "1979-02-03")]
+            }
+        }
+        let next = await findNextShow(artist: GRATEFUL_DEAD, currentDate: "1977-12-31", source: { _ in mock })
+        XCTAssertEqual("1979-02-03", next?.date)
+    }
+
+    func testFindNextShowNilAtEndOfCatalog() async {
+        let mock = MockMusicSource(backend: .phishin)
+        mock.periodsHandler = { _ in [PeriodRef(id: "1997", label: "1997")] }
+        mock.showsHandler = { _, _ in [ShowSummary(artist: PHISH, date: "1997-12-31")] }
+        let next = await findNextShow(artist: PHISH, currentDate: "1997-12-31", source: { _ in mock })
+        XCTAssertNil(next)
+    }
+
     func testTourForDefunctArtistWithoutPreferenceReturnsEmptyWhenUntoured() async throws {
         let mock = MockMusicSource(backend: .relisten)
         mock.periodsHandler = { _ in
