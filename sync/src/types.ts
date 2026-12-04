@@ -47,6 +47,17 @@ export interface FavoriteArtistFields {
   deletedAt: number | null;
 }
 
+export interface FavoriteShowFields {
+  showKey: string;
+  artistKey: string;
+  artistName: string;
+  date: string;
+  venue: string | null;
+  location: string | null;
+  updatedAt: number;
+  deletedAt: number | null;
+}
+
 /**
  * The same row as stored in D1: SQLite has no boolean type, so `finished`/`dismissed` are
  * 0/1 here — see `toWireRow` for the conversion back to `ProgressFields`'s booleans.
@@ -60,6 +71,12 @@ export interface ProgressRow extends Omit<ProgressFields, "finished" | "dismisse
 }
 
 export interface FavoriteArtistRow extends FavoriteArtistFields {
+  groupId: string;
+  seq: number;
+  lastWriterDeviceId: string | null;
+}
+
+export interface FavoriteShowRow extends FavoriteShowFields {
   groupId: string;
   seq: number;
   lastWriterDeviceId: string | null;

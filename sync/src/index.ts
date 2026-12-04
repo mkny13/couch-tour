@@ -5,6 +5,8 @@ import type {
   Env,
   FavoriteArtistFields,
   FavoriteArtistRow,
+  FavoriteShowFields,
+  FavoriteShowRow,
   ProgressFields,
   ProgressRow,
 } from "./types";
@@ -244,6 +246,7 @@ interface SyncBody {
   since?: unknown;
   changes?: unknown;
   favoriteArtistChanges?: unknown;
+  favoriteShowChanges?: unknown;
 }
 
 // ------------------------------------------------------- incoming change validation
@@ -341,6 +344,36 @@ function parseFavoriteArtistFields(value: unknown, index: number): FavoriteArtis
   };
 }
 
+const SHOW_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const MAX_SHOW_KEY_CHARS = 200;
+
+function parseFavoriteShowFields(value: unknown, index: number): FavoriteShowFields {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new ValidationError(`favoriteShowChanges[${index}] must be an object`);
+  }
+  const c = value as Record<string, unknown>;
+  const at = (field: string) => `favoriteShowChanges[${index}].${field}`;
+  const artistKey = text(c.artistKey, at("artistKey"), MAX_QUEUE_KEY_CHARS);
+  if (artistKey.length === 0) throw new ValidationError(`${at("artistKey")} must not be empty`);
+  const date = text(c.date, at("date"), MAX_TEXT_CHARS);
+  if (!SHOW_DATE_RE.test(date)) throw new ValidationError(`${at("date")} must be YYYY-MM-DD`);
+  const showKey = text(c.showKey, at("showKey"), MAX_SHOW_KEY_CHARS);
+  if (showKey.length === 0) throw new ValidationError(`${at("showKey")} must not be empty`);
+  if (showKey !== `${artistKey}/${date}`) {
+    throw new ValidationError(`${at("showKey")} must equal artistKey + "/" + date`);
+  }
+  return {
+    showKey,
+    artistKey,
+    artistName: text(c.artistName, at("artistName"), MAX_TEXT_CHARS),
+    date,
+    venue: optionalText(c.venue, at("venue"), MAX_TEXT_CHARS),
+    location: optionalText(c.location, at("location"), MAX_TEXT_CHARS),
+    updatedAt: int(c.updatedAt, at("updatedAt")),
+    deletedAt: optionalNonNegativeInt(c.deletedAt, at("deletedAt")),
+  };
+}
+
 /**
  * Validates the /sync request body into `{ since, incoming }`, or returns the 4xx Response to send.
  * Content-Length is only a hint (absent on chunked uploads), so `readJson` enforces the byte cap on
@@ -354,6 +387,8 @@ async function parseSyncRequest(
       incoming: ProgressFields[];
       incomingFavorites: FavoriteArtistFields[];
       favoritesAware: boolean;
+      incomingShows: FavoriteShowFields[];
+      favoriteShowsAware: boolean;
     }
   | Response
 > {
@@ -382,18 +417,37 @@ async function parseSyncRequest(
     );
   }
 
+  if (body.favoriteShowChanges !== undefined && !Array.isArray(body.favoriteShowChanges)) {
+    return badRequest("favoriteShowChanges must be an array when present");
+  }
+  if ((body.favoriteShowChanges?.length ?? 0) > MAX_CHANGES_PER_SYNC) {
+    return tooLarge(
+      `favoriteShowChanges exceeds ${MAX_CHANGES_PER_SYNC} entries; push in smaller batches`
+    );
+  }
+
   let incoming: ProgressFields[];
+  let incomingShows: FavoriteShowFields[];
   let incomingFavorites: FavoriteArtistFields[];
   try {
     incoming = body.changes.map(parseProgressFields);
     incomingFavorites = (body.favoriteArtistChanges ?? []).map(parseFavoriteArtistFields);
+    incomingShows = (body.favoriteShowChanges ?? []).map(parseFavoriteShowFields);
   } catch (e) {
     if (e instanceof ValidationError) return badRequest(e.message);
     throw e;
   }
   // Clients that know about favorites always send the field, even empty (Android encodes
   // defaults, Swift's synthesized Encodable does too); older clients never do.
-  return { since, incoming, incomingFavorites, favoritesAware: body.favoriteArtistChanges !== undefined };
+  return {
+    since,
+    incoming,
+    incomingFavorites,
+    favoritesAware: body.favoriteArtistChanges !== undefined,
+    incomingShows,
+    // Independent of favoritesAware: a client that knows artists but not shows must not get the field.
+    favoriteShowsAware: body.favoriteShowChanges !== undefined,
+  };
 }
 
 /**
@@ -440,7 +494,7 @@ async function handleSync(request: Request, env: Env): Promise<Response> {
 
   const parsed = await parseSyncRequest(request);
   if (parsed instanceof Response) return parsed;
-  const { since, incoming, incomingFavorites, favoritesAware } = parsed;
+  const { since, incoming, incomingFavorites, favoritesAware, incomingShows, favoriteShowsAware } = parsed;
 
   const now = Date.now();
 
@@ -475,11 +529,16 @@ async function handleSync(request: Request, env: Env): Promise<Response> {
     await applyIncomingFavoriteArtistChanges(env, device, incomingFavorites, now);
   }
 
-  const { progressResults, favoriteResults, currentSeq } = await pullChanges(
+  if (incomingShows.length > 0) {
+    await applyIncomingFavoriteShowChanges(env, device, incomingShows, now);
+  }
+
+  const { progressResults, favoriteResults, favoriteShowResults, currentSeq } = await pullChanges(
     env,
     device,
     since,
     favoritesAware,
+    favoriteShowsAware,
     cursor.retentionFloorSeq
   );
   console.log(
@@ -493,6 +552,8 @@ async function handleSync(request: Request, env: Env): Promise<Response> {
       seq: Math.max(currentSeq, since),
       changes: progressResults.map(toWireRow),
       favoriteArtistChanges: favoriteResults.map(toWireFavoriteRow),
+      // Only for show-aware requests, so older clients never see the new field.
+      ...(favoriteShowsAware ? { favoriteShowChanges: favoriteShowResults.map(toWireFavoriteShowRow) } : {}),
     },
     200,
     responseHeaders
@@ -508,10 +569,12 @@ async function pullChanges(
   device: DeviceRow,
   since: number,
   favoritesAware: boolean,
+  favoriteShowsAware: boolean,
   retentionFloorSeq: number
 ): Promise<{
   progressResults: ProgressRow[];
   favoriteResults: FavoriteArtistRow[];
+  favoriteShowResults: FavoriteShowRow[];
   currentSeq: number;
 }> {
   const progressRows = await env.DB.prepare(
@@ -534,6 +597,17 @@ async function pullChanges(
     favoriteResults = favoriteRows.results ?? [];
   }
 
+  // Same replay-from-0 rule as artists, for the same reasons (shared seq counter, old builds).
+  let favoriteShowResults: FavoriteShowRow[] = [];
+  if (favoriteShowsAware) {
+    const showRows = await env.DB.prepare(
+      "SELECT * FROM favorite_shows WHERE groupId = ? ORDER BY seq ASC"
+    )
+      .bind(device.groupId)
+      .all<FavoriteShowRow>();
+    favoriteShowResults = showRows.results ?? [];
+  }
+
   const progressResults = progressRows.results ?? [];
   // The reported cursor must never be lower than the seq of any row in this same response,
   // or the client stores a cursor that undercounts what it just received and re-pulls those
@@ -552,9 +626,11 @@ async function pullChanges(
     progressResults.length > 0 ? progressResults[progressResults.length - 1].seq : since;
   const lastFavoriteSeq =
     favoriteResults.length > 0 ? favoriteResults[favoriteResults.length - 1].seq : since;
-  const lastRowSeq = Math.max(lastProgressSeq, lastFavoriteSeq);
+  const lastShowSeq =
+    favoriteShowResults.length > 0 ? favoriteShowResults[favoriteShowResults.length - 1].seq : since;
+  const lastRowSeq = Math.max(lastProgressSeq, lastFavoriteSeq, lastShowSeq);
   const currentSeq = Math.max(lastRowSeq, retentionFloorSeq);
-  return { progressResults, favoriteResults, currentSeq };
+  return { progressResults, favoriteResults, favoriteShowResults, currentSeq };
 }
 
 function toWireRow(row: ProgressRow): ProgressFields {
@@ -567,6 +643,11 @@ function toWireRow(row: ProgressRow): ProgressFields {
 }
 
 function toWireFavoriteRow(row: FavoriteArtistRow): FavoriteArtistFields {
+  const { groupId: _groupId, seq: _seq, lastWriterDeviceId: _writer, ...fields } = row;
+  return fields;
+}
+
+function toWireFavoriteShowRow(row: FavoriteShowRow): FavoriteShowFields {
   const { groupId: _groupId, seq: _seq, lastWriterDeviceId: _writer, ...fields } = row;
   return fields;
 }
@@ -741,6 +822,83 @@ export async function applyIncomingFavoriteArtistChanges(
   return accepted.length;
 }
 
+export async function applyIncomingFavoriteShowChanges(
+  env: Env,
+  device: DeviceRow,
+  incoming: FavoriteShowFields[],
+  now: number
+): Promise<number> {
+  const normalized = incoming.map((change) => ({
+    ...change,
+    updatedAt: change.updatedAt > now + FUTURE_CLOCK_CLAMP_MS ? now : change.updatedAt,
+    deletedAt: change.deletedAt ?? null,
+  }));
+
+  const dedupedByKey = new Map<string, FavoriteShowFields>();
+  for (const change of normalized) {
+    const existing = dedupedByKey.get(change.showKey);
+    if (!existing || change.updatedAt >= existing.updatedAt) {
+      dedupedByKey.set(change.showKey, change);
+    }
+  }
+  const deduped = [...dedupedByKey.values()];
+
+  const keys = deduped.map((c) => c.showKey);
+  const existingByKey = new Map<string, number>();
+  for (let i = 0; i < keys.length; i += KEY_LOOKUP_CHUNK) {
+    const chunk = keys.slice(i, i + KEY_LOOKUP_CHUNK);
+    const placeholders = chunk.map(() => "?").join(",");
+    const existingRows = await env.DB.prepare(
+      `SELECT showKey, updatedAt FROM favorite_shows WHERE groupId = ? AND showKey IN (${placeholders})`
+    )
+      .bind(device.groupId, ...chunk)
+      .all<{ showKey: string; updatedAt: number }>();
+    for (const r of existingRows.results ?? []) existingByKey.set(r.showKey, r.updatedAt);
+  }
+
+  const accepted = deduped.filter((change) => {
+    const existingUpdatedAt = existingByKey.get(change.showKey);
+    return existingUpdatedAt === undefined || change.updatedAt >= existingUpdatedAt;
+  });
+  if (accepted.length === 0) return 0;
+
+  const bumped = await env.DB.prepare(
+    "UPDATE seqs SET next = next + ? WHERE groupId = ? RETURNING next"
+  )
+    .bind(accepted.length, device.groupId)
+    .first<{ next: number }>();
+  if (!bumped) throw new Error(`no seq counter for group ${device.groupId}`);
+  const firstSeq = bumped.next - accepted.length;
+
+  const statements = accepted.map((change, i) =>
+    env.DB.prepare(
+      `INSERT INTO favorite_shows
+         (groupId, showKey, artistKey, artistName, date, venue, location, updatedAt, deletedAt, seq,
+          lastWriterDeviceId)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (groupId, showKey) DO UPDATE SET
+         artistKey = excluded.artistKey, artistName = excluded.artistName, date = excluded.date,
+         venue = excluded.venue, location = excluded.location,
+         updatedAt = excluded.updatedAt, deletedAt = excluded.deletedAt, seq = excluded.seq,
+         lastWriterDeviceId = excluded.lastWriterDeviceId`
+    ).bind(
+      device.groupId,
+      change.showKey,
+      change.artistKey,
+      change.artistName,
+      change.date,
+      change.venue,
+      change.location,
+      change.updatedAt,
+      change.deletedAt,
+      firstSeq + i,
+      device.id
+    )
+  );
+  await env.DB.batch(statements);
+  return accepted.length;
+}
+
 // ------------------------------------------------------------------ health
 
 /**
@@ -787,17 +945,22 @@ export async function purgeOldTombstones(
        FROM favorite_artists
        WHERE deletedAt IS NOT NULL AND deletedAt < ?
        GROUP BY groupId
+       UNION ALL
+       SELECT groupId, MAX(seq) as maxSeq
+       FROM favorite_shows
+       WHERE deletedAt IS NOT NULL AND deletedAt < ?
+       GROUP BY groupId
      )
      GROUP BY groupId`
   )
-    .bind(cutoff, cutoff)
+    .bind(cutoff, cutoff, cutoff)
     .all<{ groupId: string; maxSeq: number }>();
 
   const groups = candidates.results ?? [];
   let rowsPurged = 0;
 
   for (const group of groups) {
-    const [, deleteProgressResult, deleteFavoritesResult] = await env.DB.batch([
+    const [, deleteProgressResult, deleteFavoritesResult, deleteShowsResult] = await env.DB.batch([
       env.DB.prepare(
         "UPDATE seqs SET retentionFloorSeq = MAX(retentionFloorSeq, ?) WHERE groupId = ?"
       ).bind(group.maxSeq, group.groupId),
@@ -807,8 +970,14 @@ export async function purgeOldTombstones(
       env.DB.prepare(
         "DELETE FROM favorite_artists WHERE groupId = ? AND deletedAt IS NOT NULL AND deletedAt < ?"
       ).bind(group.groupId, cutoff),
+      env.DB.prepare(
+        "DELETE FROM favorite_shows WHERE groupId = ? AND deletedAt IS NOT NULL AND deletedAt < ?"
+      ).bind(group.groupId, cutoff),
     ]);
-    rowsPurged += deleteProgressResult.meta.changes + deleteFavoritesResult.meta.changes;
+    rowsPurged +=
+      deleteProgressResult.meta.changes +
+      deleteFavoritesResult.meta.changes +
+      deleteShowsResult.meta.changes;
   }
 
   return { groupsPurged: groups.length, rowsPurged };
