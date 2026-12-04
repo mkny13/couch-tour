@@ -120,15 +120,19 @@ object FavoriteShows {
     /**
      * One-shot import of the date-only bookmarks. The artist can't be recovered
      * from a bare date, so each becomes a Phish show (the bookmark predates multi-artist
-     * support). Stamped at the epoch floor so it never beats a tombstone another device synced.
+     * support). Stamped near the epoch floor so it never beats a tombstone another device synced.
      */
     private fun migrateLegacyLocked(context: Context) {
         if (prefs.getBoolean(KEY_LEGACY_MIGRATED, false)) return
         val legacy = context.getSharedPreferences(LEGACY_PREFS, Context.MODE_PRIVATE)
-        for (raw in legacy.getStringSet(LEGACY_KEY_SHOWS, emptySet()).orEmpty()) {
-            val date = parseShowDate(raw.trim().removePrefix("show:")) ?: continue
-            val rec = FavoriteShowRecord.of("phish", "Phish", date).copy(updatedAt = 1L)
-            if (rec.showKey !in rows) rows[rec.showKey] = rec
+        // Distinct stamps (1, 2, 3…), not one shared value: push batches never split a run of
+        // equal updatedAt, so a shared stamp on 500+ rows would exceed the Worker's per-request cap.
+        val dates = legacy.getStringSet(LEGACY_KEY_SHOWS, emptySet()).orEmpty()
+            .mapNotNull { parseShowDate(it.trim().removePrefix("show:")) }.toSortedSet()
+        var stamp = 1L
+        for (date in dates) {
+            val rec = FavoriteShowRecord.of("phish", "Phish", date).copy(updatedAt = stamp)
+            if (rec.showKey !in rows) { rows[rec.showKey] = rec; stamp++ }
         }
         legacy.edit().remove(LEGACY_KEY_SHOWS).apply()
         prefs.edit().putBoolean(KEY_LEGACY_MIGRATED, true)

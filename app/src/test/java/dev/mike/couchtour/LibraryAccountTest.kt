@@ -160,6 +160,29 @@ class LibraryAccountTest {
     }
 
     @Test
+    fun `migrated phish favorite merged with account like keeps the account metadata`() {
+        val fav = favoriteShowItems(
+            listOf(FavoriteShowRecord.of("phish", "Phish", "1997-11-17").copy(updatedAt = 1))
+        )
+        val accountShow = accountShowItems(
+            listOf(
+                Show(
+                    date = "1997-11-17",
+                    venueName = "McNichols Sports Arena",
+                    venue = Venue(name = "McNichols Sports Arena", location = "Denver, CO")
+                )
+            )
+        ).first()
+
+        val merged = mergeLibraryShows(fav, listOf(accountShow))
+
+        assertEquals(1, merged.size)
+        assertEquals("McNichols Sports Arena · Denver, CO", merged[0].subtitle)
+        assertTrue(merged[0].searchTerms.contains("McNichols Sports Arena"))
+        assertEquals("phish/1997-11-17", merged[0].rawKey)
+    }
+
+    @Test
     fun `track liked on both backends produces one row per backend and trackId`() {
         val phishTrack = Track(
             id = 42L,

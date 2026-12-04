@@ -327,8 +327,14 @@ fun mergeLibraryShows(local: List<LibraryItem>, account: List<LibraryItem>): Lis
         if (group.size == 1) {
             group.first()
         } else {
+            val fav = group.firstOrNull { it.key.startsWith("fav_") }
+            val account = group.firstOrNull { !it.key.startsWith("fav_") }
             val dated = group.filter { it.addedAt != null }.maxByOrNull { it.addedAt!! }
-            if (dated != null) {
+            if (fav != null && account != null) {
+                // A local favorite and an account like of the same show: keep the account row's
+                // venue/location/search metadata, but remember the favorite so it can be removed.
+                account.copy(rawKey = fav.rawKey, addedAt = fav.addedAt)
+            } else if (dated != null) {
                 val rawKey = dated.rawKey ?: group.firstOrNull { it.rawKey != null }?.rawKey
                 dated.copy(rawKey = rawKey)
             } else {

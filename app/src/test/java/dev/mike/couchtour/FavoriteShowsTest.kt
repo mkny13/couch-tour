@@ -103,4 +103,17 @@ class FavoriteShowsTest {
         val at = FavoriteShows.changedSince(0).single().updatedAt
         assertTrue(FavoriteShows.changedSince(at).isEmpty())
     }
+
+    @Test
+    fun `migration stamps distinct updatedAt so sync batches can split`() {
+        context.getSharedPreferences("favorite_shows", Context.MODE_PRIVATE).edit().clear().commit()
+        val dates = (0 until 501).map { "%04d-%02d-01".format(1901 + it % 199, 1 + it / 199) }
+        context.getSharedPreferences("saved_shows", Context.MODE_PRIVATE).edit()
+            .putStringSet("show_keys", dates.toSet()).commit()
+        FavoriteShows.init(context)
+        val stamps = FavoriteShows.changedSince(0).map { it.updatedAt }
+        assertEquals(501, stamps.size)
+        assertEquals(501, stamps.toSet().size)
+        assertTrue(stamps.all { it >= 1L })
+    }
 }
