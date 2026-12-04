@@ -125,18 +125,24 @@ struct PlayerRailView: View {
     private func showMetadata(_ show: ShowSummary) -> some View {
                     VStack(alignment: .leading, spacing: 0) {
                         HStack(spacing: 10) {
-                            Text(show.artist.name)
+                            EntityLink.artist(show.artist, id: AXIdentifiers.playerbarLinkArtist, appModel: appModel)
                                 .font(.system(size: 24, weight: .medium))
                                 .foregroundStyle(colors.textPrimary)
-                            Text(formatShowDate(show.date))
+                            EntityLink.date(show, id: AXIdentifiers.playerbarLinkDate, appModel: appModel)
                                 .font(.system(size: 24, weight: .medium))
                                 .foregroundStyle(colors.textPrimary)
                         }
 
-                        Text(show.where_.isEmpty ? "Live Concert" : show.where_)
-                            .font(.system(size: 14))
-                            .foregroundStyle(colors.textSecondary)
-                            .padding(.top, 5)
+                        Group {
+                            if let link = EntityLink.venue(show, text: show.where_, id: AXIdentifiers.playerbarLinkVenue, appModel: appModel) {
+                                link
+                            } else {
+                                Text(show.where_.isEmpty ? "Live Concert" : show.where_)
+                            }
+                        }
+                        .font(.system(size: 14))
+                        .foregroundStyle(colors.textSecondary)
+                        .padding(.top, 5)
 
                         let tapeLabel: String = {
                             if let rec = player.recording {

@@ -367,14 +367,24 @@ struct SearchView: View {
     }
 
     private func searchTrackRow(track: Track) -> some View {
-        HStack(spacing: 10) {
-            Text(ArtistAbbreviations.label(for: "Phish"))
+        let trackShow: ShowSummary? = track.showDate.map {
+            ShowSummary(artist: PHISH, date: $0, venue: track.venueName, location: track.venueLocation)
+        }
+        return HStack(spacing: 10) {
+            EntityLink.artist(PHISH, text: ArtistAbbreviations.label(for: "Phish"),
+                              id: AXIdentifiers.searchLinkArtist, appModel: appModel)
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(colors.textPrimary)
                 .frame(minWidth: 50, maxWidth: 110, alignment: .leading)
                 .lineLimit(1)
 
-            Text(formatShowDate(track.showDate ?? ""))
+            Group {
+                if let trackShow {
+                    EntityLink.date(trackShow, id: AXIdentifiers.searchLinkDate, appModel: appModel)
+                } else {
+                    Text(formatShowDate(track.showDate ?? ""))
+                }
+            }
                 .font(.system(size: 15))
                 .foregroundStyle(colors.textPrimary)
                 .frame(minWidth: 60, maxWidth: 100, alignment: .leading)
@@ -393,7 +403,13 @@ struct SearchView: View {
             }
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(track.venueName ?? "Live Venue")
+                Group {
+                    if let trackShow, let link = EntityLink.venue(trackShow, text: track.venueName, id: AXIdentifiers.searchLinkVenue, appModel: appModel) {
+                        link
+                    } else {
+                        Text(track.venueName ?? "Live Venue")
+                    }
+                }
                     .font(.system(size: 14))
                     .foregroundStyle(colors.textSecondary)
                     .lineLimit(1)
@@ -461,13 +477,14 @@ struct SearchView: View {
 
     private func searchShowRow(show: ShowSummary) -> some View {
         HStack(spacing: 10) {
-            Text(ArtistAbbreviations.label(for: show.artist.name))
+            EntityLink.artist(show.artist, text: ArtistAbbreviations.label(for: show.artist.name),
+                              id: AXIdentifiers.searchLinkArtist, appModel: appModel)
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(colors.textPrimary)
                 .frame(minWidth: 50, maxWidth: 110, alignment: .leading)
                 .lineLimit(1)
 
-            Text(formatShowDate(show.date))
+            EntityLink.date(show, id: AXIdentifiers.searchLinkDate, appModel: appModel)
                 .font(.system(size: 15))
                 .foregroundStyle(colors.textPrimary)
                 .frame(minWidth: 60, maxWidth: 100, alignment: .leading)
@@ -486,7 +503,13 @@ struct SearchView: View {
             }
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(show.venue ?? "Live Venue")
+                Group {
+                    if let link = EntityLink.venue(show, text: show.venue, id: AXIdentifiers.searchLinkVenue, appModel: appModel) {
+                        link
+                    } else {
+                        Text(show.venue ?? "Live Venue")
+                    }
+                }
                     .font(.system(size: 14))
                     .foregroundStyle(colors.textSecondary)
                     .lineLimit(1)
@@ -639,7 +662,8 @@ struct SearchView: View {
 
     private func searchSliceRow(slice: SliceHit) -> some View {
         HStack(spacing: 10) {
-            Text(ArtistAbbreviations.label(for: slice.artist.name))
+            EntityLink.artist(slice.artist, text: ArtistAbbreviations.label(for: slice.artist.name),
+                              id: AXIdentifiers.searchLinkArtist, appModel: appModel)
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(colors.textPrimary)
                 .frame(minWidth: 50, maxWidth: 110, alignment: .leading)

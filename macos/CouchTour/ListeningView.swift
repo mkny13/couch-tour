@@ -110,7 +110,8 @@ struct ListeningView: View {
                             row: row,
                             isResolvingNavigation: resolvingRow == row.queueKey,
                             onOpen: { Task { await openRow(row) } },
-                            onPlay: { Task { await tapResume(row) } }
+                            onPlay: { Task { await tapResume(row) } },
+                            onLink: { entity in Task { resumeError = await appModel.open(entity, of: row) } }
                         )
                         if scope == .history {
                             Spacer()
@@ -247,6 +248,8 @@ struct ProgressRow: View {
     let isResolvingNavigation: Bool
     let onOpen: () -> Void
     let onPlay: () -> Void
+    /// A date, artist or venue was clicked (#909). Only called for show and recording queues.
+    let onLink: (LinkedEntity) -> Void
 
     var body: some View {
         HStack(spacing: 12) {
@@ -254,10 +257,25 @@ struct ProgressRow: View {
             // split as HomeView's ResumeCardView, so the Listening screen and the Home shelf
             // agree on what a click means (#98).
             VStack(alignment: .leading) {
-                Text(row.artist.isEmpty ? row.title : "\(row.artist) · \(row.title)")
-                Text(row.subtitle)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                if rowNamesAShow(row) {
+                    HStack(spacing: 0) {
+                        if !row.artist.isEmpty {
+                            EntityLink(row.artist, identifier: AXIdentifiers.listeningLinkArtist) { onLink(.artist) }
+                            Text(" · ")
+                        }
+                        EntityLink(row.title, identifier: AXIdentifiers.listeningLinkDate) { onLink(.date) }
+                    }
+                    if !row.subtitle.isEmpty {
+                        EntityLink(row.subtitle, identifier: AXIdentifiers.listeningLinkVenue) { onLink(.venue) }
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                } else {
+                    Text(row.artist.isEmpty ? row.title : "\(row.artist) · \(row.title)")
+                    Text(row.subtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
                 Text(row.trackTitle)
                     .font(.caption)
                     .foregroundStyle(.secondary)

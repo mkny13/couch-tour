@@ -73,18 +73,16 @@ struct LocalPlaylistView: View {
                 List {
                     ForEach(filtered, id: \.element.rowId) { index, row in
                         HStack {
-                            Button {
-                                Task { await play(startingAt: row) }
-                            } label: {
-                                VStack(alignment: .leading) {
-                                    Text(row.title)
-                                    Text(subtitle(for: row))
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                                .contentShape(Rectangle())
+                            // Clickable behind the venue / date links so each keeps its own hit area.
+                            VStack(alignment: .leading) {
+                                Text(row.title)
+                                subtitleLinks(for: row)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
                             }
-                            .buttonStyle(.plain)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                            .clickableRow { Task { await play(startingAt: row) } }
                             Spacer()
                             Text(fmt(row.durationMs))
                                 .font(.caption)
@@ -164,8 +162,25 @@ struct LocalPlaylistView: View {
         }
     }
 
-    private func subtitle(for row: LocalPlaylistTrack) -> String {
-        [row.venueName, row.showDate].compactMap { $0 }.joined(separator: " · ")
+    /// "Venue · date", each part a link to its page. The artist stays unlinked: the row only
+    /// stores the backend's slug, not a display name or catalog ref worth a breadcrumb.
+    @ViewBuilder
+    private func subtitleLinks(for row: LocalPlaylistTrack) -> some View {
+        let backend = Backend(rawValue: row.backend) ?? .relisten
+        let artist = backend == .phishin
+            ? PHISH
+            : ArtistRef(backend: backend, id: row.artistSlug ?? "", name: row.artistSlug ?? "Relisten")
+        let show = ShowSummary(artist: artist, date: row.showDate, venue: row.venueName)
+        HStack(spacing: 0) {
+            if let venue = row.venueName, !venue.isEmpty {
+                if let link = EntityLink.venue(show, text: venue, id: AXIdentifiers.playlistLinkVenue, appModel: appModel) {
+                    link
+                }
+                Text(" · ")
+            }
+            EntityLink.date(show, text: row.showDate, id: AXIdentifiers.playlistLinkDate, appModel: appModel)
+            Spacer(minLength: 0)
+        }
     }
 
     private func load() {

@@ -160,18 +160,34 @@ struct ExpandedNowPlayingView: View {
     private var headerText: some View {
         VStack(alignment: .leading, spacing: 0) {
                         HStack(spacing: 14) {
-                            Text(artistName)
-                                .font(.system(size: 34, weight: .medium))
-                                .foregroundStyle(colors.textPrimary)
-                            Text(formatShowDate(showDate))
-                                .font(.system(size: 34, weight: .medium))
-                                .foregroundStyle(colors.textPrimary)
+                            if let show = player.show {
+                                EntityLink.artist(show.artist, id: AXIdentifiers.nowplayingLinkArtist, appModel: appModel)
+                                    .font(.system(size: 34, weight: .medium))
+                                    .foregroundStyle(colors.textPrimary)
+                                EntityLink.date(show, id: AXIdentifiers.nowplayingLinkDate, appModel: appModel)
+                                    .font(.system(size: 34, weight: .medium))
+                                    .foregroundStyle(colors.textPrimary)
+                            } else {
+                                Text(artistName)
+                                    .font(.system(size: 34, weight: .medium))
+                                    .foregroundStyle(colors.textPrimary)
+                                Text(formatShowDate(showDate))
+                                    .font(.system(size: 34, weight: .medium))
+                                    .foregroundStyle(colors.textPrimary)
+                            }
                         }
 
-                        Text(venueName)
-                            .font(.system(size: 17))
-                            .foregroundStyle(colors.textSecondary)
-                            .padding(.top, 7)
+                        Group {
+                            if let show = player.show,
+                               let link = EntityLink.venue(show, text: venueName, id: AXIdentifiers.nowplayingLinkVenue, appModel: appModel) {
+                                link
+                            } else {
+                                Text(venueName)
+                            }
+                        }
+                        .font(.system(size: 17))
+                        .foregroundStyle(colors.textSecondary)
+                        .padding(.top, 7)
         }
     }
 

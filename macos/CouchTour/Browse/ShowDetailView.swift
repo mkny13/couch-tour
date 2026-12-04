@@ -151,11 +151,13 @@ struct ShowDetailView: View {
             VStack(alignment: .leading, spacing: 0) {
                 // Title
                 HStack(spacing: 12) {
-                    Text(ArtistAbbreviations.label(for: show.artist.name))
+                    EntityLink.artist(show.artist, text: ArtistAbbreviations.label(for: show.artist.name),
+                                      id: AXIdentifiers.showLinkArtist, appModel: appModel)
                         .font(.system(size: 30, weight: .medium))
                         .tracking(-0.6)
                         .foregroundStyle(colors.textPrimary)
 
+                    // The date is the page the user is already on, so it stays plain text.
                     Text(formatShowDate(show.date))
                         .font(.system(size: 30, weight: .medium))
                         .tracking(-0.6)
@@ -163,10 +165,17 @@ struct ShowDetailView: View {
                 }
 
                 // Venue & Location
-                Text(detail.tracks.first?.venueName ?? show.where_)
-                    .font(.system(size: 15))
-                    .foregroundStyle(colors.textSecondary)
-                    .padding(.top, 5)
+                Group {
+                    let venueText = detail.tracks.first?.venueName ?? show.where_
+                    if let link = EntityLink.venue(show, text: venueText, id: AXIdentifiers.showLinkVenue, appModel: appModel) {
+                        link
+                    } else {
+                        Text(venueText)
+                    }
+                }
+                .font(.system(size: 15))
+                .foregroundStyle(colors.textSecondary)
+                .padding(.top, 5)
 
                 // Stats row
                 statsRow(detail, groups: groups)
