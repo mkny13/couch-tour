@@ -326,3 +326,31 @@ suspend fun findNextTourStop(
     null
 }.getOrNull()
 
+
+/**
+ * The artist's chronologically next show after [currentDate] that has an available recording
+ * (#906) — for any artist, favorite or not, regardless of tour. Unlike [findNextTourStop] this
+ * pages forward through every later period until something turns up; null means the catalog ends.
+ */
+suspend fun findNextShow(
+    artist: ArtistRef,
+    currentDate: String,
+    source: (Backend) -> MusicSource = ::sourceFor,
+): ShowSummary? = runCatching {
+    val src = source(artist.backend)
+    val periods = src.periods(artist).filter { it.id != POPULAR_PERIOD_ID }
+    val year = currentDate.take(4).toIntOrNull() ?: return@runCatching null
+    fun startYear(p: PeriodRef) = p.label.take(4).toIntOrNull() ?: p.id.take(4).toIntOrNull()
+    // The period containing the current year (phish.in groups some years into ranges) plus every later one.
+    val current = periods.filter { p ->
+        val s = startYear(p) ?: return@filter false
+        s == year || p.label.contains(currentDate.take(4))
+    }
+    val later = periods.filter { (startYear(it) ?: Int.MIN_VALUE) > year }.sortedBy { startYear(it) }
+    for (period in (current + later).distinct()) {
+        val shows = runCatching { src.shows(artist, period) }.getOrDefault(emptyList())
+        val next = shows.filter { it.date > currentDate && it.recordingCount > 0 }.minByOrNull { it.date }
+        if (next != null) return@runCatching next
+    }
+    null
+}.getOrNull()

@@ -412,6 +412,58 @@ class NextStopTest {
         assertEquals("1997-11-19", next?.date)
     }
 
+    // ------------------------------------------------------------------ findNextShow (#906)
+
+    @Test
+    fun `findNextShow picks the chronologically next show with a recording, ignoring tour`() = runBlocking {
+        val source = FakeSource(
+            Backend.PHISHIN,
+            periodsByArtist = mapOf("phish" to listOf(PeriodRef("1997", "1997"))),
+            showsByPeriod = mapOf(
+                "1997" to listOf(
+                    ShowSummary(artist = PHISH, date = "1997-11-17", tourName = "Fall"),
+                    ShowSummary(artist = PHISH, date = "1997-11-18", tourName = "Fall", recordingCount = 0),
+                    ShowSummary(artist = PHISH, date = "1997-11-30", tourName = "Other"),
+                    ShowSummary(artist = PHISH, date = "1997-11-21", tourName = "Other"),
+                )
+            ),
+        )
+        assertEquals("1997-11-21", findNextShow(PHISH, "1997-11-17") { source }?.date)
+    }
+
+    @Test
+    fun `findNextShow crosses into later periods for a non-favorite Relisten artist`() = runBlocking {
+        val dead = ArtistRef(Backend.RELISTEN, "grateful-dead", "Grateful Dead")
+        val source = FakeSource(
+            Backend.RELISTEN,
+            periodsByArtist = mapOf(
+                "grateful-dead" to listOf(PeriodRef("u1979", "1979"), PeriodRef("u1977", "1977"), PeriodRef("u1978", "1978")),
+            ),
+            showsByPeriod = mapOf(
+                "u1977" to listOf(ShowSummary(artist = dead, date = "1977-12-31")),
+                "u1978" to listOf(ShowSummary(artist = dead, date = "1978-01-05", recordingCount = 0)),
+                "u1979" to listOf(ShowSummary(artist = dead, date = "1979-02-03")),
+            ),
+        )
+        assertEquals("1979-02-03", findNextShow(dead, "1977-12-31") { source }?.date)
+    }
+
+    @Test
+    fun `findNextShow returns null at the end of the catalog`() = runBlocking {
+        val source = FakeSource(
+            Backend.PHISHIN,
+            periodsByArtist = mapOf("phish" to listOf(PeriodRef("1997", "1997"))),
+            showsByPeriod = mapOf("1997" to listOf(ShowSummary(artist = PHISH, date = "1997-12-31"))),
+        )
+        assertNull(findNextShow(PHISH, "1997-12-31") { source })
+    }
+
+    @Test
+    fun `post show prompt text names the date and venue`() {
+        val show = ShowSummary(artist = PHISH, date = "1997-11-21", venue = "Hampton Coliseum", location = "Hampton, VA")
+        assertEquals("Continue to 1997-11-21 at ${show.where}?", postShowPromptText(show))
+    }
+
     // ------------------------------------------------------------------ defunct artist preferences (#68)
 
     @Test

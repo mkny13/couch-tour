@@ -148,6 +148,9 @@ struct ExpandedNowPlayingView: View {
 
                     // Right: Metadata + Title + Tape + Jam Chart Note
                     VStack(alignment: .leading, spacing: 0) {
+                        if let next = player.postShowPrompt {
+                            postShowPrompt(next)
+                        }
                         headerText
                         tapeRatingSetRow
                         trackTitleBlock
@@ -155,6 +158,31 @@ struct ExpandedNowPlayingView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(.horizontal, 72)
+    }
+
+    /// "Continue to <date> at <venue>?" — shown when a show plays out (#906). Nothing plays until Play is clicked.
+    private func postShowPrompt(_ next: ShowSummary) -> some View {
+        HStack(spacing: 12) {
+            Text("Continue to \(next.date) at \(next.where_.isEmpty ? next.artist.name : next.where_)?")
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(colors.textPrimary)
+            Button("Play") {
+                player.dismissPostShowPrompt()
+                Task {
+                    guard let detail = try? await sourceFor(next.artist.backend).show(
+                        artist: next.artist, date: next.date, recordingId: nil
+                    ), !detail.tracks.isEmpty else { return }
+                    player.play(detail: detail, startIndex: 0)
+                }
+            }
+            .buttonStyle(.borderedProminent)
+            .accessibilityIdentifier(AXIdentifiers.nowplayingPostShowPlay)
+            Button("Not now") { player.dismissPostShowPrompt() }
+                .accessibilityIdentifier(AXIdentifiers.nowplayingPostShowDismiss)
+        }
+        .padding(.bottom, 14)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(AXIdentifiers.nowplayingPostShowPrompt)
     }
 
     private var headerText: some View {

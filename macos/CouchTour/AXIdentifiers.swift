@@ -53,6 +53,10 @@ public enum AXIdentifiers {
     public static let nowplayingLinkArtist = "nowplaying.link.artist"
     public static let nowplayingLinkDate = "nowplaying.link.date"
     public static let nowplayingLinkVenue = "nowplaying.link.venue"
+    // Show-ended "Continue to <date> at <venue>?" prompt (#906)
+    public static let nowplayingPostShowPrompt = "nowplaying.post_show_prompt"
+    public static let nowplayingPostShowPlay = "nowplaying.post_show_prompt.play"
+    public static let nowplayingPostShowDismiss = "nowplaying.post_show_prompt.dismiss"
     public static let homeInProgressLinkArtist = "home.inprogress.link.artist"
     public static let homeInProgressLinkDate = "home.inprogress.link.date"
     public static let homeInProgressLinkVenue = "home.inprogress.link.venue"
