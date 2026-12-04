@@ -29,6 +29,24 @@ public struct FavoriteShowSyncRow: Codable, Equatable, Sendable {
     }
 }
 
+extension FavoriteShowSyncRow {
+    /// The summary to navigate to. Prefers the catalog's real `ArtistRef` (its `hasMultipleSources`
+    /// / `hasSets` flags gate the source pickers and set dividers); a stored row only has
+    /// name + slug, so falling back to a bare ref is the offline/unknown-artist case.
+    /// `phish/<date>` opens the phish.in show.
+    public func showSummary(artists: [ArtistRef]) -> ShowSummary {
+        let artist: ArtistRef
+        if artistKey == PHISH.id {
+            artist = PHISH
+        } else if let real = artists.first(where: { $0.backend == .relisten && $0.id == artistKey }) {
+            artist = real
+        } else {
+            artist = ArtistRef(backend: .relisten, id: artistKey, name: artistName)
+        }
+        return ShowSummary(artist: artist, date: date, venue: venue, location: location)
+    }
+}
+
 /// What a caller knows about a show when toggling its heart.
 public struct FavoriteShowRecord: Equatable, Sendable {
     public let artistKey: String

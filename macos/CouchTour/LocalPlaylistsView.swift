@@ -471,12 +471,11 @@ struct LocalPlaylistsView: View {
         } else if let pl = item.accountPlaylist {
             appModel.path.append(.publicPlaylist(pl))
         } else if let fav = item.favoriteShow {
-            // `phish/<date>` rows (migrated Android bookmarks) open the phish.in show.
-            let artist = fav.artistKey == PHISH.id
-                ? PHISH
-                : ArtistRef(backend: .relisten, id: fav.artistKey, name: fav.artistName)
-            appModel.path.append(.show(ShowSummary(
-                artist: artist, date: fav.date, venue: fav.venue, location: fav.location)))
+            // Resolve the real ArtistRef (cached) so multi-source pickers aren't lost.
+            Task {
+                let artists = (try? await RelistenCatalogSource.shared.artists()) ?? []
+                appModel.path.append(.show(fav.showSummary(artists: artists)))
+            }
         } else if let show = item.accountShow {
             appModel.path.append(.show(show))
         } else if let track = item.accountTrack {

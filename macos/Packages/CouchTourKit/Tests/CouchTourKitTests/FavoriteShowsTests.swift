@@ -75,4 +75,16 @@ final class FavoriteShowsTests: XCTestCase {
         let at = store.changedSince(0)[0].updatedAt
         XCTAssertTrue(store.changedSince(at).isEmpty)
     }
+
+    func testShowSummaryResolvesRealArtistRefSoSourcePickersSurvive() {
+        let row = FavoriteShowSyncRow(showKey: "wsp/2000-01-01", artistKey: "wsp", artistName: "WSP",
+                                      date: "2000-01-01", venue: "V", location: "L", updatedAt: 1)
+        let real = ArtistRef(backend: .relisten, id: "wsp", name: "Widespread Panic", hasMultipleSources: true)
+        XCTAssertTrue(row.showSummary(artists: [real]).artist.hasMultipleSources)
+        // Unresolvable (offline / unknown) falls back to the stored name.
+        XCTAssertEqual("WSP", row.showSummary(artists: []).artist.name)
+        let phish = FavoriteShowSyncRow(showKey: "phish/2000-01-01", artistKey: "phish", artistName: "Phish",
+                                        date: "2000-01-01", updatedAt: 1)
+        XCTAssertEqual(PHISH, phish.showSummary(artists: [real]).artist)
+    }
 }
