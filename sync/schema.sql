@@ -92,6 +92,25 @@ CREATE TABLE IF NOT EXISTS favorite_artists (
 CREATE INDEX IF NOT EXISTS favorite_artists_seq ON favorite_artists(groupId, seq);
 CREATE INDEX IF NOT EXISTS favorite_artists_deletedAt_seq ON favorite_artists(deletedAt, groupId, seq);
 
+-- Synced favorite shows (#915). Same tombstone and seq semantics as favorite_artists.
+-- showKey is "<artistKey>/<YYYY-MM-DD>", so one date for two artists is two rows.
+CREATE TABLE IF NOT EXISTS favorite_shows (
+    groupId TEXT NOT NULL REFERENCES groups(id),
+    showKey TEXT NOT NULL,
+    artistKey TEXT NOT NULL,
+    artistName TEXT NOT NULL,
+    date TEXT NOT NULL,
+    venue TEXT,
+    location TEXT,
+    updatedAt INTEGER NOT NULL,
+    deletedAt INTEGER,
+    seq INTEGER NOT NULL,
+    lastWriterDeviceId TEXT,
+    PRIMARY KEY (groupId, showKey)
+);
+CREATE INDEX IF NOT EXISTS favorite_shows_seq ON favorite_shows(groupId, seq);
+CREATE INDEX IF NOT EXISTS favorite_shows_deletedAt_seq ON favorite_shows(deletedAt, groupId, seq);
+
 -- The seq counter itself, one row per group. Allocated with a single
 -- `UPDATE seqs SET next = next + ? WHERE groupId = ? RETURNING next` — D1 has no interactive
 -- transactions, so the counter bump and the row writes it labels both go in one db.batch()

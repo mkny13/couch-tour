@@ -1,13 +1,13 @@
 import { env, createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { beforeEach, describe, expect, test } from "vitest";
-import worker, { applyIncomingChanges, purgeOldTombstones } from "../src/index";
+import worker, { applyIncomingChanges, applyIncomingFavoriteShowChanges, purgeOldTombstones } from "../src/index";
 import { sha256Hex } from "../src/crypto";
 import type { DeviceRow } from "../src/types";
 import schemaSql from "../schema.sql?raw";
 
 // Tables in child-before-parent order, so DROP TABLE never trips a foreign key still
 // pointing at a not-yet-dropped table.
-const TABLES = ["favorite_artists", "progress", "pairings", "devices", "seqs", "groups"];
+const TABLES = ["favorite_shows", "favorite_artists", "progress", "pairings", "devices", "seqs", "groups"];
 
 /**
  * `D1Database.exec()` treats each newline as a separate statement rather than parsing
@@ -930,5 +930,244 @@ describe("#832: token rotation under concurrent requests", () => {
       const followUp = await sync(token, 0, []);
       expect(followUp.status).toBe(200);
     }
+  });
+});
+
+// ---------------------------------------------------------------- favorite shows (#915)
+
+function showChange(overrides: Partial<Record<string, unknown>> = {}): Record<string, unknown> {
+  return {
+    showKey: "billy-strings/2026-11-21",
+    artistKey: "billy-strings",
+    artistName: "Billy Strings",
+    date: "2026-11-21",
+    venue: "Madison Square Garden",
+    location: "New York, NY",
+    updatedAt: 1000,
+    deletedAt: null,
+    ...overrides,
+  };
+}
+
+async function syncShows(
+  token: string,
+  since: number,
+  favoriteShowChanges: Record<string, unknown>[] | undefined
+) {
+  const body: Record<string, unknown> = { since, changes: [] };
+  if (favoriteShowChanges !== undefined) body.favoriteShowChanges = favoriteShowChanges;
+  return call(
+    req("/sync", {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}` },
+      body: JSON.stringify(body),
+    })
+  );
+}
+
+type ShowWire = { showKey: string; deletedAt: number | null; updatedAt: number; venue: string | null };
+
+describe("favorite shows (#915)", () => {
+  test("push on device A is pulled on device B, and a tombstone propagates", async () => {
+    const { tokenA, tokenB } = await pairTwoDevices();
+    const push = await syncShows(tokenA, 0, [showChange()]);
+    expect(push.status).toBe(200);
+
+    const pull = (await (await syncShows(tokenB, 0, [])).json()) as { favoriteShowChanges: ShowWire[] };
+    expect(pull.favoriteShowChanges).toHaveLength(1);
+    expect(pull.favoriteShowChanges[0]).toEqual(showChange());
+
+    await syncShows(tokenA, 0, [showChange({ updatedAt: 2000, deletedAt: 2000 })]);
+    const after = (await (await syncShows(tokenB, 0, [])).json()) as { favoriteShowChanges: ShowWire[] };
+    expect(after.favoriteShowChanges).toHaveLength(1);
+    expect(after.favoriteShowChanges[0]).toMatchObject({ deletedAt: 2000, updatedAt: 2000 });
+  });
+
+  test("an older updatedAt loses last-writer-wins", async () => {
+    const { tokenA, tokenB } = await pairTwoDevices();
+    await syncShows(tokenA, 0, [showChange({ updatedAt: 2000, venue: "New" })]);
+    await syncShows(tokenB, 0, [showChange({ updatedAt: 1500, venue: "Stale", deletedAt: 1500 })]);
+    const body = (await (await syncShows(tokenA, 0, [])).json()) as { favoriteShowChanges: ShowWire[] };
+    expect(body.favoriteShowChanges).toHaveLength(1);
+    expect(body.favoriteShowChanges[0]).toMatchObject({ updatedAt: 2000, venue: "New", deletedAt: null });
+  });
+
+  test("the same date for different artists are independent rows", async () => {
+    const { tokenA } = await pairTwoDevices();
+    await syncShows(tokenA, 0, [
+      showChange(),
+      showChange({ showKey: "phish/2026-11-21", artistKey: "phish", artistName: "Phish" }),
+    ]);
+    await syncShows(tokenA, 0, [showChange({ updatedAt: 3000, deletedAt: 3000 })]);
+    const body = (await (await syncShows(tokenA, 0, [])).json()) as { favoriteShowChanges: ShowWire[] };
+    const byKey = Object.fromEntries(body.favoriteShowChanges.map((r) => [r.showKey, r]));
+    expect(Object.keys(byKey).sort()).toEqual(["billy-strings/2026-11-21", "phish/2026-11-21"]);
+    expect(byKey["billy-strings/2026-11-21"].deletedAt).toBe(3000);
+    expect(byKey["phish/2026-11-21"].deletedAt).toBeNull();
+  });
+
+  test("a request without favoriteShowChanges gets no such field and still syncs other data", async () => {
+    const { tokenA, tokenB } = await pairTwoDevices();
+    await syncShows(tokenA, 0, [showChange()]);
+    await sync(tokenA, 0, [change({ queueKey: "q1" })], [favoriteChange()]);
+
+    const res = await syncShows(tokenB, 0, undefined);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect("favoriteShowChanges" in body).toBe(false);
+    expect((body.changes as unknown[]).length).toBe(1);
+    // Artist-aware request without the show field: artists still work, shows stay absent.
+    const aware = (await (await sync(tokenB, 0, [])).json()) as Record<string, unknown>;
+    expect("favoriteShowChanges" in aware).toBe(false);
+    expect((aware.favoriteArtistChanges as unknown[]).length).toBe(1);
+  });
+
+  test("validation rejects bad input with 400 and field-named errors", async () => {
+    const { tokenA } = await pairTwoDevices();
+    const cases: [Record<string, unknown>, string][] = [
+      [showChange({ date: "2026-1-21", showKey: "billy-strings/2026-1-21" }), "favoriteShowChanges[0].date"],
+      [showChange({ showKey: "phish/2026-11-21" }), "favoriteShowChanges[0].showKey"],
+      [showChange({ showKey: "" }), "favoriteShowChanges[0].showKey"],
+      [showChange({ artistKey: "", showKey: "/2026-11-21" }), "favoriteShowChanges[0].artistKey"],
+      [showChange({ updatedAt: 1.5 }), "favoriteShowChanges[0].updatedAt"],
+      [showChange({ venue: 5 }), "favoriteShowChanges[0].venue"],
+    ];
+    for (const [bad, expected] of cases) {
+      const res = await syncShows(tokenA, 0, [bad]);
+      expect(res.status, expected).toBe(400);
+      expect(((await res.json()) as { error: string }).error).toContain(expected);
+    }
+    const nonArray = await call(
+      req("/sync", {
+        method: "POST",
+        headers: { authorization: `Bearer ${tokenA}` },
+        body: JSON.stringify({ since: 0, changes: [], favoriteShowChanges: "x" }),
+      })
+    );
+    expect(nonArray.status).toBe(400);
+    const tooMany = await syncShows(
+      tokenA,
+      0,
+      Array.from({ length: 501 }, () => showChange())
+    );
+    expect(tooMany.status).toBe(413);
+  });
+
+  test("tombstones older than 180 days are purged", async () => {
+    const { tokenA } = await pairTwoDevices();
+    const device = await deviceRowForToken(tokenA);
+    const now = Date.now();
+    const old = now - 181 * 24 * 60 * 60 * 1000;
+    await syncShows(tokenA, 0, [showChange({ updatedAt: old, deletedAt: old })]);
+    const stats = await purgeOldTombstones(env, now);
+    expect(stats.rowsPurged).toBe(1);
+    const left = await env.DB.prepare("SELECT COUNT(*) as c FROM favorite_shows WHERE groupId = ?")
+      .bind(device.groupId)
+      .first<{ c: number }>();
+    expect(left!.c).toBe(0);
+  });
+});
+
+describe("favorite shows: review fixes (#915)", () => {
+  test("a show written by another device mid-pull does not hide that device's progress", async () => {
+    const { tokenA, tokenB } = await pairTwoDevices();
+    const deviceB = await deviceRowForToken(tokenB);
+    const originalPrepare = env.DB.prepare.bind(env.DB);
+    let injected = false;
+    // Device B pushes progress then a show after A's progress query but before A's show query.
+    (env.DB as any).prepare = (sql: string) => {
+      const stmt = originalPrepare(sql);
+      if (!sql.startsWith("SELECT * FROM favorite_shows")) return stmt;
+      return {
+        bind: (...args: unknown[]) => ({
+          all: async () => {
+            if (!injected) {
+              injected = true;
+              await originalPrepare("UPDATE seqs SET next = next + 2 WHERE groupId = ?").bind(deviceB.groupId).run();
+              const next = (await originalPrepare("SELECT next FROM seqs WHERE groupId = ?")
+                .bind(deviceB.groupId)
+                .first<{ next: number }>())!.next;
+              await originalPrepare(
+                `INSERT INTO progress
+                   (groupId, queueKey, title, subtitle, artUrl, trackIndex, positionMs, trackTitle,
+                    updatedAt, finished, dismissed, artist, deletedAt, seq, lastWriterDeviceId)
+                 VALUES (?, 'late', 't', 's', NULL, 0, 0, 't', 5, 0, 0, 'a', NULL, ?, ?)`
+              ).bind(deviceB.groupId, next - 2, deviceB.id).run();
+              await originalPrepare(
+                `INSERT INTO favorite_shows
+                   (groupId, showKey, artistKey, artistName, date, venue, location, updatedAt, deletedAt, seq, lastWriterDeviceId)
+                 VALUES (?, 'phish/2026-11-21', 'phish', 'Phish', '2026-11-21', NULL, NULL, 5, NULL, ?, ?)`
+              ).bind(deviceB.groupId, next - 1, deviceB.id).run();
+            }
+            return stmt.bind(...args).all();
+          },
+        }),
+      } as unknown as D1PreparedStatement;
+    };
+    let first: { seq: number; changes: { queueKey: string }[] };
+    try {
+      first = (await (await syncShows(tokenA, 0, [])).json()) as typeof first;
+    } finally {
+      env.DB.prepare = originalPrepare;
+    }
+    const second = (await (await syncShows(tokenA, first.seq, [])).json()) as typeof first;
+    const seen = [...first.changes, ...second.changes].map((c) => c.queueKey);
+    expect(seen).toContain("late");
+  });
+
+  test("a stale tombstone cannot overwrite a newer favorite committed after the lookup", async () => {
+    const { tokenA } = await pairTwoDevices();
+    const device = await deviceRowForToken(tokenA);
+    await applyIncomingFavoriteShowChanges(env, device, [showChange({ updatedAt: 500 }) as any], Date.now());
+
+    const originalBatch = env.DB.batch.bind(env.DB);
+    (env.DB as any).batch = async (stmts: D1PreparedStatement[]) => {
+      // Another device's newer favorite lands between our existence lookup and our write.
+      await env.DB.prepare(
+        "UPDATE favorite_shows SET updatedAt = 2000, deletedAt = NULL WHERE groupId = ?"
+      ).bind(device.groupId).run();
+      return originalBatch(stmts);
+    };
+    try {
+      await applyIncomingFavoriteShowChanges(
+        env,
+        device,
+        [showChange({ updatedAt: 1000, deletedAt: 1000 }) as any],
+        Date.now()
+      );
+    } finally {
+      env.DB.batch = originalBatch;
+    }
+    const row = await env.DB.prepare("SELECT updatedAt, deletedAt FROM favorite_shows WHERE groupId = ?")
+      .bind(device.groupId)
+      .first<{ updatedAt: number; deletedAt: number | null }>();
+    expect(row).toEqual({ updatedAt: 2000, deletedAt: null });
+  });
+
+  test("show favorites require auth and never cross groups", async () => {
+    const { tokenA } = await pairTwoDevices();
+    await syncShows(tokenA, 0, [showChange()]);
+
+    const unauth = await call(
+      req("/sync", { method: "POST", body: JSON.stringify({ since: 0, changes: [], favoriteShowChanges: [showChange()] }) })
+    );
+    expect(unauth.status).toBe(401);
+    const bad = await call(
+      req("/sync", {
+        method: "POST",
+        headers: { authorization: "Bearer not-a-token" },
+        body: JSON.stringify({ since: 0, changes: [], favoriteShowChanges: [] }),
+      })
+    );
+    expect(bad.status).toBe(401);
+
+    const other = await pairStart("other-group");
+    const otherPull = (await (await syncShows(other.deviceToken, 0, [])).json()) as { favoriteShowChanges: unknown[] };
+    expect(otherPull.favoriteShowChanges).toEqual([]);
+    // The other group writing the same showKey must not touch group A's row.
+    await syncShows(other.deviceToken, 0, [showChange({ updatedAt: 9000, deletedAt: 9000 })]);
+    const aPull = (await (await syncShows(tokenA, 0, [])).json()) as { favoriteShowChanges: ShowWire[] };
+    expect(aPull.favoriteShowChanges).toHaveLength(1);
+    expect(aPull.favoriteShowChanges[0]).toMatchObject({ updatedAt: 1000, deletedAt: null });
   });
 });
