@@ -306,6 +306,7 @@ struct ShowDetailView: View {
                     )
                 }
                 .buttonStyle(.plain)
+                .accessibilityIdentifier(AXIdentifiers.showPlay)
             }
 
             if let release = detail.summary.externalRelease {
