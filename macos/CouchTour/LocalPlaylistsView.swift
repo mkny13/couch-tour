@@ -11,6 +11,7 @@ struct LocalPlaylistsView: View {
     @EnvironmentObject private var appModel: AppModel
     @EnvironmentObject private var player: Player
     @EnvironmentObject private var likedTracks: LikedTracks
+    @EnvironmentObject private var favoriteShows: FavoriteShows
     @EnvironmentObject private var session: PhishInSession
     @Environment(\.ledgerColors) private var colors
 
@@ -469,6 +470,12 @@ struct LocalPlaylistsView: View {
             appModel.path.append(.localPlaylist(pl))
         } else if let pl = item.accountPlaylist {
             appModel.path.append(.publicPlaylist(pl))
+        } else if let fav = item.favoriteShow {
+            // Resolve the real ArtistRef (cached) so multi-source pickers aren't lost.
+            Task {
+                let artists = (try? await RelistenCatalogSource.shared.artists()) ?? []
+                appModel.path.append(.show(fav.showSummary(artists: artists)))
+            }
         } else if let show = item.accountShow {
             appModel.path.append(.show(show))
         } else if let track = item.accountTrack {
@@ -520,7 +527,8 @@ struct LocalPlaylistsView: View {
     private var items: [LibrarySourceItem] {
         LibrarySources.items(
             playlists: playlists, playlistTracks: playlistTracks, likedTracks: likedTracks.listableRecords,
-            account: account, externalSources: savedExternalSources
+            account: account, externalSources: savedExternalSources,
+            favoriteShows: favoriteShows.active
         )
     }
 

@@ -45,6 +45,7 @@ public enum AXIdentifiers {
     public static let venueRow = "venue.row"
     public static let showDetail = "show.detail"
     public static let showPlay = "show.play"
+    public static let showFavorite = "show.favorite"
 
     // Entity links (#909): `<surface>.link.<entity>`
     public static let playerbarLinkArtist = "playerbar.link.artist"

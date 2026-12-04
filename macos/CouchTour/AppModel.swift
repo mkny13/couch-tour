@@ -28,6 +28,7 @@ final class AppModel: ObservableObject {
     /// volume setting relies on the same fact). Assigned in `init` because the unsandboxed
     /// migration (#345) has to run before any of them read `UserDefaults`.
     let favorites: Favorites
+    let favoriteShows: FavoriteShows
     let likedTracks: LikedTracks
     /// Opened/saved archive.org items and M3U playlists (#882).
     let externalSources: ExternalSourcesStore
@@ -81,6 +82,7 @@ final class AppModel: ObservableObject {
             bundleID: bundleID, appSupportDirName: appSupportDirName, destinationDatabase: databaseURL)
 
         favorites = Favorites()
+        favoriteShows = FavoriteShows()
         likedTracks = LikedTracks()
         externalSources = ExternalSourcesStore()
         playbackSettings = PlaybackSettings()
@@ -93,6 +95,7 @@ final class AppModel: ObservableObject {
         syncSession = SyncSession()
         #endif
         syncSession.favorites = favorites
+        syncSession.favoriteShows = favoriteShows
 
         do {
             progressStore = try ProgressStore(url: databaseURL)

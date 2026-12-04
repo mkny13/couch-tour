@@ -676,6 +676,31 @@ final class SyncSessionTests: XCTestCase {
         XCTAssertTrue(favorites.keys.contains("relisten:wsp"))
     }
 
+    @MainActor
+    func testRequestEncodesFavoriteShowChangesAndPulledTombstoneRemovesFavorite() async throws {
+        try await claim()
+        let shows = FavoriteShows(defaults: UserDefaults(suiteName: suiteName)!)
+        session.favoriteShows = shows
+        shows.toggle(FavoriteShowRecord(artistKey: "billy-strings", artistName: "Billy Strings",
+                                        date: "2026-11-21", venue: nil, location: nil))
+        server.enqueue(#"{"seq":3,"changes":[],"favoriteShowChanges":[{"showKey":"billy-strings/2026-11-21","artistKey":"billy-strings","artistName":"Billy Strings","date":"2026-11-21","venue":null,"location":null,"updatedAt":99999999999999,"deletedAt":99999999999999}]}"#)
+        let gate = DebounceGate()
+        session.sleepForDebounce = { _ in await gate.park() }
+        session.requestDebouncedPush(store, delay: .milliseconds(50))
+        gate.open()
+        await session.pushTask?.value
+
+        let body = server.takeRequest()!.bodyString!
+        XCTAssertTrue(body.contains(#""favoriteShowChanges""#))
+        XCTAssertTrue(body.contains(#""showKey":"billy-strings\/2026-11-21""#) || body.contains(#""showKey":"billy-strings/2026-11-21""#))
+        XCTAssertFalse(shows.contains("billy-strings/2026-11-21"))
+    }
+
+    func testResponseWithoutFavoriteShowChangesDecodes() throws {
+        let r = try JSONDecoder().decode(SyncResponse.self, from: Data(#"{"seq":1,"changes":[]}"#.utf8))
+        XCTAssertTrue(r.favoriteShowChanges.isEmpty)
+    }
+
     // ------------------------------------------------------------------ push chunking
     //
     // The server caps a push at 500 entries because D1 allows only 100 bound parameters per

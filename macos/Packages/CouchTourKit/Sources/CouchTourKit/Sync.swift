@@ -91,6 +91,17 @@ public struct SyncFavoriteArtistWire: Codable, Equatable {
     public let deletedAt: Int64?
 }
 
+public struct SyncFavoriteShowWire: Codable, Equatable {
+    public let showKey: String
+    public let artistKey: String
+    public let artistName: String
+    public let date: String
+    public let venue: String?
+    public let location: String?
+    public let updatedAt: Int64
+    public let deletedAt: Int64?
+}
+
 private struct PairStartRequest: Encodable {
     let deviceName: String
     let platform: String
@@ -130,20 +141,24 @@ private struct SyncRequest: Encodable {
     let since: Int64
     let changes: [SyncProgressWire]
     let favoriteArtistChanges: [SyncFavoriteArtistWire]
+    let favoriteShowChanges: [SyncFavoriteShowWire]
 }
 
 public struct SyncResponse: Decodable {
     public let seq: Int64
     public let changes: [SyncProgressWire]
     public let favoriteArtistChanges: [SyncFavoriteArtistWire]
+    /// Optional on the wire so responses from a Worker predating #915 still decode.
+    public let favoriteShowChanges: [SyncFavoriteShowWire]
 
-    enum CodingKeys: String, CodingKey { case seq, changes, favoriteArtistChanges }
+    enum CodingKeys: String, CodingKey { case seq, changes, favoriteArtistChanges, favoriteShowChanges }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         seq = try c.decode(Int64.self, forKey: .seq)
         changes = try c.decode([SyncProgressWire].self, forKey: .changes)
         favoriteArtistChanges = try c.decodeIfPresent([SyncFavoriteArtistWire].self, forKey: .favoriteArtistChanges) ?? []
+        favoriteShowChanges = try c.decodeIfPresent([SyncFavoriteShowWire].self, forKey: .favoriteShowChanges) ?? []
     }
 }
 
@@ -320,10 +335,13 @@ public enum SyncAPI {
         token: String,
         since: Int64,
         changes: [SyncProgressWire],
-        favoriteArtistChanges: [SyncFavoriteArtistWire] = []
+        favoriteArtistChanges: [SyncFavoriteArtistWire] = [],
+        favoriteShowChanges: [SyncFavoriteShowWire] = []
     ) async throws -> (SyncResponse, String?) {
         let body = try encoder.encode(
-            SyncRequest(since: since, changes: changes, favoriteArtistChanges: favoriteArtistChanges)
+            SyncRequest(
+                since: since, changes: changes, favoriteArtistChanges: favoriteArtistChanges,
+                favoriteShowChanges: favoriteShowChanges)
         )
         let result = try orThrow(try await execute(request(path("sync"), method: "POST", token: token, body: body)))
         return (try decoder.decode(SyncResponse.self, from: result.data), result.rotatedToken)
@@ -360,6 +378,7 @@ public final class SyncTokenStore {
         static let lastSeq = "sync.lastSeq"
         static let lastPushWatermark = "sync.lastPushWatermark"
         static let lastFavoritesPushWatermark = "sync.lastFavoritesPushWatermark"
+        static let lastFavoriteShowsPushWatermark = "sync.lastFavoriteShowsPushWatermark"
         static let lastSyncedAt = "sync.lastSyncedAt"
     }
 
@@ -406,6 +425,12 @@ public final class SyncTokenStore {
         set { defaults.set(Int(newValue), forKey: Key.lastPushWatermark) }
     }
 
+    /// The push watermark for `FavoriteShows.changedSince` (#917), separate from artists'.
+    public var lastFavoriteShowsPushWatermark: Int64 {
+        get { Int64(defaults.integer(forKey: Key.lastFavoriteShowsPushWatermark)) }
+        set { defaults.set(Int(newValue), forKey: Key.lastFavoriteShowsPushWatermark) }
+    }
+
     /// The push watermark for `Favorites.changedSince`.
     public var lastFavoritesPushWatermark: Int64 {
         get { Int64(defaults.integer(forKey: Key.lastFavoritesPushWatermark)) }
@@ -426,6 +451,7 @@ public final class SyncTokenStore {
         defaults.removeObject(forKey: Key.lastSeq)
         defaults.removeObject(forKey: Key.lastPushWatermark)
         defaults.removeObject(forKey: Key.lastFavoritesPushWatermark)
+        defaults.removeObject(forKey: Key.lastFavoriteShowsPushWatermark)
         defaults.removeObject(forKey: Key.lastSyncedAt)
     }
 }
@@ -461,6 +487,8 @@ public final class SyncSession: ObservableObject {
     /// don't pass one (the debounced playback push) still apply pulled favorites; otherwise
     /// they'd advance the shared pull cursor past favorite rows they threw away.
     public var favorites: Favorites?
+    /// Same role as `favorites`, for favorited shows (#917).
+    public var favoriteShows: FavoriteShows?
 
     public init(store: SyncTokenStore = SyncTokenStore()) {
         self.store = store
@@ -504,6 +532,7 @@ public final class SyncSession: ObservableObject {
         store.lastSeq = 0
         store.lastPushWatermark = 0
         store.lastFavoritesPushWatermark = 0
+        store.lastFavoriteShowsPushWatermark = 0
         paired = true
     }
 
@@ -648,12 +677,17 @@ public final class SyncSession: ObservableObject {
         let pendingFavorites = await MainActor.run { favorites?.changedSince(store.lastFavoritesPushWatermark) ?? [] }
         let chunkFavorites = Self.chunkToPushFavorites(pendingFavorites)
         let toPushFavorites = chunkFavorites.map { $0.toWire() }
+        let favoriteShows = self.favoriteShows
+        let pendingShows = await MainActor.run { favoriteShows?.changedSince(store.lastFavoriteShowsPushWatermark) ?? [] }
+        let chunkShows = Self.chunkToPushFavoriteShows(pendingShows)
+        let toPushShows = chunkShows.map { $0.toWire() }
 
         let (response, rotatedToken) = try await SyncAPI.sync(
             token: token,
             since: store.lastSeq,
             changes: toPush,
-            favoriteArtistChanges: toPushFavorites
+            favoriteArtistChanges: toPushFavorites,
+            favoriteShowChanges: toPushShows
         )
         if let rotatedToken {
             store.tokenHost = SyncAPI.baseURL.host
@@ -668,6 +702,7 @@ public final class SyncSession: ObservableObject {
             await MainActor.run { lastPulledProgress = top }
         }
         _ = await MainActor.run { favorites?.applyFromSync(response.favoriteArtistChanges.map { $0.toEntity() }) ?? 0 }
+        _ = await MainActor.run { favoriteShows?.applyFromSync(response.favoriteShowChanges.map { $0.toEntity() }) ?? 0 }
         diagnostics.pulled += response.changes.count
         diagnostics.pushed += toPush.count
         store.lastSeq = response.seq
@@ -677,12 +712,16 @@ public final class SyncSession: ObservableObject {
         if let maxUpdatedAt = toPushFavorites.map({ $0.updatedAt }).max() {
             store.lastFavoritesPushWatermark = maxUpdatedAt
         }
+        if let maxUpdatedAt = toPushShows.map({ $0.updatedAt }).max() {
+            store.lastFavoriteShowsPushWatermark = maxUpdatedAt
+        }
 
         let now = Int64(Date().timeIntervalSince1970 * 1000)
         store.lastSyncedAt = now
         lastSyncedAt = now
 
         return pending.count > chunk.count || pendingFavorites.count > chunkFavorites.count
+            || pendingShows.count > chunkShows.count
     }
 
     /// How many rows one push may carry. Deliberately under the server's own 500-entry cap
@@ -706,6 +745,15 @@ public final class SyncSession: ObservableObject {
         guard let lastAt = capped.last?.updatedAt else { return Array(capped) }
         // Only trim when the run actually continues past the cut; otherwise the boundary
         // already falls between two distinct timestamps and the full batch is safe to send.
+        guard pending[maxPushBatch].updatedAt == lastAt else { return Array(capped) }
+        let trimmed = capped.prefix { $0.updatedAt != lastAt }
+        return trimmed.isEmpty ? Array(pending.prefix { $0.updatedAt == lastAt }) : Array(trimmed)
+    }
+
+    static func chunkToPushFavoriteShows(_ pending: [FavoriteShowSyncRow]) -> [FavoriteShowSyncRow] {
+        guard pending.count > maxPushBatch else { return pending }
+        let capped = pending.prefix(maxPushBatch)
+        guard let lastAt = capped.last?.updatedAt else { return Array(capped) }
         guard pending[maxPushBatch].updatedAt == lastAt else { return Array(capped) }
         let trimmed = capped.prefix { $0.updatedAt != lastAt }
         return trimmed.isEmpty ? Array(pending.prefix { $0.updatedAt == lastAt }) : Array(trimmed)
@@ -782,4 +830,20 @@ private extension SyncFavoriteArtistWire {
 /// because `didBecomeActiveNotification` already syncs the moment the user comes back.
 public enum PeriodicSyncPolicy {
     public static func shouldSync(appIsActive: Bool) -> Bool { appIsActive }
+}
+
+private extension FavoriteShowSyncRow {
+    func toWire() -> SyncFavoriteShowWire {
+        SyncFavoriteShowWire(
+            showKey: showKey, artistKey: artistKey, artistName: artistName, date: date,
+            venue: venue, location: location, updatedAt: updatedAt, deletedAt: deletedAt)
+    }
+}
+
+private extension SyncFavoriteShowWire {
+    func toEntity() -> FavoriteShowSyncRow {
+        FavoriteShowSyncRow(
+            showKey: showKey, artistKey: artistKey, artistName: artistName, date: date,
+            venue: venue, location: location, updatedAt: updatedAt, deletedAt: deletedAt)
+    }
 }

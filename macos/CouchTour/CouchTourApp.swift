@@ -35,6 +35,7 @@ struct CouchTourApp: App {
             .environmentObject(appModel)
             .environmentObject(player)
             .environmentObject(appModel.favorites)
+            .environmentObject(appModel.favoriteShows)
             .environmentObject(appModel.likedTracks)
             .environmentObject(appModel.externalSources)
             .environmentObject(appModel.playbackSettings)
