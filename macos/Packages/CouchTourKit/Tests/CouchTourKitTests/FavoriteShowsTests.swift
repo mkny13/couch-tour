@@ -52,6 +52,24 @@ final class FavoriteShowsTests: XCTestCase {
         XCTAssertTrue(store.contains("phish/2026-11-21"))
     }
 
+    func testToggleInvokesLocalChangeCallback() {
+        let store = FavoriteShows(defaults: defaults)
+        var count = 0
+        store.onLocalChange = { count += 1 }
+        store.toggle(record())
+        XCTAssertEqual(1, count)
+    }
+
+    func testApplyFromSyncDoesNotInvokeLocalChangeCallback() {
+        let store = FavoriteShows(defaults: defaults)
+        var count = 0
+        store.onLocalChange = { count += 1 }
+        let row = FavoriteShowSyncRow(showKey: "phish/2026-11-21", artistKey: "phish", artistName: "Phish",
+                                      date: "2026-11-21", updatedAt: 10)
+        XCTAssertEqual(1, store.applyFromSync([row]))
+        XCTAssertEqual(0, count)
+    }
+
     func testApplyFromSyncLastWriterWins() {
         let store = FavoriteShows(defaults: defaults)
         func row(_ at: Int64, deleted: Int64? = nil) -> FavoriteShowSyncRow {
