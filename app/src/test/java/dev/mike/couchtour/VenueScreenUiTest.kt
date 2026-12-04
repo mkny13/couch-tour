@@ -24,7 +24,7 @@ class VenueScreenUiTest {
     private val servers = CatalogServers(
         relisten = mapOf(
             "/v3/artists" to """[{"uuid":"gd","slug":"grateful-dead","name":"Grateful Dead","show_count":3}]""",
-            "/v3/artists/grateful-dead/venues" to """[{"uuid":"v1","name":"The Fillmore","location":"San Francisco, CA"}]""",
+            "/v2/artists/grateful-dead/venues" to """[{"uuid":"v1","name":"The Fillmore","location":"San Francisco, CA"}]""",
             "/v3/artists/grateful-dead/venues/v1" to """{"name":"The Fillmore","shows":[
                 {"display_date":"1969-02-27","venue":{"name":"The Fillmore","location":"San Francisco, CA"}},
                 {"display_date":"1971-04-26","venue":{"name":"The Fillmore","location":"San Francisco, CA"}}]}""",

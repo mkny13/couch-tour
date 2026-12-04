@@ -449,8 +449,10 @@ object RelistenApi {
     suspend fun song(artistIdOrSlug: String, songUuid: String): RelistenSliceWithShows =
         json.decodeFromString(get(path("v3", "artists", artistIdOrSlug, "songs", songUuid).build()))
 
+    /** v2, not v3: the v3 list route 404s live (only `/v3/.../venues/{uuid}` exists), while
+     *  v2 returns the same uuid/name/location entries. */
     suspend fun venues(artistIdOrSlug: String): List<RelistenVenueListItem> =
-        json.decodeFromString(get(path("v3", "artists", artistIdOrSlug, "venues").build()))
+        json.decodeFromString(get(path("v2", "artists", artistIdOrSlug, "venues").build()))
 
     suspend fun venue(artistIdOrSlug: String, venueUuid: String): RelistenSliceWithShows =
         json.decodeFromString(get(path("v3", "artists", artistIdOrSlug, "venues", venueUuid).build()))

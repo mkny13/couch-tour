@@ -47,7 +47,7 @@ class VenueShowsTest {
     fun `merges artists newest first and reports a partial failure`() = runBlocking {
         servers(
             relisten = mapOf(
-                "/v3/artists/grateful-dead/venues" to venuesJson,
+                "/v2/artists/grateful-dead/venues" to venuesJson,
                 "/v3/artists/grateful-dead/venues/v1" to
                     """{"name":"The Fillmore","shows":[{"display_date":"1969-02-27","venue":{"name":"The Fillmore","location":"San Francisco, CA"}},{"display_date":"1971-04-26"}]}""",
                 // jerry-garcia-band: no fixture -> 404 -> failure
@@ -71,7 +71,7 @@ class VenueShowsTest {
         val withFav = venueArtists(setOf(gd.key, "relisten:phish", PHISH.key), listOf(gd), gd)
         assertEquals(listOf(gd.key, PHISH.key), withFav.map { it.key })
         servers(relisten = mapOf(
-            "/v3/artists/grateful-dead/venues" to venuesJson,
+            "/v2/artists/grateful-dead/venues" to venuesJson,
             "/v3/artists/grateful-dead/venues/v1" to """{"name":"x","shows":[{"display_date":"1969-02-27"}]}""",
         ))
         val r = loadVenueShows("Fillmore", null, artists)
