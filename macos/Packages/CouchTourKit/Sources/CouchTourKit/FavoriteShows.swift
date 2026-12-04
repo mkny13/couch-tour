@@ -76,6 +76,10 @@ public final class FavoriteShows: ObservableObject {
     @Published public private(set) var active: [FavoriteShowSyncRow]
     private var rows: [String: FavoriteShowSyncRow]
 
+    /// Fires after a local `toggle` so the app can push right away instead of waiting for the
+    /// timer or reactivation. Deliberately not fired from `applyFromSync` (that would loop pull→push).
+    public var onLocalChange: (() -> Void)?
+
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         var loaded: [FavoriteShowSyncRow] = []
@@ -103,6 +107,7 @@ public final class FavoriteShows: ObservableObject {
             showKey: key, artistKey: record.artistKey, artistName: record.artistName, date: record.date,
             venue: record.venue, location: record.location, updatedAt: now, deletedAt: removing ? now : nil)
         refresh()
+        onLocalChange?()
     }
 
     public func changedSince(_ since: Int64) -> [FavoriteShowSyncRow] {
