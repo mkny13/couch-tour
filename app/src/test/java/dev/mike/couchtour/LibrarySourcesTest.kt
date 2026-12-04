@@ -8,58 +8,24 @@ import org.junit.Test
 class LibrarySourcesTest {
 
     @Test
-    fun `savedShowItems on show key yields YYYY-MM-DD title`() {
-        val items = savedShowItems(setOf("show:1997-11-17"))
+    fun `favoriteShowItems renders artist, date and venue without refetching`() {
+        val rec = FavoriteShowRecord.of("billy-strings", "Billy Strings", "2026-11-21", "Ryman", "Nashville, TN")
+            .copy(updatedAt = 42)
+        val items = favoriteShowItems(listOf(rec))
         assertEquals(1, items.size)
-        assertEquals("1997-11-17", items[0].title)
-        assertEquals("Saved show", items[0].subtitle)
+        assertEquals("Billy Strings 2026-11-21", items[0].title)
+        assertEquals("Ryman, Nashville, TN", items[0].subtitle)
         assertEquals("SHOW", items[0].badge)
+        assertEquals("billy-strings/2026-11-21", items[0].rawKey)
+        assertEquals(LibraryTarget.RelistenShow("billy-strings", "2026-11-21"), items[0].target)
+        assertEquals(42L, items[0].addedAt)
+    }
+
+    @Test
+    fun `favoriteShowItems routes phish rows to the phish_in show`() {
+        val items = favoriteShowItems(listOf(FavoriteShowRecord.of("phish", "Phish", "1997-11-17")))
         assertEquals(LibraryTarget.Show("1997-11-17"), items[0].target)
-        assertEquals(null, items[0].addedAt)
-        assertFalse(items[0].title.contains("show:"))
-    }
-
-    @Test
-    fun `savedShowItems on relisten key yields date and not raw key`() {
-        val raw = "relisten:grateful-dead/1977-05-08/abc-123"
-        val items = savedShowItems(setOf(raw))
-        assertEquals(1, items.size)
-        assertEquals("1977-05-08", items[0].title)
-        assertEquals("Saved show", items[0].subtitle)
-        assertEquals("SHOW", items[0].badge)
-        assertFalse("Title must not contain relisten: prefix", items[0].title.contains("relisten:"))
-        assertEquals(
-            LibraryTarget.Recording(RecordingId("grateful-dead", "1977-05-08", "abc-123")),
-            items[0].target
-        )
-    }
-
-    @Test
-    fun `savedShowItems on bare date yields date`() {
-        val items = savedShowItems(setOf("1997-11-17"))
-        assertEquals(1, items.size)
-        assertEquals("1997-11-17", items[0].title)
-        assertEquals(LibraryTarget.Show("1997-11-17"), items[0].target)
-    }
-
-    @Test
-    fun `savedShowItems drops non-show queue keys and garbage without producing relisten titles`() {
-        val badKeys = setOf(
-            "playlist:foo",
-            "local-playlist:abc",
-            "youtube:vid123",
-            "garbage",
-            "",
-            "relisten:invalid/recording",
-            "show:invalid-date"
-        )
-        val items = savedShowItems(badKeys)
-        assertEquals(0, items.size)
-        for (item in items) {
-            assertFalse(item.title.contains("relisten:"))
-            assertFalse(item.title.contains("show:"))
-            assertFalse(item.title.contains("playlist:"))
-        }
+        assertEquals("Favorite show", items[0].subtitle)
     }
 
     @Test

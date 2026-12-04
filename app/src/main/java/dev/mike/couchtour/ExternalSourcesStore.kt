@@ -39,7 +39,7 @@ fun externalQueueKey(ref: ExternalSourceRef): String = when (ref) {
 }
 
 /**
- * Opened and saved external sources in SharedPreferences JSON, like [SavedShows] — a handful of
+ * Opened and saved external sources in SharedPreferences JSON, like [FavoriteShows] — a handful of
  * rows, so no Room migration (`Progress` already carries the display fields, D31). Every open
  * upserts so `m3u:` resume can find its URL; `saved` decides whether it shows in the Library.
  */

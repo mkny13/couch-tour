@@ -618,6 +618,35 @@ class SyncSessionTest {
     }
 
     @Test
+    fun `sync pushes favorite shows and applies a pulled tombstone`() = runBlocking {
+        claim()
+        ApplicationProvider.getApplicationContext<Context>()
+            .getSharedPreferences("favorite_shows", Context.MODE_PRIVATE).edit().clear().commit()
+        FavoriteShows.init(ApplicationProvider.getApplicationContext())
+        FavoriteShows.applyFromSync(listOf(FavoriteShowRecord.of("moe", "moe.", "2026-01-01").copy(updatedAt = 1)))
+        FavoriteShows.toggle(FavoriteShowRecord.of("billy-strings", "Billy Strings", "2026-11-21", "Ryman", null))
+        enqueue(
+            """{"seq":2,"changes":[],"favoriteShowChanges":[{"showKey":"moe/2026-01-01","artistKey":"moe",""" +
+                """"artistName":"moe.","date":"2026-01-01","venue":null,"location":null,""" +
+                """"updatedAt":9000000000000,"deletedAt":9000000000000}]}"""
+        )
+
+        SyncSession.sync(db.progressDao())
+
+        val pushed = server.takeRequest().body.readUtf8()
+        assertTrue(pushed.contains(""""favoriteShowChanges":["""))
+        assertTrue(pushed.contains(""""showKey":"billy-strings/2026-11-21""""))
+        assertTrue(pushed.contains(""""venue":"Ryman""""))
+        assertFalse(FavoriteShows.contains("moe/2026-01-01"))
+        assertTrue(FavoriteShows.contains("billy-strings/2026-11-21"))
+
+        // Watermark advanced: the already-pushed show is not sent again.
+        enqueue("""{"seq":2,"changes":[]}""")
+        SyncSession.sync(db.progressDao())
+        assertFalse(server.takeRequest().body.readUtf8().contains("billy-strings/2026-11-21"))
+    }
+
+    @Test
     fun `sync applies pulled rows into the local database`() = runBlocking {
         claim()
         enqueue(

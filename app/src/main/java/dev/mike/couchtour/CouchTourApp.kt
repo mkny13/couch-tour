@@ -19,7 +19,7 @@ class CouchTourApp : Application() {
         HeuristicMatches.init(this)
         Favorites.init(this)
         LikedTracks.init(this)
-        SavedShows.init(this)
+        FavoriteShows.init(this)
         ExternalSourcesStore.init(this)
         PlaybackSettings.init(this)
         ThemeSettings.init(this)
