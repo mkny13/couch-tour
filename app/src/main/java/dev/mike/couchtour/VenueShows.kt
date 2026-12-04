@@ -45,7 +45,7 @@ internal fun <T> pickVenueMatches(
 ): List<T> {
     val target = normalizeVenueName(name)
     val byName = entries.filter { nameOf(it)?.let(::normalizeVenueName) == target }
-    if (byName.size < 2 || location.isNullOrBlank()) return byName
+    if (location.isNullOrBlank()) return byName
     val wantLoc = normalizeVenueName(location)
     if (wantLoc.isEmpty()) return byName
     val byLoc = byName.filter { entry ->
@@ -53,7 +53,7 @@ internal fun <T> pickVenueMatches(
             loc.isNotEmpty() && (loc.contains(wantLoc) || wantLoc.contains(loc))
         } == true
     }
-    return byLoc.ifEmpty { byName }
+    return if (byLoc.isEmpty() && byName.size == 1) emptyList() else byLoc.ifEmpty { byName }
 }
 
 data class VenueShowsResult(
