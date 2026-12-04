@@ -35,6 +35,9 @@ public enum Route: Hashable {
     /// A pasted archive.org item or M3U playlist (#882). `title` is the crumb: the route has
     /// to name itself before the fetch that finds the real title has finished.
     case externalSource(ExternalSourceRef, title: String)
+    /// Shows by favorite artists at one venue (#907). Nothing links here yet; #905's macOS link
+    /// sub-issue does.
+    case venue(VenueRef)
 
     /// This route's own segment of the breadcrumb — and, via the trail's last element, the
     /// screen name a feedback issue is filed against (`FeedbackButton`). A show's date or an
@@ -53,6 +56,7 @@ public enum Route: Hashable {
         case .localPlaylist(let playlist): return playlist.name
         case .youtube(let video): return video.title
         case .externalSource(_, let title): return title
+        case .venue(let venue): return venue.name
         }
     }
 }

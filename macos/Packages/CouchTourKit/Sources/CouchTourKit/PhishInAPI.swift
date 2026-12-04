@@ -280,6 +280,29 @@ struct ShowsPage: Decodable {
 
 // -------------------------------------------------------------------- auth (#57)
 
+public struct PhishInVenue: Decodable, Equatable {
+    public let slug: String
+    public let name: String
+    public let location: String?
+
+    public init(slug: String, name: String, location: String? = nil) {
+        self.slug = slug
+        self.name = name
+        self.location = location
+    }
+}
+
+struct PhishInVenuesPage: Decodable {
+    let venues: [PhishInVenue]
+
+    enum CodingKeys: String, CodingKey { case venues }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        venues = try c.decodeIfPresent([PhishInVenue].self, forKey: .venues) ?? []
+    }
+}
+
 struct TracksPage: Decodable {
     let tracks: [Track]
 
@@ -418,6 +441,25 @@ public enum PhishInAPI {
         ]
         let page = try decoder.decode(ShowsPage.self, from: try await get(components.url!))
         return page.shows
+    }
+
+    /// phish.in's venue list, for matching a venue by name across backends (#907).
+    public static func venues() async throws -> [PhishInVenue] {
+        var components = path("venues")
+        components.queryItems = [URLQueryItem(name: "per_page", value: "1000")]
+        return try decoder.decode(PhishInVenuesPage.self, from: try await get(components.url!)).venues
+    }
+
+    /// Every show at one venue, newest first.
+    public static func showsForVenue(slug: String) async throws -> [Show] {
+        var components = path("shows")
+        components.queryItems = [
+            URLQueryItem(name: "venue_slug", value: slug),
+            URLQueryItem(name: "audio_status", value: "complete_or_partial"),
+            URLQueryItem(name: "sort", value: "date:desc"),
+            URLQueryItem(name: "per_page", value: "1000"),
+        ]
+        return try decoder.decode(ShowsPage.self, from: try await get(components.url!)).shows
     }
 
     /// The archive-wide top-by-likes list (Home's Discover shelf, #834), matching Android's
