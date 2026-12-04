@@ -44,6 +44,21 @@ class VenueShowsTest {
     }
 
     @Test
+    fun `location matches with or without a country suffix`() {
+        data class V(val n: String, val l: String?)
+        val vs = listOf(
+            V("Fillmore West", "San Francisco, CA"),
+            V("Fillmore West", "San Francisco, CA, USA"),
+            V("Fillmore West", "Denver, CO"),
+            V("Fillmore West", null),
+            V("Fillmore West", ""),
+        )
+        val expected = vs.take(2)
+        assertEquals(expected, pickVenueMatches(vs, "Fillmore West", "San Francisco, CA", { it.n }, { it.l }))
+        assertEquals(expected, pickVenueMatches(vs, "Fillmore West", "San Francisco, CA, USA", { it.n }, { it.l }))
+    }
+
+    @Test
     fun `merges artists newest first and reports a partial failure`() = runBlocking {
         servers(
             relisten = mapOf(
