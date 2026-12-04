@@ -148,7 +148,10 @@ final class CouchTourUITests: XCTestCase {
             let native = app.buttons["Play phish.in fixture"]
             XCTAssertTrue(native.waitForExistence(timeout: 10))
             native.click()
-            XCTAssertTrue(like.waitForExistence(timeout: 10), "Native track should show the heart")
+            if !like.waitForExistence(timeout: 10) {
+                print("AXDUMP-BEGIN\n\(app.debugDescription)\nAXDUMP-END")
+                XCTFail("Native track should show the heart")
+            }
 
             let play = app.buttons["externalsource.play"]
             XCTAssertTrue(play.waitForExistence(timeout: 10))
@@ -160,11 +163,20 @@ final class CouchTourUITests: XCTestCase {
 
     func testHomeShowsLoadingSpinnerUntilLoaded() {
         app.terminate()
+        // setUp launches the harness; the spinner lives on the real Home screen.
+        app.launchEnvironment.removeValue(forKey: "COUCHTOUR_UI_TEST_MODE")
         app.launchEnvironment["COUCHTOUR_UI_TEST_HOME_LOADING"] = "1"
         app.launch()
 
+        let homeNav = app.descendants(matching: .any)["sidebar.nav.home"].firstMatch
+        XCTAssertTrue(homeNav.waitForExistence(timeout: 10), "sidebar.nav.home not present after launch")
+        homeNav.click()
+
         let spinner = app.descendants(matching: .any)["home.loading"].firstMatch
-        XCTAssertTrue(spinner.waitForExistence(timeout: 10), "Home should show a spinner while loading")
+        if !spinner.waitForExistence(timeout: 10) {
+            print("AXDUMP-BEGIN\n\(app.debugDescription)\nAXDUMP-END")
+            XCTFail("Home should show a spinner while loading")
+        }
     }
 
     func testArtistsScreenExposesArtistsList() {
@@ -374,7 +386,9 @@ final class CouchTourUITests: XCTestCase {
 
         let chip = app.descendants(matching: .any)["home.next_tour_stops.chip.phishin.phish"].firstMatch
         XCTAssertTrue(chip.waitForExistence(timeout: 10), "Next stop chip not found in home.next_tour_stops")
-        chip.click()
+        // The chip's artist, date and venue are links of their own (#909), so a centre click can
+        // land on one; the row's empty trailing area is the part that opens the show.
+        chip.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)).click()
 
         let showDetail = app.descendants(matching: .any)["show.detail"].firstMatch
         if !showDetail.waitForExistence(timeout: 10) {

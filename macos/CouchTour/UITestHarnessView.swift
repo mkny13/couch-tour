@@ -162,6 +162,9 @@ struct UITestHarnessView: View {
 private struct ExternalRailHarnessView: View {
     @StateObject private var player = Player(progressStore: nil, syncSession: nil)
     @StateObject private var store = ExternalSourcesStore(defaults: UserDefaults(suiteName: "dev.mike.couchtour.uitest-external")!)
+    // PlayerRailView reads AppModel (entity links, #924) and TrackLikeButton reads the phish.in
+    // session and liked tracks; a missing environment object crashes the app on first render.
+    @StateObject private var appModel = AppModel()
 
     private var ref: ExternalSourceRef {
         ProcessInfo.processInfo.environment["COUCHTOUR_UI_TEST_SOURCE"] == "archive"
@@ -194,6 +197,9 @@ private struct ExternalRailHarnessView: View {
         }
         .environmentObject(player)
         .environmentObject(store)
+        .environmentObject(appModel)
+        .environmentObject(appModel.phishInSession)
+        .environmentObject(appModel.likedTracks)
     }
 }
 
