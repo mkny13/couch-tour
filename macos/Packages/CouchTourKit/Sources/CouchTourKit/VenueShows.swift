@@ -61,11 +61,22 @@ public enum VenueShows {
             for await outcome in group { all.append(outcome) }
             return all
         }
-        let shows = outcomes.flatMap { $0.1 ?? [] }.sorted {
-            $0.date != $1.date ? $0.date > $1.date : $0.artist.name < $1.artist.name
+        // Not named `shows`: that shadows the static helper below and the hosted Xcode
+        // reports a circular reference; explicit types also keep the type-checker fast.
+        var merged: [ShowSummary] = []
+        for outcome in outcomes { merged.append(contentsOf: outcome.1 ?? []) }
+        merged.sort { (a: ShowSummary, b: ShowSummary) -> Bool in
+            if a.date != b.date { return a.date > b.date }
+            return a.artist.name < b.artist.name
         }
-        let failed = artists.filter { a in outcomes.contains { $0.0.key == a.key && $0.1 == nil } }
-        return VenueShowsResult(shows: shows, failedArtists: failed)
+        var failed: [ArtistRef] = []
+        for artist in artists {
+            let loaded: Bool = outcomes.contains { (o: (ArtistRef, [ShowSummary]?)) -> Bool in
+                o.0.key == artist.key && o.1 != nil
+            }
+            if !loaded { failed.append(artist) }
+        }
+        return VenueShowsResult(shows: merged, failedArtists: failed)
     }
 
     /// Same-named venues are narrowed by location only when that leaves something; otherwise
