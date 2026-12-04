@@ -56,6 +56,16 @@ final class NavigationTests: XCTestCase {
         XCTAssertEqual(routes(for: .artist(wsp)), [.artists, .artist(wsp)])
     }
 
+    func testPlayerBarVenueRouteWalksUpThroughItsArtist() {
+        let venue = VenueRef(name: "Madison Square Garden", location: "New York, NY", artist: dead)
+        XCTAssertEqual(routes(for: .venue(venue)), [.artists, .artist(dead), .venue(venue)])
+    }
+
+    func testPlayerBarVenueRouteWithoutAnArtistLandsUnderArtists() {
+        let venue = VenueRef(name: "The Fillmore")
+        XCTAssertEqual(routes(for: .venue(venue)), [.artists, .venue(venue)])
+    }
+
     // ---------------------------------------------------------------- identity
 
     /// The stack diffs by `Hashable` identity, so two routes of the same kind for different

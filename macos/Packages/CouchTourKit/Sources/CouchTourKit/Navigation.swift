@@ -81,5 +81,10 @@ public func routes(for destination: PlayerBarDestination) -> [Route] {
         return [.artists, .artist(artist)]
     case .show(let show):
         return [.artists, .artist(show.artist), .show(show)]
+    case .venue(let venue):
+        // The venue page lists shows by favorite artists, so the artist level above it is only
+        // synthesized when the click came from one artist's slice.
+        if let artist = venue.artist { return [.artists, .artist(artist), .venue(venue)] }
+        return [.artists, .venue(venue)]
     }
 }
