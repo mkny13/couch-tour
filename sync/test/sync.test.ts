@@ -1023,6 +1023,9 @@ describe("favorite shows (#915)", () => {
     const aware = (await (await sync(tokenB, 0, [])).json()) as Record<string, unknown>;
     expect("favoriteShowChanges" in aware).toBe(false);
     expect((aware.favoriteArtistChanges as unknown[]).length).toBe(1);
+
+    const showAware = (await (await syncShows(tokenB, 0, [])).json()) as { favoriteShowChanges: ShowWire[] };
+    expect(showAware.favoriteShowChanges).toEqual([showChange()]);
   });
 
   test("validation rejects bad input with 400 and field-named errors", async () => {
