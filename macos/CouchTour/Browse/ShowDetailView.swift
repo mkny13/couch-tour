@@ -321,6 +321,11 @@ struct ShowDetailView: View {
                 likedByUser: detail.summary.likedByUser
             )
 
+            // Local heart for Relisten shows (#917), where ShowLikeButton hides itself.
+            if detail.summary.id == 0 {
+                FavoriteShowButton(summary: detail.summary)
+            }
+
             // Add to Playlist — the whole show (#148), not just its first track the way
             // this used to. Individual tracks add themselves from their own dots menus.
             AddToPlaylistButton {
