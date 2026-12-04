@@ -43,6 +43,9 @@ struct CouchTourApp: App {
             .environmentObject(appModel.phishInSession)
             .preferredColorScheme(appModel.themeSettings.themeMode.colorScheme)
         }
+        // The Home next-stop row needs ~900pt for artist, date and venue; on a small default
+        // window (hosted CI runners) the links were clipped and XCUITest reported them not hittable.
+        .defaultSize(width: 1280, height: 800)
         .commands {
             commands
         }
