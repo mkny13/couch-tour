@@ -904,9 +904,22 @@ class SyncNowPlayingTest {
     private lateinit var server: MockWebServer
     private lateinit var app: Application
     private lateinit var db: PhishInDb
+    private val catalog = CatalogServers(
+        phishIn = mapOf(
+            "/shows/1997-11-17" to """{
+                "date":"1997-11-17","venue_name":"Hampton Coliseum","audio_status":"complete",
+                "tracks":[
+                    {"id":1,"title":"Intro","position":1,"duration":600000,"audio_status":"complete","mp3_url":"https://example.invalid/1.mp3"},
+                    {"id":2,"title":"Free","position":2,"duration":600000,"audio_status":"complete","mp3_url":"https://example.invalid/2.mp3"},
+                    {"id":3,"title":"Tweezer","position":3,"duration":600000,"audio_status":"complete","mp3_url":"https://example.invalid/3.mp3"}
+                ]
+            }""",
+        ),
+    )
 
     @Before
     fun setUp() {
+        catalog.start()
         app = ApplicationProvider.getApplicationContext<Application>()
         server = MockWebServer()
         server.start()
@@ -921,6 +934,7 @@ class SyncNowPlayingTest {
     fun tearDown() {
         db.close()
         server.shutdown()
+        catalog.shutdown()
         SyncSession.unlink()
         SyncApi.baseUrl = "https://couch-tour-sync.mkastellec.workers.dev".toHttpUrl()
     }
@@ -970,6 +984,56 @@ class SyncNowPlayingTest {
         assertEquals("Tweezer", state.trackTitle)
         assertEquals(9000L, state.positionMs)
         assertFalse(state.isPlaying)
+        // The real queue is loaded, not a stand-in: Play must have the whole show to play.
+        assertEquals(3, fake.mediaItemCount)
+        assertEquals(2, fake.currentMediaItemIndex)
+    }
+
+    @Test
+    fun `pull finishing before the controller connects still reaches Now Playing`() {
+        enqueuePulledRow()
+        runBlocking { SyncSession.sync(db.progressDao()) }
+
+        val vm = playerViewModelForTest()
+        val fake = FakePlayer()
+        vm.attach(fake) // connects after the pull
+
+        waitUntilNowPlayingMatches(vm, "show:1997-11-17")
+        assertEquals("Tweezer", vm.state.value.trackTitle)
+    }
+
+    @Test
+    fun `buffering toward play counts as active so a pull leaves it alone`() {
+        val fake = FakePlayer()
+        fake.setMediaItems(listOf(mediaItem("Old Track")), 0, 0L)
+        fake.setPlayWhenReady(true)
+        val vm = playerViewModelForTest()
+        vm.attach(fake)
+        val remote = Progress(
+            queueKey = "show:1997-11-17", title = "t", subtitle = "s", artUrl = null,
+            trackIndex = 2, positionMs = 9000, trackTitle = "Tweezer", updatedAt = 5000, artist = "Phish",
+        )
+        assertFalse(vm.shouldApplyRemoteProgress(true, "show:other", 0, 0L, remote))
+        assertTrue(vm.shouldApplyRemoteProgress(false, "show:other", 0, 0L, remote))
+        // Same show already loaded where the remote says: nothing to do; moved: refresh.
+        assertFalse(vm.shouldApplyRemoteProgress(false, remote.queueKey, 2, 9500L, remote))
+        assertTrue(vm.shouldApplyRemoteProgress(false, remote.queueKey, 2, 60_000L, remote))
+        assertTrue(vm.shouldApplyRemoteProgress(false, remote.queueKey, 1, 9000L, remote))
+    }
+
+    @Test
+    fun `pulled row older than a local In Progress row surfaces the local top row`() {
+        runBlocking {
+            db.progressDao().put(
+                Progress(
+                    queueKey = "show:1998-01-01", title = "1998-01-01", subtitle = "x", artUrl = null,
+                    trackIndex = 0, positionMs = 1, trackTitle = "Local", updatedAt = 9_000, artist = "Phish",
+                ),
+            )
+            enqueuePulledRow() // updatedAt 5000, older than the local row
+            SyncSession.sync(db.progressDao())
+        }
+        assertEquals("show:1998-01-01", SyncSession.lastPulledProgress.value!!.queueKey)
     }
 
     @Test
@@ -997,6 +1061,7 @@ class SyncNowPlayingTest {
         assertTrue(after.isPlaying)
         assertEquals("Old Track", after.trackTitle)
         assertNull(after.queueKey)
+        assertEquals(1, fake.mediaItemCount)
         // Sync surfaced the pulled row (In Progress would update), but Now Playing is untouched.
         assertEquals("show:1997-11-17", SyncSession.lastPulledProgress.value!!.queueKey)
     }

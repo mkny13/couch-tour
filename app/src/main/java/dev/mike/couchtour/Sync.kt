@@ -696,12 +696,12 @@ object SyncSession {
         }
 
         response.changes.forEach { progressDao.put(it.toEntity()) }
-        // Surface the most-recent pulled live row so the player layer can refresh Now Playing.
-        response.changes
-            .map { it.toEntity() }
-            .filter { it.deletedAt == null && !it.finished && !it.dismissed }
-            .maxByOrNull { it.updatedAt }
-            ?.let { _lastPulledProgress.value = it }
+        // Surface the row Home's In Progress list now shows first, not just the best pulled
+        // one: a pulled row older than another local row must not make Now Playing disagree
+        // with In Progress (D364).
+        if (response.changes.isNotEmpty()) {
+            progressDao.mostRecentInProgress()?.let { _lastPulledProgress.value = it }
+        }
         Favorites.applyFromSync(response.favoriteArtistChanges.map { it.toEntity() })
         store.lastSeq = response.seq
         if (toPush.isNotEmpty()) store.lastPushWatermark = toPush.maxOf { it.updatedAt }
