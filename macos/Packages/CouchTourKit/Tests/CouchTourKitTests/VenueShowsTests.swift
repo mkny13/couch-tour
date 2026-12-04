@@ -46,6 +46,16 @@ final class VenueShowsTests: XCTestCase {
         XCTAssertTrue(result.failedArtists.isEmpty)
     }
 
+    /// `/v3/artists/{slug}/venues` 404s in production; only the `/v2` list exists (the `/v3`
+    /// per-venue detail does work).
+    func testRelistenVenueListUsesTheV2Endpoint() async {
+        relistenVenue("goose", uuid: "g1", name: "Fillmore", dates: ["2019-05-01"])
+        _ = await VenueShows.load(venue: VenueRef(name: "Fillmore"), artists: [goose])
+        let list = server.takeRequest()
+        XCTAssertEqual(["api", "v2", "artists", "goose", "venues"], list?.pathSegments)
+        XCTAssertEqual(["api", "v3", "artists", "goose", "venues", "g1"], server.takeRequest()?.pathSegments)
+    }
+
     func testOneArtistFailingIsPartial() async {
         relistenVenue("goose", uuid: "g1", name: "Fillmore", dates: ["2019-05-01"])
         server.enqueue("nope", code: 500, forPathContaining: "artists/bad/venues")

@@ -803,9 +803,10 @@ public enum RelistenAPI {
     }
 
     /// The artist's own venue list; Relisten venue uuids are per-artist, so a cross-artist
-    /// page has to match these by name (#907).
+    /// page has to match these by name (#907). `/v2`, not `/v3`: `/v3/artists/{slug}/venues`
+    /// 404s in production while the `/v3/.../venues/{uuid}` detail works.
     public static func venues(artistIdOrSlug: String) async throws -> [RelistenArtistVenue] {
-        try decoder.decode([RelistenArtistVenue].self, from: try await get(path("v3", "artists", artistIdOrSlug, "venues")))
+        try decoder.decode([RelistenArtistVenue].self, from: try await get(path("v2", "artists", artistIdOrSlug, "venues")))
     }
 
     /// The artist's shows sorted by `avg_rating`, best first. The endpoint defaults to 25.

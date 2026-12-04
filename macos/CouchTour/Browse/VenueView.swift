@@ -8,13 +8,16 @@ struct VenueView: View {
 
     @EnvironmentObject private var favorites: Favorites
     @State private var result: VenueShowsResult?
+    /// Set when the Relisten catalog (needed to resolve stored favorite keys) couldn't load, so
+    /// the page says results may be incomplete rather than silently omitting those artists.
+    @State private var catalogFailed = false
 
     var body: some View {
         Group {
             if let result {
                 VStack(spacing: 0) {
-                    if !result.failedArtists.isEmpty {
-                        Text("Couldn't load \(result.failedArtists.map(\.name).joined(separator: ", ")). Showing the rest.")
+                    if !result.failedArtists.isEmpty || catalogFailed {
+                        Text(failureNote(result))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -49,12 +52,21 @@ struct VenueView: View {
         .task { await load() }
     }
 
+    private func failureNote(_ result: VenueShowsResult) -> String {
+        var parts: [String] = []
+        if catalogFailed { parts.append("your favorite artists") }
+        parts += result.failedArtists.map(\.name)
+        return "Couldn't load \(parts.joined(separator: ", ")). Showing the rest."
+    }
+
     private func load() async {
         result = nil
+        catalogFailed = false
         // Favorites are stored as keys, so resolve them against the catalogs. A catalog that
-        // fails to load just leaves its favorites out rather than failing the page.
+        // fails to load leaves its favorites out of the search, which the page flags inline.
         var all: [ArtistRef] = [PHISH]
-        if let relisten = try? await RelistenCatalogSource.shared.artists() { all += relisten }
+        do { all += try await RelistenCatalogSource.shared.artists() }
+        catch { catalogFailed = true }
         let artists = venueSearchArtists(origin: venue.artist, favoriteKeys: favorites.keys, allArtists: all)
         result = await VenueShows.load(venue: venue, artists: artists)
     }
