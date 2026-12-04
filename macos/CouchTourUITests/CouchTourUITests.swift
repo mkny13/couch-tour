@@ -158,6 +158,15 @@ final class CouchTourUITests: XCTestCase {
         }
     }
 
+    func testHomeShowsLoadingSpinnerUntilLoaded() {
+        app.terminate()
+        app.launchEnvironment["COUCHTOUR_UI_TEST_HOME_LOADING"] = "1"
+        app.launch()
+
+        let spinner = app.descendants(matching: .any)["home.loading"].firstMatch
+        XCTAssertTrue(spinner.waitForExistence(timeout: 10), "Home should show a spinner while loading")
+    }
+
     func testArtistsScreenExposesArtistsList() {
         app.terminate()
         app.launchEnvironment.removeValue(forKey: "COUCHTOUR_UI_TEST_MODE")

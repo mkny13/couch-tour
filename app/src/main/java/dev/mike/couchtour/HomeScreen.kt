@@ -64,6 +64,12 @@ import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import kotlinx.coroutines.launch
 
+/** Spinner shown on first paint until the artist catalog resolves, so Home never looks frozen (#903). */
+@Composable
+internal fun HomeLoadingIndicator(loading: Boolean) {
+    if (loading) Box(Modifier.testTag(A11yTags.HOME_LOADING)) { Loading() }
+}
+
 @Composable
 fun HomeScreen(vm: PlayerViewModel, nav: NavHostController) {
     val rawArtists = loadOnce { loadArtistsByBackend() }
@@ -130,6 +136,10 @@ fun HomeScreen(vm: PlayerViewModel, nav: NavHostController) {
             // Date header + "Surprise me" chip
             item {
                 HomeDateHeader(dateHeader, surpriseMeArtists(favoritedArtists, artists?.getOrNull().orEmpty()), nav)
+            }
+
+            if (rawArtists.value == null) {
+                item { HomeLoadingIndicator(loading = true) }
             }
 
             // IN PROGRESS section

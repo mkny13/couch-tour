@@ -121,6 +121,11 @@ public enum AXIdentifiers {
     // Player
     public static let playerRail = "player.rail"
     public static let playerRailLike = "player.rail.like"
+    // Spinner on the play buttons from press until audio starts (#903).
+    public static let playerRailBuffering = "player.rail.buffering"
+    public static let playerExpandedBuffering = "player.expanded.buffering"
+    // Spinner shown until Home's artist catalog resolves (#903); mirrors Android home.loading.
+    public static let homeLoading = "home.loading"
 
     // Bug report sheet (#902)
     public static let feedbackButton = "feedback.button"
