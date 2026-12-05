@@ -692,12 +692,27 @@ private fun SurpriseMeChip(artists: List<ArtistRef>, nav: NavHostController) {
     }
 }
 
+/**
+ * Whether the In Progress card's play button may just toggle the loaded player (#912).
+ * Active playback of the card's queue is always "this one", so tapping pauses it. A paused
+ * player only counts when it sits on the card's track and position: a sync can move the card
+ * ahead of an earlier sync point still loaded on the same queue, and unpausing that would
+ * play the wrong track. Then the tap has to resume the card instead.
+ */
+internal fun inProgressMatchesPlayer(playerState: PlayerState, progress: Progress): Boolean {
+    if (!playerState.hasQueue || playerState.queueKey != progress.queueKey) return false
+    if (playerState.isPlaying) return true
+    if (playerState.trackIndex != progress.trackIndex) return false
+    if (progress.trackTitle.isNotEmpty() && playerState.trackTitle != progress.trackTitle) return false
+    return kotlin.math.abs(playerState.positionMs - progress.positionMs) <= REMOTE_POSITION_TOLERANCE_MS
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun InProgressLedgerRow(progress: Progress, vm: PlayerViewModel, nav: NavHostController, modifier: Modifier = Modifier) {
     val ledger = LocalLedgerColors.current
     val playerState by vm.state.collectAsState()
-    val isCurrentlyPlaying = playerState.hasQueue && playerState.queueKey == progress.queueKey
+    val isCurrentlyPlaying = inProgressMatchesPlayer(playerState, progress)
     val fraction = if (isCurrentlyPlaying && playerState.durationMs > 0) {
         (playerState.positionMs.toFloat() / playerState.durationMs.toFloat()).coerceIn(0f, 1f)
     } else if (progress.positionMs > 0) {

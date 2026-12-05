@@ -894,4 +894,4 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 }
 
 /** How far the loaded position may sit from a pulled row's before Now Playing is refreshed. */
-private const val REMOTE_POSITION_TOLERANCE_MS = 3_000L
+internal const val REMOTE_POSITION_TOLERANCE_MS = 3_000L
