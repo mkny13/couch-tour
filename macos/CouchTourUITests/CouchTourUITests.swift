@@ -136,6 +136,28 @@ final class CouchTourUITests: XCTestCase {
         }
     }
 
+    func testIdleSyncUpdatesLoadedTrackAndForwardsStores() {
+        app.terminate()
+        app.launchEnvironment["COUCHTOUR_UI_TEST_SCREEN"] = "idle_sync"
+        app.launch()
+
+        let checks = [
+            ("uih.idle_sync_loaded", "show:1998-12-31:2:It Makes No Difference:playing=false"),
+            ("uih.idle_sync_forwarded", "forwarded"),
+            ("uih.idle_sync_missing_store", "ResumeError.unresumable"),
+        ]
+        for (id, expected) in checks {
+            let text = app.staticTexts[id]
+            XCTAssertTrue(text.waitForExistence(timeout: 10), "\(id) not found")
+            let resolved = XCTNSPredicateExpectation(
+                predicate: NSPredicate { _, _ in ((text.value as? String) ?? text.label) == expected },
+                object: nil
+            )
+            XCTAssertEqual(XCTWaiter().wait(for: [resolved], timeout: 10), .completed,
+                           "\(id) was: \((text.value as? String) ?? text.label)")
+        }
+    }
+
     func testPlayerRailHidesLikeForExternalSources() {
         for source in ["archive", "m3u"] {
             app.terminate()
