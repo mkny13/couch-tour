@@ -63,6 +63,8 @@ struct UITestHarnessView: View {
             ResumeTransientErrorHarnessView()
         } else if ProcessInfo.processInfo.environment["COUCHTOUR_UI_TEST_SCREEN"] == "resume_start_index" {
             ResumeStartIndexHarnessView()
+        } else if ProcessInfo.processInfo.environment["COUCHTOUR_UI_TEST_SCREEN"] == "idle_sync" {
+            IdleSyncHarnessView()
         } else if ProcessInfo.processInfo.environment["COUCHTOUR_UI_TEST_SCREEN"] == "external_rail" {
             ExternalRailHarnessView()
         } else {
@@ -354,5 +356,76 @@ private struct ResumeStartIndexHarnessView: View {
         // B was removed and the list shrank: fall back to the clamped stored index.
         let removed = ["A", "C"]
         removedResult = "\(resumeStartIndex(for: progress(index: 5, title: "B"), titles: removed))"
+    }
+}
+
+/// Exercises `Player.applyRemoteProgressIfIdle` (#912): an idle player holding an earlier sync
+/// point must move to the newer synced track, and the real resolver must get the stores a
+/// local playlist (or liked track / M3U) row needs.
+private struct IdleSyncHarnessView: View {
+    @StateObject private var player = Player(progressStore: nil, syncSession: nil)
+    @State private var loadedResult = "pending"
+    @State private var forwardedResult = "pending"
+    @State private var missingStoreResult = "pending"
+
+    private let artist = ArtistRef(backend: .phishin, id: "phish", name: "Phish")
+    private let queueKey = "show:1998-12-31"
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Idle Sync Harness").font(.title2.weight(.semibold))
+            Text(loadedResult).accessibilityIdentifier("uih.idle_sync_loaded")
+            Text(forwardedResult).accessibilityIdentifier("uih.idle_sync_forwarded")
+            Text(missingStoreResult).accessibilityIdentifier("uih.idle_sync_missing_store")
+        }
+        .padding(20)
+        .task { await run() }
+    }
+
+    private func progress(queueKey: String, index: Int, title: String) -> PlaybackProgress {
+        PlaybackProgress(
+            queueKey: queueKey, title: "1998-12-31", subtitle: "", artUrl: nil,
+            trackIndex: index, positionMs: 60_000, trackTitle: title,
+            updatedAt: 2000, finished: false, dismissed: false, artist: "Phish"
+        )
+    }
+
+    private func run() async {
+        let tracks = ["Burlap Sack and Pumps", "Tweezer", "It Makes No Difference"].enumerated().map { i, title in
+            PlayableTrack(id: "idle-\(i)", title: title, durationMs: 300_000, url: "https://example.com/idle-\(i).mp3")
+        }
+        let detail = ShowDetail(summary: ShowSummary(artist: artist, date: "1998-12-31"), tracks: tracks, queueKey: queueKey)
+        player.remoteDetailResolver = { _ in detail }
+        // The earlier sync point: paused on the first track.
+        player.play(detail: detail, startIndex: 0, resumePositionMs: 1000, autoplay: false)
+        player.applyRemoteProgressIfIdle(progress(queueKey: queueKey, index: 2, title: "It Makes No Difference"))
+        for _ in 0..<50 where player.currentIndex != 2 {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        let title = player.currentIndex.flatMap { player.tracks.indices.contains($0) ? player.tracks[$0].title : nil } ?? "none"
+        loadedResult = "\(player.queueKey ?? "nil"):\(player.currentIndex.map(String.init) ?? "nil"):\(title):playing=\(player.isPlaying)"
+
+        // The real resolver, with and without the stores. An empty local playlist resolves
+        // offline, so success proves the store reached `resolveShowDetail`.
+        let dbURL = FileManager.default.temporaryDirectory.appendingPathComponent("uih-idle-sync-\(UUID().uuidString).sqlite")
+        do {
+            let progressStore = try ProgressStore(url: dbURL)
+            let playlistStore = try LocalPlaylistStore(sharing: progressStore)
+            let playlist = try playlistStore.createPlaylist(name: "Harness mix", now: 1)
+            let row = progress(queueKey: localPlaylistQueueKey(playlist.id), index: 0, title: "")
+            let wired = Player(progressStore: nil, syncSession: nil, localPlaylistStore: playlistStore)
+            let resolved = try await wired.resolveRemoteDetail(for: row)
+            forwardedResult = resolved.queueKey == row.queueKey ? "forwarded" : "wrong:\(resolved.queueKey ?? "nil")"
+
+            let bare = Player(progressStore: nil, syncSession: nil)
+            do {
+                _ = try await bare.resolveRemoteDetail(for: row)
+                missingStoreResult = "unexpected_success"
+            } catch ResumeError.unresumable {
+                missingStoreResult = "ResumeError.unresumable"
+            }
+        } catch {
+            forwardedResult = "error:\(error)"
+        }
     }
 }

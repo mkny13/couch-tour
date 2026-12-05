@@ -19,7 +19,10 @@ struct CouchTourApp: App {
         _player = StateObject(wrappedValue: Player(
             progressStore: model.progressStore,
             syncSession: model.syncSession,
-            playbackSettings: model.playbackSettings
+            playbackSettings: model.playbackSettings,
+            localPlaylistStore: model.localPlaylistStore,
+            likedTracks: model.likedTracks,
+            externalSources: model.externalSources
         ))
     }
 

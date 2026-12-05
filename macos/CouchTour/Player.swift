@@ -133,6 +133,11 @@ final class Player: NSObject, ObservableObject {
     private let progressStore: ProgressStore?
     private let syncSession: SyncSession?
     private let playbackSettings: PlaybackSettings?
+    /// Resolution inputs for idle sync (#912): without them a synced local playlist, liked
+    /// track or M3U row can't be resolved, and the earlier sync point stays loaded.
+    private let localPlaylistStore: LocalPlaylistStore?
+    private let likedTracks: LikedTracks?
+    private let externalSources: ExternalSourcesStore?
     /// Feeds sync pulls to `applyRemoteProgressIfIdle`, whichever path ran the sync (the debounced
     /// push after a pause included).
     private var syncObservation: AnyCancellable?
@@ -175,11 +180,21 @@ final class Player: NSObject, ObservableObject {
     /// Bare-Space play/pause. Not a SwiftUI `keyboardShortcut` — see `SpacePlaybackHotkey`.
     private var spaceKeyMonitor: Any?
 
-    init(progressStore: ProgressStore?, syncSession: SyncSession?, playbackSettings: PlaybackSettings? = nil) {
+    init(
+        progressStore: ProgressStore?,
+        syncSession: SyncSession?,
+        playbackSettings: PlaybackSettings? = nil,
+        localPlaylistStore: LocalPlaylistStore? = nil,
+        likedTracks: LikedTracks? = nil,
+        externalSources: ExternalSourcesStore? = nil
+    ) {
         recorder = ProgressRecorder(store: progressStore)
         self.progressStore = progressStore
         self.syncSession = syncSession
         self.playbackSettings = playbackSettings
+        self.localPlaylistStore = localPlaylistStore
+        self.likedTracks = likedTracks
+        self.externalSources = externalSources
         if let progressStore {
             loudnessMeasurer = LoudnessMeasurer(cache: progressStore)
         }
@@ -529,6 +544,23 @@ final class Player: NSObject, ObservableObject {
         )
     }
 
+    /// Test seam for idle sync: the UI-test harness swaps in a fixture so the update can be
+    /// exercised without the network. Nil in the app.
+    var remoteDetailResolver: ((PlaybackProgress) async throws -> ShowDetail)?
+
+    /// Resolves a synced row the way a resume would, with every store a resumable queue kind
+    /// may need (#912): leaving them out made local playlist, liked track and M3U rows fail
+    /// silently and kept the earlier sync point loaded.
+    func resolveRemoteDetail(for progress: PlaybackProgress) async throws -> ShowDetail {
+        if let remoteDetailResolver { return try await remoteDetailResolver(progress) }
+        return try await resolveShowDetail(
+            for: progress,
+            localPlaylistStore: localPlaylistStore,
+            likedTracks: likedTracks,
+            externalSources: externalSources
+        )
+    }
+
     /// Applies the In Progress row a sync pull left on top to Now Playing, but only when the local
     /// player is not active and the row differs from what is loaded (D364). Resolves the queue like
     /// a resume, then loads it paused at the remote track and position; never starts playback and
@@ -538,7 +570,7 @@ final class Player: NSObject, ObservableObject {
         let generation = queueGeneration
         Task {
             do {
-                let detail = try await resolveShowDetail(for: progress, localPlaylistStore: nil)
+                let detail = try await resolveRemoteDetail(for: progress)
                 guard !detail.tracks.isEmpty else { return }
                 // Resolution takes a network round trip: the user may have started something
                 // since, and that must win.
