@@ -17,10 +17,6 @@ struct PlayerRailView: View {
 
     var body: some View {
         ZStack(alignment: .top) {
-            if colors.isDark {
-                ambientWash
-            }
-
             VStack(alignment: .leading, spacing: 0) {
                 headerBar
 
@@ -57,7 +53,17 @@ struct PlayerRailView: View {
             }
         }
         .frame(width: 392)
-        .background(colors.elevated)
+        // The 440pt wash is a background, not a ZStack sibling: as a sibling it widened the
+        // stack past 392pt and centering pushed the content 24pt left over the border (#957).
+        .background(alignment: .top) {
+            ZStack(alignment: .top) {
+                colors.elevated
+                if colors.isDark {
+                    ambientWash
+                }
+            }
+            .clipped()
+        }
         .border(width: 1, edges: [.leading], color: colors.panelBorder)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(AXIdentifiers.playerRail)
