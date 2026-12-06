@@ -25,6 +25,13 @@ WAIVE_ARGS=(); WAIVE_IDS=(); RUN_SYNC_JOURNEYS=true
 ALLOW_FOCUS=false; [[ "${CCTV_SMOKE_ALLOW_FOCUS:-}" == 1 ]] && ALLOW_FOCUS=true
 APK=""; SERIAL=""; AVD="${CCTV_SMOKE_AVD:-}"; BUILD_APK=false
 EMULATOR_PID=""
+MAC_APP_DIR="${CCTV_SMOKE_MAC_APP_DIR:-/Applications/Couch Tour Beta.app}"
+DITTO_BIN="${CCTV_SMOKE_DITTO:-ditto}"
+OPEN_BIN="${CCTV_SMOKE_OPEN:-open}"
+PKILL_BIN="${CCTV_SMOKE_PKILL:-pkill}"
+MAC_READY_CMD="${CCTV_SMOKE_MAC_READY_CMD:-}"
+MAC_BOOT_TIMEOUT="${CCTV_SMOKE_MAC_BOOT_TIMEOUT:-60}"
+MAC_LAUNCHED_BY_RUNNER=false
 
 ADB_BIN="${CCTV_SMOKE_ADB:-adb}"
 if ! command -v "$ADB_BIN" >/dev/null 2>&1; then
@@ -39,7 +46,89 @@ stop_emulator() {
     EMULATOR_PID=""
   fi
 }
-trap stop_emulator EXIT INT TERM
+stop_mac_app() {
+  if [[ "$MAC_LAUNCHED_BY_RUNNER" == true ]]; then
+    "$PKILL_BIN" -x "Couch Tour Beta" 2>/dev/null || true
+    MAC_LAUNCHED_BY_RUNNER=false
+  fi
+}
+cleanup() {
+  stop_emulator
+  stop_mac_app
+}
+trap cleanup EXIT INT TERM
+
+mac_app_ready() {
+  if [[ -n "$MAC_READY_CMD" ]]; then
+    bash -c "$MAC_READY_CMD" >/dev/null 2>&1
+    return $?
+  fi
+  pgrep -x "Couch Tour Beta" >/dev/null 2>&1 || return 1
+  local has_win
+  has_win="$(osascript -l JavaScript - << 'JXA' 2>/dev/null || true
+function run() {
+  var se = Application("System Events");
+  var procs = se.applicationProcesses.whose({name: "Couch Tour Beta"});
+  if (procs.length === 0) return false;
+  return procs[0].windows().length > 0;
+}
+JXA
+)"
+  [[ "$has_win" == "true" ]]
+}
+
+# In unattended (--allow-focus) mode, install the tag's Mac beta release and launch it
+# so we never test a stale local app or fail preflight because nobody opened it.
+prepare_mac_beta() {
+  local mac_zip="$RUN_DIR/CouchTourBeta-$TAG.zip"
+  if ! "$GH_BIN" release download "$TAG" -R "$REPO_SLUG" --pattern "CouchTourBeta-$TAG.zip" --dir "$RUN_DIR" --clobber >&2 \
+     || [[ ! -f "$mac_zip" ]]; then
+    echo "ERROR: could not download CouchTourBeta-$TAG.zip from release $TAG" >&2
+    NOTRUN_ARGS+=(--not-run "mac - could not download CouchTourBeta-$TAG.zip from release $TAG")
+    return 1
+  fi
+
+  "$PKILL_BIN" -x "Couch Tour Beta" >/dev/null 2>&1 || true
+  local mac_stage="$RUN_DIR/mac-stage"
+  rm -rf "$mac_stage"
+  mkdir -p "$mac_stage"
+  if ! "$DITTO_BIN" -x -k "$mac_zip" "$mac_stage" >&2 || [[ ! -d "$mac_stage/Couch Tour Beta.app" ]]; then
+    rm -rf "$mac_stage"
+    echo "ERROR: could not extract CouchTourBeta-$TAG.zip" >&2
+    NOTRUN_ARGS+=(--not-run "mac - could not extract CouchTourBeta-$TAG.zip")
+    return 1
+  fi
+  mkdir -p "$(dirname "$MAC_APP_DIR")"
+  rm -rf "$MAC_APP_DIR"
+  mv "$mac_stage/Couch Tour Beta.app" "$MAC_APP_DIR"
+  rm -rf "$mac_stage"
+
+  if ! "$OPEN_BIN" "$MAC_APP_DIR" >&2; then
+    echo "ERROR: could not launch $MAC_APP_DIR" >&2
+    NOTRUN_ARGS+=(--not-run "mac - could not launch $MAC_APP_DIR")
+    return 1
+  fi
+  MAC_LAUNCHED_BY_RUNNER=true
+
+  local mac_deadline=$((SECONDS + MAC_BOOT_TIMEOUT))
+  local mac_ready=false
+  while true; do
+    if mac_app_ready; then
+      mac_ready=true
+      break
+    fi
+    if [[ $SECONDS -ge $mac_deadline ]]; then
+      break
+    fi
+    sleep 1
+  done
+  if [[ "$mac_ready" != true ]]; then
+    echo "ERROR: Couch Tour Beta window not ready within ${MAC_BOOT_TIMEOUT}s after launch" >&2
+    NOTRUN_ARGS+=(--not-run "mac - Couch Tour Beta window not ready within ${MAC_BOOT_TIMEOUT}s after launch")
+    return 1
+  fi
+  return 0
+}
 
 first_emulator_serial() {
   "$ADB_BIN" devices 2>&1 | awk '$1 ~ /^emulator-/ && $2 == "device" { print $1; exit }'
@@ -146,7 +235,12 @@ for plat in "${PLATFORMS[@]}"; do
   rm -f "$results"
   runner="$RUN_MAC"; [[ "$plat" == android ]] && runner="$RUN_ANDROID"
   extra=()
-  if [[ "$plat" == mac && "$ALLOW_FOCUS" == true ]]; then extra+=(--allow-focus); fi
+  if [[ "$plat" == mac && "$ALLOW_FOCUS" == true ]]; then
+    extra+=(--allow-focus)
+    if ! prepare_mac_beta; then
+      notrun=$((notrun + 1)); continue
+    fi
+  fi
   if [[ "$plat" == android ]]; then
     if [[ "$APK_FAILED" == true ]]; then
       NOTRUN_ARGS+=(--not-run "android - could not download couch-tour-$TAG.apk from release $TAG (pass --apk or --build-apk)")

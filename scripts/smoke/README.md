@@ -82,6 +82,8 @@ Unattended / gated run (the desktop gate starts it while the beta is in the back
 mahler desktop run -- scripts/smoke/run-smoke.sh --tag <tag> --platform both --allow-focus --avd phishin_test
 ```
 
+When `--allow-focus` is set (including `weekly-smoke.sh` unattended runs) and `mac` is selected, `run-smoke.sh` downloads `CouchTourBeta-<tag>.zip` from that release, quits any running `Couch Tour Beta`, extracts and installs it to `/Applications/Couch Tour Beta.app`, launches it, waits for its window before running `run-mac.sh` (and keeps it running through `sync-roundtrip.sh` when `--platform both`), and quits it on exit. If `CouchTourBeta-<tag>.zip` cannot be downloaded from the release, `mac` is recorded as not-run (`could not download CouchTourBeta-<tag>.zip from release <tag>`) rather than falling back to a stale local install. Interactive runs without `--allow-focus` preserve existing behavior and leave the local Mac install untouched.
+
 Worked example, no device attached (`--build-apk` skips the release download):
 
 ```
