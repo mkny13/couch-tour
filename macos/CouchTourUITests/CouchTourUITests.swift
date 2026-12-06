@@ -178,7 +178,9 @@ final class CouchTourUITests: XCTestCase {
         let header = rail.staticTexts["NOW PLAYING"]
         XCTAssertTrue(header.waitForExistence(timeout: 10), "rail header not found")
         let inset = header.frame.minX - rail.frame.minX
-        print("rail-geometry: rail=\(rail.frame) header=\(header.frame) inset=\(inset)")
+        // Without the fix the rail measured 440pt (the wash's width), not its fixed 392pt, and the
+        // header's 20pt inset was relative to that wider frame, 24pt left of the drawn border.
+        XCTAssertEqual(rail.frame.width, 392, accuracy: 1, "rail is \(rail.frame.width)pt wide, not 392pt")
         XCTAssertGreaterThanOrEqual(inset, 16, "rail header starts \(inset)pt from the rail's leading edge")
         XCTAssertLessThanOrEqual(header.frame.maxX, rail.frame.maxX, "rail header extends past the rail")
     }
