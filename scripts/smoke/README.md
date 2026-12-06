@@ -86,6 +86,20 @@ When `--allow-focus` is set (including `weekly-smoke.sh` unattended runs) and `m
 
 **Accessibility permission (unattended runs).** `run-mac.sh` probes System Events access to the beta before any journey. If macOS refuses (`-25211` / `-1719`), it exits 2 with `no Accessibility permission for <process>`, so the report lists Mac under *Platforms that did not run* and no bugs are filed. The process that needs the grant is the one running the job: for the launchd weekly run that is whatever executes `/bin/bash ~/.couch-tour-smoke/run.sh` (grant `/bin/bash`, or the wrapper app that launches it). Add it in System Settings -> Privacy & Security -> Accessibility (use `+`, then Cmd-Shift-G to enter the path), then re-run. Headless test: `bash scripts/smoke/test-preflight-ax.sh`.
 
+### Mini scheduled runner (`launchd`)
+
+`scripts/smoke/weekly-smoke.sh` runs weekly on the Mac mini through Mahler's desktop gate (`mahler desktop run --scheduled`, targeting the `00:00–06:00` local window):
+
+- **Label:** `local.couchtour.weekly-smoke`
+- **Schedule:** Weekly (e.g. Sunday/Monday `00:00` local time, inside the `00:00–06:00` desktop-gate window; `weekly-smoke.sh` retries every 15 minutes until `--end-hour 6` if the gate is busy)
+- **Wrapper:** `~/.couch-tour-smoke/run.sh` (invokes `scripts/smoke/weekly-smoke.sh` from a clean checkout)
+- **Log:** `~/.couch-tour-smoke/logs/weekly-smoke.log`
+- **Plist & install:** Place `~/Library/LaunchAgents/local.couchtour.weekly-smoke.plist` and load it with:
+  ```bash
+  launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/local.couchtour.weekly-smoke.plist
+  ```
+- **Report commit & push:** After `run-smoke.sh` completes (even on non-zero exit), `weekly-smoke.sh` commits and pushes only `smoke-reports/<tag>.md` to `origin/main` (never screenshots; rebasing once on rejection, warning on failure without altering `smoke_rc`). The job's git identity and credentials on the mini must be able to push to `main` so CI (`scripts/smoke-nudge.sh`) and `scripts/promote-beta.sh --auto` see the committed report.
+
 Worked example, no device attached (`--build-apk` skips the release download):
 
 ```

@@ -160,6 +160,22 @@ echo "Running smoke tests for $target_tag..."
 smoke_rc=0
 "$RUN_SMOKE" --tag "$target_tag" --platform both --allow-focus --avd phishin_test || smoke_rc=$?
 
+report_path="smoke-reports/$target_tag.md"
+if [ -n "$(git status --porcelain -- "$report_path" 2>/dev/null || true)" ]; then
+    echo "Committing and pushing $report_path to origin/main..."
+    if git add -- "$report_path" && git commit -m "chore(smoke): record smoke report for $target_tag" -- "$report_path"; then
+        if ! git push origin HEAD:main; then
+            if git fetch origin main && git rebase origin/main && git push origin HEAD:main; then
+                echo "Pushed $report_path to origin/main after rebase."
+            else
+                echo "WARNING: Failed to push $report_path to origin/main; continuing with smoke_rc=$smoke_rc." >&2
+            fi
+        fi
+    else
+        echo "WARNING: Failed to commit $report_path; continuing with smoke_rc=$smoke_rc." >&2
+    fi
+fi
+
 if [ "$smoke_rc" -ne 0 ]; then
     echo "Smoke run failed or incomplete for $target_tag (exit $smoke_rc); beta stays a beta."
     exit "$smoke_rc"
