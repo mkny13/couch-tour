@@ -158,6 +158,33 @@ final class CouchTourUITests: XCTestCase {
         }
     }
 
+    func testPlayerRailContentStaysInsideRailInDarkMode() {
+        // #957: in dark mode the rail's ambient wash widened its layout and shifted the
+        // content 24pt left over the rail's leading border.
+        app.terminate()
+        app.launchEnvironment["COUCHTOUR_UI_TEST_SCREEN"] = "external_rail"
+        app.launchArguments += ["-app_theme_mode", "dark"]
+        app.launch()
+
+        let scheme = app.staticTexts["uih.color_scheme"]
+        XCTAssertTrue(scheme.waitForExistence(timeout: 10))
+        XCTAssertEqual((scheme.value as? String) ?? scheme.label, "dark", "theme launch argument did not apply")
+
+        let native = app.buttons["Play phish.in fixture"]
+        XCTAssertTrue(native.waitForExistence(timeout: 10))
+        native.click()
+
+        let rail = app.descendants(matching: .any)["player.rail"].firstMatch
+        let header = rail.staticTexts["NOW PLAYING"]
+        XCTAssertTrue(header.waitForExistence(timeout: 10), "rail header not found")
+        let inset = header.frame.minX - rail.frame.minX
+        // Without the fix the rail measured 440pt (the wash's width), not its fixed 392pt, and the
+        // header's 20pt inset was relative to that wider frame, 24pt left of the drawn border.
+        XCTAssertEqual(rail.frame.width, 392, accuracy: 1, "rail is \(rail.frame.width)pt wide, not 392pt")
+        XCTAssertGreaterThanOrEqual(inset, 16, "rail header starts \(inset)pt from the rail's leading edge")
+        XCTAssertLessThanOrEqual(header.frame.maxX, rail.frame.maxX, "rail header extends past the rail")
+    }
+
     func testPlayerRailHidesLikeForExternalSources() {
         for source in ["archive", "m3u"] {
             app.terminate()

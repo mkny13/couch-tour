@@ -162,6 +162,7 @@ struct UITestHarnessView: View {
 }
 
 private struct ExternalRailHarnessView: View {
+    @Environment(\.colorScheme) private var colorScheme
     @StateObject private var player = Player(progressStore: nil, syncSession: nil)
     @StateObject private var store = ExternalSourcesStore(defaults: UserDefaults(suiteName: "dev.mike.couchtour.uitest-external")!)
 
@@ -173,6 +174,9 @@ private struct ExternalRailHarnessView: View {
     var body: some View {
         HStack {
             VStack {
+                // Lets UI tests confirm the theme launch argument took effect (#957).
+                Text(colorScheme == .dark ? "dark" : "light")
+                    .accessibilityIdentifier("uih.color_scheme")
                 Button("Play phish.in fixture") {
                     let artist = ArtistRef(backend: .phishin, id: "phish", name: "Phish")
                     let track = PlayableTrack(id: "123", title: "Native fixture track", durationMs: 120_000,
