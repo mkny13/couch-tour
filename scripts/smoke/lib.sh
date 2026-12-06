@@ -61,8 +61,17 @@ smoke::preflight_macos_beta() {
     fi
   fi
 
-  if ! osascript -e 'tell application "System Events" to return true' >/dev/null 2>&1; then
-    smoke::die 2 "Accessibility access denied for System Events. Grant Accessibility permission to Terminal/Runner in System Settings -> Privacy & Security -> Accessibility."
+  # Probe System Events access to the beta process itself. -25211 / -1719 mean the host process has
+  # no Accessibility permission: that is "platform could not run" (exit 2), never journey FAILs (#949).
+  local osa="${CCTV_SMOKE_OSASCRIPT:-osascript}" probe_out probe_rc=0
+  probe_out="$("$osa" -e "tell application \"System Events\" to return name of first process whose bundle identifier is \"$bundle_id\"" 2>&1)" || probe_rc=$?
+  if (( probe_rc != 0 )); then
+    local who="${CCTV_SMOKE_RESPONSIBLE_PROCESS:-$(ps -o comm= -p "$PPID" 2>/dev/null | sed 's:.*/::' || true)}"
+    who="${who:-the process running the smoke script}"
+    if [[ "$probe_out" == *"-25211"* || "$probe_out" == *"-1719"* || "$probe_out" == *"assistive access"* ]]; then
+      smoke::die 2 "no Accessibility permission for $who. Grant it in System Settings -> Privacy & Security -> Accessibility (unattended runs: the process that runs /bin/bash ~/.couch-tour-smoke/run.sh)."
+    fi
+    smoke::die 2 "System Events probe of Couch Tour Beta failed (rc=$probe_rc): $probe_out"
   fi
 }
 
