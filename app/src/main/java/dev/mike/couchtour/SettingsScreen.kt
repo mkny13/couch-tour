@@ -261,6 +261,12 @@ fun SettingsScreen(vm: PlayerViewModel, nav: NavHostController) {
             showChevron = false,
             onClick = {}
         )
+        val updateStatus by AppUpdater.manualStatus.collectAsState()
+        SettingsActionRow(
+            label = "Check for updates",
+            status = updateStatus,
+            onClick = { scope.launch { AppUpdater.checkManually() } },
+        )
         SettingsValueRow(
             label = "Show & tape data",
             value = "phish.in · relisten.net",

@@ -182,6 +182,20 @@ fun App(
     val nav = rememberNavController()
     OpenSharedSourceEffect(pendingExternal, nav)
     val state by vm.state.collectAsState()
+    val availableUpdate by AppUpdater.availableUpdate.collectAsState()
+
+    LaunchedEffect(Unit) {
+        AppUpdater.checkOnLaunch()
+    }
+
+    availableUpdate?.let { update ->
+        UpdateAvailableDialog(
+            update = update,
+            onDownload = { AppUpdater.downloadUpdate(update) },
+            onSkipVersion = { AppUpdater.skipVersion(update.tagName) },
+            onDismiss = { AppUpdater.dismissUpdate() },
+        )
+    }
 
     // Arriving from the media notification. Waits for the queue to be known — not just the
     // key, since shuffle queues have none — then opens the player once and clears the flag.

@@ -30,6 +30,7 @@ class CouchTourApp : Application() {
 
         SyncApi.applyConfiguredBaseUrl(this)
         SyncSession.init(this)
+        AppUpdater.init(this)
         schedulePeriodicSync(this)
     }
 
