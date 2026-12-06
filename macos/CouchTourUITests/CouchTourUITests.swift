@@ -166,6 +166,10 @@ final class CouchTourUITests: XCTestCase {
         app.launchArguments += ["-app_theme_mode", "dark"]
         app.launch()
 
+        let scheme = app.staticTexts["uih.color_scheme"]
+        XCTAssertTrue(scheme.waitForExistence(timeout: 10))
+        XCTAssertEqual((scheme.value as? String) ?? scheme.label, "dark", "theme launch argument did not apply")
+
         let native = app.buttons["Play phish.in fixture"]
         XCTAssertTrue(native.waitForExistence(timeout: 10))
         native.click()
@@ -174,6 +178,7 @@ final class CouchTourUITests: XCTestCase {
         let header = rail.staticTexts["NOW PLAYING"]
         XCTAssertTrue(header.waitForExistence(timeout: 10), "rail header not found")
         let inset = header.frame.minX - rail.frame.minX
+        print("rail-geometry: rail=\(rail.frame) header=\(header.frame) inset=\(inset)")
         XCTAssertGreaterThanOrEqual(inset, 16, "rail header starts \(inset)pt from the rail's leading edge")
         XCTAssertLessThanOrEqual(header.frame.maxX, rail.frame.maxX, "rail header extends past the rail")
     }
