@@ -55,6 +55,7 @@ esac
 EOF
 chmod +x "$BIN_DIR/mahler"
 
+ORIG_PATH="$PATH"
 export PATH="$BIN_DIR:$PATH"
 export GIT_LOG STATE_DIR
 
@@ -154,6 +155,70 @@ CCTV_WEEKLY_RUN_SMOKE="$MOCK_SMOKE_FAIL" CCTV_WEEKLY_PROMOTE="$MOCK_PROMOTE" \
 check "7. runner error (exit 2) propagates exit code" [ "$rc7" -eq 2 ]
 check "7. runner error does NOT promote" [ ! -s "$PROMOTE_LOG" ]
 check "7. runner error logs beta stays a beta" grep -q "beta stays a beta" "$out7"
+
+# 8. Real git: commits and pushes smoke-reports/<tag>.md to origin/main, excludes screenshots
+export PATH="$ORIG_PATH"
+REMOTE_BARE="$TMP/remote.git"
+REPO_DIR="$TMP/repo"
+git init --bare -b main "$REMOTE_BARE" >/dev/null 2>&1
+git clone "$REMOTE_BARE" "$REPO_DIR" >/dev/null 2>&1
+git -C "$REPO_DIR" config user.email "smoke@example.com"
+git -C "$REPO_DIR" config user.name "Smoke Bot"
+mkdir -p "$REPO_DIR/scripts/smoke" "$REPO_DIR/app"
+cp "$WEEKLY_SCRIPT" "$REPO_DIR/scripts/smoke/weekly-smoke.sh"
+chmod +x "$REPO_DIR/scripts/smoke/weekly-smoke.sh"
+echo "init" > "$REPO_DIR/README.md"
+git -C "$REPO_DIR" add README.md scripts/smoke/weekly-smoke.sh
+git -C "$REPO_DIR" commit -m "init" >/dev/null 2>&1
+git -C "$REPO_DIR" tag v0.99
+git -C "$REPO_DIR" push -u origin main --tags >/dev/null 2>&1
+
+MOCK_SMOKE_WRITE="$BIN_DIR/mock-run-smoke-write.sh"
+cat > "$MOCK_SMOKE_WRITE" << 'EOF'
+#!/bin/sh
+mkdir -p smoke-reports/screenshots
+cat > smoke-reports/v0.99.md << REPORT
+Tag: v0.99
+Smoke: ${MOCK_SMOKE_VERDICT:-PASS}
+REPORT
+printf 'png' > smoke-reports/screenshots/fail.png
+exit "${MOCK_SMOKE_RC:-0}"
+EOF
+chmod +x "$MOCK_SMOKE_WRITE"
+
+: > "$PROMOTE_LOG"
+rm -f "$STATE_DIR/smoke_fails"
+out8="$TMP/out8.log"
+rc8=0
+PATH="$ORIG_PATH" CCTV_WEEKLY_RUN_SMOKE="$MOCK_SMOKE_WRITE" CCTV_WEEKLY_PROMOTE="$MOCK_PROMOTE" \
+    bash "$REPO_DIR/scripts/smoke/weekly-smoke.sh" --no-gate --tag v0.99 >"$out8" 2>&1 || rc8=$?
+check "8. real git smoke run exits 0" [ "$rc8" -eq 0 ]
+check "8. smoke report committed and pushed to origin/main" \
+    git -C "$REMOTE_BARE" cat-file -e main:smoke-reports/v0.99.md
+check_not_pushed_screenshot() {
+    ! git -C "$REMOTE_BARE" ls-tree -r --name-only main | grep -q "screenshots/fail.png"
+}
+check "8. untracked screenshot is NOT committed or pushed" check_not_pushed_screenshot
+check "8. passing smoke still triggers auto-promotion" grep -q "promote: v0.99" "$PROMOTE_LOG"
+
+# 9. Push failure logs warning and preserves smoke_rc (both 0 and non-zero)
+git -C "$REPO_DIR" remote set-url origin "$TMP/missing-remote.git"
+: > "$PROMOTE_LOG"
+out9="$TMP/out9.log"
+rc9=0
+PATH="$ORIG_PATH" MOCK_SMOKE_RC=2 MOCK_SMOKE_VERDICT=FAIL CCTV_WEEKLY_RUN_SMOKE="$MOCK_SMOKE_WRITE" CCTV_WEEKLY_PROMOTE="$MOCK_PROMOTE" \
+    bash "$REPO_DIR/scripts/smoke/weekly-smoke.sh" --no-gate --tag v0.99 >"$out9" 2>&1 || rc9=$?
+check "9a. push failure preserves non-zero smoke_rc (2)" [ "$rc9" -eq 2 ]
+check "9a. push failure logs warning" grep -qi "warning" "$out9"
+
+: > "$PROMOTE_LOG"
+out9b="$TMP/out9b.log"
+rc9b=0
+PATH="$ORIG_PATH" MOCK_SMOKE_RC=0 MOCK_SMOKE_VERDICT=PASS CCTV_WEEKLY_RUN_SMOKE="$MOCK_SMOKE_WRITE" CCTV_WEEKLY_PROMOTE="$MOCK_PROMOTE" \
+    bash "$REPO_DIR/scripts/smoke/weekly-smoke.sh" --no-gate --tag v0.99 >"$out9b" 2>&1 || rc9b=$?
+check "9b. push failure with passing smoke preserves exit 0" [ "$rc9b" -eq 0 ]
+check "9b. push failure with passing smoke still promotes" grep -q "promote: v0.99" "$PROMOTE_LOG"
+check "9b. push failure logs warning" grep -qi "warning" "$out9b"
 
 if [ "$failures" -gt 0 ]; then
     echo "$failures test(s) failed." >&2
