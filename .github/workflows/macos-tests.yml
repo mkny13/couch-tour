@@ -33,6 +33,11 @@ jobs:
       - name: Run CouchTourKit tests
         run: swift test --package-path macos/Packages/CouchTourKit
 
+      # Release (optimized) builds type-check differently from the Debug test build; v0.100's
+      # Mac release failed on code that passed `swift test` (#946). Catch that at PR time.
+      - name: Build CouchTourKit (Release)
+        run: swift build -c release --package-path macos/Packages/CouchTourKit
+
       # Guard: Package.resolved must contain only pins for dependencies declared in
       # Package.swift. `swift package resolve` must not add/remove pins (e.g. an
       # incidental Sparkle pin) when the package is built in isolation.

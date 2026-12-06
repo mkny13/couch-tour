@@ -53,7 +53,7 @@ public enum VenueShows {
         let outcomes = await withTaskGroup(of: (ArtistRef, [ShowSummary]?).self) { group in
             for artist in artists {
                 group.addTask {
-                    do { return (artist, try await shows(at: venue, target: target, artist: artist)) }
+                    do { return (artist, try await Self.shows(at: venue, target: target, artist: artist)) }
                     catch { return (artist, nil) }
                 }
             }
@@ -61,11 +61,15 @@ public enum VenueShows {
             for await outcome in group { all.append(outcome) }
             return all
         }
-        let shows = outcomes.flatMap { $0.1 ?? [] }.sorted {
-            $0.date != $1.date ? $0.date > $1.date : $0.artist.name < $1.artist.name
+        // Not named `shows`: that local would shadow the static `shows(at:)` called above, which
+        // the Release compiler on CI reports as a circular reference (#946).
+        let found: [ShowSummary] = outcomes.flatMap { $0.1 ?? [] }
+        let sorted = found.sorted { (a: ShowSummary, b: ShowSummary) -> Bool in
+            if a.date != b.date { return a.date > b.date }
+            return a.artist.name < b.artist.name
         }
         let failed = artists.filter { a in outcomes.contains { $0.0.key == a.key && $0.1 == nil } }
-        return VenueShowsResult(shows: shows, failedArtists: failed)
+        return VenueShowsResult(shows: sorted, failedArtists: failed)
     }
 
     /// Same-named venues are narrowed by location only when that leaves something; otherwise
