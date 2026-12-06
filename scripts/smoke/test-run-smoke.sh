@@ -106,13 +106,25 @@ case "$1 $2" in
     [[ "${GH_FAIL:-}" == 1 ]] && { echo "release not found" >&2; exit 1; }
     tag="$3"
     dir=""
+    pattern=""
     while [[ $# -gt 0 ]]; do
       case "$1" in
         --dir) dir="$2"; shift 2 ;;
+        --pattern) pattern="$2"; shift 2 ;;
         *) shift ;;
       esac
     done
-    [[ -n "$dir" ]] && : > "$dir/couch-tour-$tag.apk"
+    if [[ "${GH_MAC_FAIL:-}" == 1 && "$pattern" == CouchTourBeta-* ]]; then
+      echo "asset $pattern not found" >&2
+      exit 1
+    fi
+    if [[ -n "$dir" ]]; then
+      if [[ -n "$pattern" ]]; then
+        : > "$dir/$pattern"
+      else
+        : > "$dir/couch-tour-$tag.apk"
+      fi
+    fi
     ;;
   "issue list")
     has_state_open=false
@@ -155,6 +167,38 @@ esac
 STUB
 
 chmod +x "$TMP"/run-mac "$TMP"/run-android "$TMP"/run-sync "$TMP"/gh "$TMP"/mahler
+
+# Stub Mac install/launch/quit tools (ditto, open, pkill, ready check)
+cat > "$TMP/ditto" << 'STUB'
+#!/usr/bin/env bash
+calls_dir="${CALLS_DIR:-$TMP}"
+echo "$*" >> "$calls_dir/calls.ditto"
+# ditto -x -k <zip> <dest>
+dest="${*: -1}"
+mkdir -p "$dest/Couch Tour Beta.app/Contents"
+touch "$dest/Couch Tour Beta.app/Contents/Info.plist"
+exit 0
+STUB
+cat > "$TMP/open" << 'STUB'
+#!/usr/bin/env bash
+calls_dir="${CALLS_DIR:-$TMP}"
+echo "$*" >> "$calls_dir/calls.open"
+exit 0
+STUB
+cat > "$TMP/pkill" << 'STUB'
+#!/usr/bin/env bash
+calls_dir="${CALLS_DIR:-$TMP}"
+echo "$*" >> "$calls_dir/calls.pkill"
+exit 0
+STUB
+cat > "$TMP/mac-ready" << 'STUB'
+#!/usr/bin/env bash
+calls_dir="${CALLS_DIR:-$TMP}"
+echo "ready_check" >> "$calls_dir/calls.mac_ready"
+[[ "${MAC_READY_FAIL:-}" == 1 ]] && exit 1
+exit 0
+STUB
+chmod +x "$TMP/ditto" "$TMP/open" "$TMP/pkill" "$TMP/mac-ready"
 
 # Stub adb and emulator
 mkdir -p "$TMP/bin"
@@ -201,6 +245,12 @@ run() {
       PATH="$TMP/bin:$PATH" \
       CCTV_SMOKE_EMULATOR="$TMP/emulator" \
       CCTV_SMOKE_AVD_TIMEOUT=6 \
+      CCTV_SMOKE_MAC_APP_DIR="$TMP/$name/Couch Tour Beta.app" \
+      CCTV_SMOKE_DITTO="$TMP/ditto" \
+      CCTV_SMOKE_OPEN="$TMP/open" \
+      CCTV_SMOKE_PKILL="$TMP/pkill" \
+      CCTV_SMOKE_MAC_READY_CMD="$TMP/mac-ready" \
+      CCTV_SMOKE_MAC_BOOT_TIMEOUT=1 \
       ${envs[@]+"${envs[@]}"} \
       "$DIR/run-smoke.sh" --tag "$TAG" ${sync_args[@]+"${sync_args[@]}"} --out "$TMP/$name/out" "${args[@]}" \
       >"$TMP/$name/stdout" 2>"$TMP/$name/stderr"
@@ -502,6 +552,46 @@ STUB_ADB
     "'"$DIR"'/run-android.sh" --serial stub-emu --apk "'"$TMP"'/m7/fake.apk" --journey playback-reaches-playing --out "'"$TMP"'/m7/out.tsv" --timeout 1 >/dev/null 2>&1
   grep -q "playback-reaches-playing	FAIL" "'"$TMP"'/m7/out.tsv" && test -f "'"$TMP"'/m7/logcat.invoked"
 '
+
+# ==============================================================================
+# (n) Unattended Mac beta download, install, launch, readiness, and quit (#949)
+# ==============================================================================
+
+run n1 -- --platform mac --allow-focus
+check "n1: exit 0" test "$RC" = 0
+check "n1: gh downloads CouchTourBeta-<tag>.zip" grep -Eq "^release download $TAG .*--pattern CouchTourBeta-$TAG.zip" "$TMP/n1/calls.gh"
+check "n1: ditto extracts CouchTourBeta-<tag>.zip" grep -q -- "-x -k .*CouchTourBeta-$TAG.zip" "$TMP/n1/calls.ditto"
+check "n1: app installed to CCTV_SMOKE_MAC_APP_DIR" test -f "$TMP/n1/Couch Tour Beta.app/Contents/Info.plist"
+check "n1: open launches installed app" grep -q -- "$TMP/n1/Couch Tour Beta.app" "$TMP/n1/calls.open"
+check "n1: readiness check ran" test -s "$TMP/n1/calls.mac_ready"
+check "n1: mac runner invoked" called n1 mac
+check "n1: pkill called at least twice (before install + on exit)" test "$(grep -c -- '-x Couch Tour Beta' "$TMP/n1/calls.pkill" 2>/dev/null || echo 0)" -ge 2
+
+run n2 GH_MAC_FAIL=1 -- --platform mac --allow-focus
+check "n2: missing Mac asset exits 2" test "$RC" = 2
+check "n2: mac runner not invoked" bash -c "[[ ! -s '$TMP/n2/calls.mac' ]]"
+check "n2: open not called" bash -c "[[ ! -s '$TMP/n2/calls.open' ]]"
+check "n2: stderr names missing zip" grep -q "could not download CouchTourBeta-$TAG.zip from release $TAG" "$TMP/n2/stderr"
+
+run n2b GH_MAC_FAIL=1 -- --platform both --allow-focus
+check "n2b: both platforms with missing Mac asset exits 2" test "$RC" = 2
+check "n2b: mac runner not invoked" bash -c "[[ ! -s '$TMP/n2b/calls.mac' ]]"
+check "n2b: android still ran" called n2b android
+check "n2b: report names missing zip" grep -q "could not download CouchTourBeta-$TAG.zip from release $TAG" "$TMP/n2b/out/$TAG.md"
+
+run n3 -- --platform mac
+check "n3: interactive mac run exits 0" test "$RC" = 0
+check "n3: no gh release download" bash -c "! grep -q 'release download' '$TMP/n3/calls.gh' 2>/dev/null"
+check "n3: no ditto" bash -c "[[ ! -s '$TMP/n3/calls.ditto' ]]"
+check "n3: no open" bash -c "[[ ! -s '$TMP/n3/calls.open' ]]"
+check "n3: no pkill" bash -c "[[ ! -s '$TMP/n3/calls.pkill' ]]"
+check "n3: mac runner invoked" called n3 mac
+
+run n4 MAC_READY_FAIL=1 CCTV_SMOKE_MAC_BOOT_TIMEOUT=0 -- --platform both --allow-focus
+check "n4: readiness timeout exits 2" test "$RC" = 2
+check "n4: mac runner not invoked" bash -c "[[ ! -s '$TMP/n4/calls.mac' ]]"
+check "n4: pkill quits launched app on exit" test "$(grep -c -- '-x Couch Tour Beta' "$TMP/n4/calls.pkill" 2>/dev/null || echo 0)" -ge 2
+check "n4: report names readiness timeout" grep -q "Couch Tour Beta window not ready" "$TMP/n4/out/$TAG.md"
 
 # --help lists the new flags
 help="$("$DIR/run-smoke.sh" --help)"
