@@ -45,6 +45,8 @@ data class PlayerState(
      *  position across a source switch (#17). */
     val trackIndex: Int = 0,
     val trackId: String? = null,
+    /** The URI the player is streaming for the current item; stored with external likes (#973). */
+    val streamUrl: String? = null,
     val backend: String? = null,
     val likedByUser: Boolean = false,
     val likesCount: Int = 0,
@@ -242,6 +244,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             trackSlug = extras?.getString(Keys.TRACK_SLUG),
             jamChartNotes = extras?.getString(Keys.JAM_CHART_NOTES),
             queue = queueTracks(c),
+            streamUrl = c.currentMediaItem?.localConfiguration?.uri?.toString(),
         )
 
         // When playback reaches the end of the show (after encore), prompt for next tour stop (#85)

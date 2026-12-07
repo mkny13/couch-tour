@@ -76,6 +76,27 @@ data class SyncFavoriteShowWire(
     val deletedAt: Long? = null,
 )
 
+/** Wire shape of a liked track (#972); `trackKey` is [LikedTrackRef.id]. */
+@Serializable
+data class SyncLikedTrackWire(
+    val trackKey: String,
+    val backend: String,
+    val title: String = "",
+    val showDate: String = "",
+    val artistName: String = "",
+    val artistSlug: String? = null,
+    val recordingId: String? = null,
+    val venueName: String? = null,
+    val durationMs: Long = 0,
+    val artUrl: String? = null,
+    val streamUrl: String? = null,
+    val sourceUrl: String? = null,
+    val sourceTitle: String? = null,
+    val likedAt: Long = 0,
+    val updatedAt: Long,
+    val deletedAt: Long? = null,
+)
+
 @Serializable
 private data class PairStartRequest(val deviceName: String, val platform: String)
 
@@ -107,6 +128,7 @@ private data class SyncRequest(
     val changes: List<SyncProgressWire>,
     val favoriteArtistChanges: List<SyncFavoriteArtistWire> = emptyList(),
     val favoriteShowChanges: List<SyncFavoriteShowWire> = emptyList(),
+    val likedTrackChanges: List<SyncLikedTrackWire> = emptyList(),
 )
 
 @Serializable
@@ -115,6 +137,7 @@ data class SyncResponse(
     val changes: List<SyncProgressWire>,
     val favoriteArtistChanges: List<SyncFavoriteArtistWire> = emptyList(),
     val favoriteShowChanges: List<SyncFavoriteShowWire> = emptyList(),
+    val likedTrackChanges: List<SyncLikedTrackWire> = emptyList(),
 )
 
 @Serializable
@@ -294,10 +317,11 @@ object SyncApi {
         changes: List<SyncProgressWire>,
         favoriteArtistChanges: List<SyncFavoriteArtistWire> = emptyList(),
         favoriteShowChanges: List<SyncFavoriteShowWire> = emptyList(),
+        likedTrackChanges: List<SyncLikedTrackWire> = emptyList(),
     ): Pair<SyncResponse, String?> {
         val payload = json.encodeToString(
             SyncRequest.serializer(),
-            SyncRequest(since, changes, favoriteArtistChanges, favoriteShowChanges)
+            SyncRequest(since, changes, favoriteArtistChanges, favoriteShowChanges, likedTrackChanges)
         )
         val result = post(path("sync").build(), payload, token).orThrow()
         return json.decodeFromString<SyncResponse>(result.body) to result.rotatedToken
@@ -332,6 +356,7 @@ private const val KEY_LAST_SEQ = "lastSeq"
 private const val KEY_LAST_PUSH_WATERMARK = "lastPushWatermark"
 private const val KEY_LAST_FAVORITES_PUSH_WATERMARK = "lastFavoritesPushWatermark"
 private const val KEY_LAST_FAVORITE_SHOWS_PUSH_WATERMARK = "lastFavoriteShowsPushWatermark"
+private const val KEY_LAST_LIKED_TRACKS_PUSH_WATERMARK = "lastLikedTracksPushWatermark"
 private const val KEY_LAST_SYNCED_AT = "lastSyncedAt"
 private const val KEY_BASE_URL_OVERRIDE = "baseUrlOverride"
 
@@ -368,6 +393,7 @@ class SyncTokenStore(context: Context) {
     private var memoryLastPushWatermark: Long = 0L
     private var memoryLastFavoritesPushWatermark: Long = 0L
     private var memoryLastFavoriteShowsPushWatermark: Long = 0L
+    private var memoryLastLikedTracksPushWatermark: Long = 0L
     private var memoryLastSyncedAt: Long = 0L
 
     @Suppress("DEPRECATION")
@@ -453,6 +479,14 @@ class SyncTokenStore(context: Context) {
             prefs?.edit()?.putLong(KEY_LAST_FAVORITE_SHOWS_PUSH_WATERMARK, value)?.apply()
         }
 
+    /** The push watermark for [LikedTracks.changedSince]. */
+    var lastLikedTracksPushWatermark: Long
+        get() = prefs?.getLong(KEY_LAST_LIKED_TRACKS_PUSH_WATERMARK, 0L) ?: memoryLastLikedTracksPushWatermark
+        set(value) {
+            memoryLastLikedTracksPushWatermark = value
+            prefs?.edit()?.putLong(KEY_LAST_LIKED_TRACKS_PUSH_WATERMARK, value)?.apply()
+        }
+
     /** Wall-clock time of the last successful sync round trip, for the "Last synced" UI. 0
      *  means never. */
     var lastSyncedAt: Long
@@ -470,6 +504,7 @@ class SyncTokenStore(context: Context) {
         memoryLastPushWatermark = 0L
         memoryLastFavoritesPushWatermark = 0L
         memoryLastFavoriteShowsPushWatermark = 0L
+        memoryLastLikedTracksPushWatermark = 0L
         memoryLastSyncedAt = 0L
         prefs?.edit { clear() }
     }
@@ -573,6 +608,7 @@ object SyncSession {
         store.lastPushWatermark = 0
         store.lastFavoritesPushWatermark = 0
         store.lastFavoriteShowsPushWatermark = 0
+        store.lastLikedTracksPushWatermark = 0
         _paired.value = true
     }
 
@@ -604,6 +640,8 @@ object SyncSession {
         val pulledFavorites: Int,
         val pushedFavoriteShows: Int,
         val pulledFavoriteShows: Int,
+        val pushedLikedTracks: Int,
+        val pulledLikedTracks: Int,
         val hasMore: Boolean,
     )
 
@@ -634,6 +672,8 @@ object SyncSession {
         var totalPulledFavorites = 0
         var totalPushedFavoriteShows = 0
         var totalPulledFavoriteShows = 0
+        var totalPushedLikedTracks = 0
+        var totalPulledLikedTracks = 0
         _syncing.value = true
         try {
             while (true) {
@@ -644,6 +684,8 @@ object SyncSession {
                 totalPulledFavorites += res.pulledFavorites
                 totalPushedFavoriteShows += res.pushedFavoriteShows
                 totalPulledFavoriteShows += res.pulledFavoriteShows
+                totalPushedLikedTracks += res.pushedLikedTracks
+                totalPulledLikedTracks += res.pulledLikedTracks
                 if (!res.hasMore) break
             }
             _lastError.value = null
@@ -659,6 +701,8 @@ object SyncSession {
                 "pulled_favorites" to totalPulledFavorites,
                 "pushed_favorite_shows" to totalPushedFavoriteShows,
                 "pulled_favorite_shows" to totalPulledFavoriteShows,
+                "pushed_liked_tracks" to totalPushedLikedTracks,
+                "pulled_liked_tracks" to totalPulledLikedTracks,
                 "ms" to elapsedMs,
                 "pushed_upto" to watermark,
                 "favorites_pushed_upto" to favoritesWatermark,
@@ -669,6 +713,7 @@ object SyncSession {
                 "pushed_progress=$totalPushedProgress pushed_favorites=$totalPushedFavorites " +
                     "pulled_progress=$totalPulledProgress pulled_favorites=$totalPulledFavorites " +
                     "pushed_favorite_shows=$totalPushedFavoriteShows pulled_favorite_shows=$totalPulledFavoriteShows " +
+                    "pushed_liked_tracks=$totalPushedLikedTracks pulled_liked_tracks=$totalPulledLikedTracks " +
                     "ms=$elapsedMs pushed_upto=$watermark favorites_pushed_upto=$favoritesWatermark pulled_seq=$seq"
             )
         } catch (e: SyncException) {
@@ -728,8 +773,12 @@ object SyncSession {
         val pendingShows = FavoriteShows.changedSince(store.lastFavoriteShowsPushWatermark)
         val chunkShows = pendingShows.chunkToPushBy { it.updatedAt }
         val toPushShows = chunkShows.map { it.toWire() }
+        val pendingLikes = LikedTracks.changedSince(store.lastLikedTracksPushWatermark)
+            .filter { it.backend in SYNCED_LIKE_BACKENDS }
+        val chunkLikes = pendingLikes.chunkToPushBy { it.updatedAt }
+        val toPushLikes = chunkLikes.map { it.toWire() }
 
-        val (response, rotatedToken) = SyncApi.sync(token, store.lastSeq, toPush, toPushFavorites, toPushShows)
+        val (response, rotatedToken) = SyncApi.sync(token, store.lastSeq, toPush, toPushFavorites, toPushShows, toPushLikes)
         rotatedToken?.let {
             store.tokenHost = SyncApi.baseUrl.host
             store.deviceToken = it
@@ -744,6 +793,7 @@ object SyncSession {
         }
         Favorites.applyFromSync(response.favoriteArtistChanges.map { it.toEntity() })
         FavoriteShows.applyFromSync(response.favoriteShowChanges.map { it.toEntity() })
+        LikedTracks.applyRemote(response.likedTrackChanges.map { it.toEntity() })
         store.lastSeq = response.seq
         if (toPush.isNotEmpty()) store.lastPushWatermark = toPush.maxOf { it.updatedAt }
         if (toPushFavorites.isNotEmpty()) {
@@ -751,6 +801,10 @@ object SyncSession {
         }
         if (toPushShows.isNotEmpty()) {
             store.lastFavoriteShowsPushWatermark = toPushShows.maxOf { it.updatedAt }
+        }
+
+        if (toPushLikes.isNotEmpty()) {
+            store.lastLikedTracksPushWatermark = toPushLikes.maxOf { it.updatedAt }
         }
 
         val now = System.currentTimeMillis()
@@ -764,8 +818,10 @@ object SyncSession {
             pulledFavorites = response.favoriteArtistChanges.size,
             pushedFavoriteShows = toPushShows.size,
             pulledFavoriteShows = response.favoriteShowChanges.size,
+            pushedLikedTracks = toPushLikes.size,
+            pulledLikedTracks = response.likedTrackChanges.size,
             hasMore = pending.size > chunk.size || pendingFavorites.size > chunkFavorites.size ||
-                pendingShows.size > chunkShows.size,
+                pendingShows.size > chunkShows.size || pendingLikes.size > chunkLikes.size,
         )
     }
 
@@ -862,6 +918,23 @@ private fun FavoriteArtistSyncRow.toWire() = SyncFavoriteArtistWire(
 private fun FavoriteShowRecord.toWire() = SyncFavoriteShowWire(
     showKey = showKey, artistKey = artistKey, artistName = artistName, date = date,
     venue = venue, location = location, updatedAt = updatedAt, deletedAt = deletedAt,
+)
+
+/** phish.in track likes are account-side; only these backends travel through the sync Worker. */
+private val SYNCED_LIKE_BACKENDS = setOf(Backend.RELISTEN.id, "archive", "m3u")
+
+private fun LikedTrackRef.toWire() = SyncLikedTrackWire(
+    trackKey = id, backend = backend, title = title, showDate = showDate, artistName = artistName,
+    artistSlug = artistSlug.ifEmpty { null }, recordingId = recordingId, venueName = venueName,
+    durationMs = durationMs, artUrl = artUrl, streamUrl = streamUrl, sourceUrl = sourceUrl,
+    sourceTitle = sourceTitle.ifEmpty { null }, likedAt = likedAt, updatedAt = updatedAt, deletedAt = deletedAt,
+)
+
+private fun SyncLikedTrackWire.toEntity() = LikedTrackRef(
+    id = trackKey, title = title, showDate = showDate, venueName = venueName, durationMs = durationMs,
+    artistName = artistName, artistSlug = artistSlug.orEmpty(), recordingId = recordingId, artUrl = artUrl,
+    likedAt = likedAt, backend = backend, streamUrl = streamUrl, sourceUrl = sourceUrl,
+    sourceTitle = sourceTitle.orEmpty(), updatedAt = updatedAt, deletedAt = deletedAt,
 )
 
 private fun SyncFavoriteShowWire.toEntity() = FavoriteShowRecord(

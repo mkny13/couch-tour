@@ -23,6 +23,8 @@ sealed interface LibraryTarget {
     data class AccountTrack(val track: Track) : LibraryTarget
     /** A saved archive.org item or M3U playlist (#881). */
     data class External(val ref: ExternalSourceRef) : LibraryTarget
+    /** Nothing to open — an `m3u:` like whose playlist URL this device never saw (#973). */
+    data object None : LibraryTarget
 }
 
 data class LibraryItem(
@@ -263,15 +265,26 @@ fun accountTrackItems(account: List<Track>): List<LibraryItem> =
         )
     }
 
+/** The source an external like came from; [LibraryTarget.None] when it can't be recovered. */
+private fun externalLikeTarget(ref: LikedTrackRef): LibraryTarget = when (ref.backend) {
+    "archive" -> ref.id.removePrefix("archive:").substringBefore('/').takeIf { it.isNotBlank() }
+        ?.let { LibraryTarget.External(ExternalSourceRef.Archive(it)) } ?: LibraryTarget.None
+    else -> ref.sourceUrl?.takeIf { it.isNotBlank() }?.let { LibraryTarget.External(ExternalSourceRef.M3u(it)) }
+        ?: LibraryTarget.None
+}
+
 fun relistenLikedTrackItems(entries: List<LikedTrackRef>): List<LibraryItem> =
     entries.sortedByDescending { it.likedAt }.map { ref ->
         val cleanTitle = sanitizeLibraryTitle(ref.title, "Track")
-        val subtitle = listOfNotNull(
+        val isExternal = ref.backend == "archive" || ref.backend == "m3u"
+        val subtitle = if (isExternal && ref.sourceTitle.isNotBlank()) ref.sourceTitle.trim() else listOfNotNull(
             ref.artistName.trim().ifBlank { null },
             ref.showDate.trim().ifBlank { null },
             ref.venueName?.trim()?.ifBlank { null }
         ).joinToString(" · ").ifBlank { ref.backend.ifBlank { Backend.RELISTEN.id } }
-        val target = if (!ref.recordingId.isNullOrBlank() && ref.artistSlug.isNotBlank()) {
+        val target: LibraryTarget = if (isExternal) {
+            externalLikeTarget(ref)
+        } else if (!ref.recordingId.isNullOrBlank() && ref.artistSlug.isNotBlank()) {
             LibraryTarget.Recording(RecordingId(ref.artistSlug, ref.showDate, ref.recordingId))
         } else {
             LibraryTarget.Show(ref.showDate)

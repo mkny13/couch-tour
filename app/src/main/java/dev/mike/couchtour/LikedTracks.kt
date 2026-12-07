@@ -116,10 +116,20 @@ object LikedTracks {
                 merged[id] = LikedTrackRef(id = id, likedAt = 0)
             }
         }
+        // Likes from before sync have no updatedAt; stamp them once so they upload once.
+        val now = System.currentTimeMillis()
+        var stamped = false
+        for ((id, ref) in merged.toMap()) {
+            if (ref.updatedAt == 0L) {
+                merged[id] = ref.copy(updatedAt = if (ref.likedAt > 0) ref.likedAt else now)
+                stamped = true
+            }
+        }
 
         synchronized(lock) {
             initialized = true
             records = merged.toMutableMap()
+            if (stamped) persistLocked()
             publishLocked()
         }
     }
@@ -130,3 +140,96 @@ object LikedTracks {
     }
 
     fun contains(id: String): Boolean = id in _ids.value
+
+    /** Likes it, or tombstones it if already liked. Timestamps on [ref] are ignored. */
+    fun toggle(ref: LikedTrackRef) {
+        val on: Boolean
+        synchronized(lock) {
+            val existing = records[ref.id]
+            val now = maxOf(System.currentTimeMillis(), (existing?.updatedAt ?: 0L) + 1L)
+            on = existing == null || existing.deletedAt != null
+            records[ref.id] = if (on) {
+                ref.copy(likedAt = if (ref.likedAt != 0L) ref.likedAt else now, updatedAt = now, deletedAt = null)
+            } else {
+                existing!!.copy(updatedAt = now, deletedAt = now)
+            }
+            persistLocked()
+            publishLocked()
+        }
+        DiagnosticsLog.log("library.favorite", "kind" to "track", "id" to ref.id, "on" to on)
+    }
+
+    fun toggle(id: String) {
+        toggle(LikedTrackRef(id = id))
+    }
+
+    /** Rows (tombstones included) touched after [since], oldest first, for the sync push. */
+    fun changedSince(since: Long): List<LikedTrackRef> = synchronized(lock) {
+        if (!initialized) return emptyList()
+        records.values.filter { it.updatedAt > since }.sortedBy { it.updatedAt }
+    }
+
+    /** Last-writer-wins merge of pulled rows; returns how many were accepted. */
+    fun applyRemote(changes: List<LikedTrackRef>): Int = synchronized(lock) {
+        if (!initialized) return 0
+        var accepted = 0
+        for (change in changes) {
+            val existing = records[change.id]
+            if (existing == null || change.updatedAt >= existing.updatedAt) {
+                records[change.id] = change
+                accepted++
+            }
+        }
+        if (accepted > 0) {
+            persistLocked()
+            publishLocked()
+        }
+        accepted
+    }
+
+    private fun persistLocked() {
+        prefs.edit {
+            putString(KEY_RECORDS, json.encodeToString(records.toMap()))
+            // The flat legacy set is folded into records on init; drop it once records are saved.
+            remove(KEY_TRACKS)
+        }
+    }
+}
+
+/** Which like control Now Playing shows for the current track (#973). */
+internal enum class LikeTarget { Relisten, External, PhishIn, None }
+
+/**
+ * Routes the Now Playing heart. External prefixes are checked before the backend because
+ * archive.org/M3U queues play with backend `phishin` and string ids.
+ */
+internal fun likeTargetFor(backend: String?, trackId: String?): LikeTarget = when {
+    trackId == null -> LikeTarget.None
+    trackId.startsWith("archive:") || trackId.startsWith("m3u:") -> LikeTarget.External
+    backend == Backend.RELISTEN.id -> LikeTarget.Relisten
+    trackId.toLongOrNull() != null -> LikeTarget.PhishIn
+    else -> LikeTarget.None
+}
+
+/** Builds the like record for an `archive:`/`m3u:` track; [sourceUrl] is the M3U playlist URL. */
+internal fun externalLikedTrackRef(
+    trackId: String,
+    title: String,
+    durationMs: Long,
+    streamUrl: String?,
+    sourceTitle: String,
+    sourceUrl: String?,
+    artUrl: String? = null,
+): LikedTrackRef {
+    val isM3u = trackId.startsWith("m3u:")
+    return LikedTrackRef(
+        id = trackId,
+        title = title,
+        durationMs = durationMs,
+        artUrl = artUrl,
+        backend = if (isM3u) "m3u" else "archive",
+        streamUrl = streamUrl,
+        sourceUrl = if (isM3u) sourceUrl else null,
+        sourceTitle = sourceTitle,
+    )
+}

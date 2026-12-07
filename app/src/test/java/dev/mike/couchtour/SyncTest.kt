@@ -647,6 +647,41 @@ class SyncSessionTest {
     }
 
     @Test
+    fun `sync pushes relisten and archive likes and applies pulled like changes`() = runBlocking {
+        claim()
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        ctx.getSharedPreferences("liked_tracks", Context.MODE_PRIVATE).edit().clear().commit()
+        LikedTracks.init(ctx)
+        LikedTracks.applyRemote(listOf(LikedTrackRef(id = "gone", backend = "archive", updatedAt = 1)))
+        LikedTracks.toggle(LikedTrackRef(id = "relisten-uuid-1", title = "Bird Song", artistName = "Grateful Dead", artistSlug = "grateful-dead", backend = "relisten"))
+        LikedTracks.toggle(externalLikedTrackRef("archive:snp.flac16/t04.mp3", "Tweezer", 9L, "https://archive.org/x.mp3", "St Nicks", null))
+        enqueue(
+            """{"seq":2,"changes":[],"likedTrackChanges":[""" +
+                """{"trackKey":"gone","backend":"archive","title":"","showDate":"","artistName":"","durationMs":0,""" +
+                """"likedAt":0,"updatedAt":9000000000000,"deletedAt":9000000000000},""" +
+                """{"trackKey":"m3u:h/1","backend":"m3u","title":"New","showDate":"","artistName":"","durationMs":0,""" +
+                """"sourceUrl":"https://x.test/a.m3u","sourceTitle":"Mix","likedAt":5,"updatedAt":9000000000001}]}"""
+        )
+
+        SyncSession.sync(db.progressDao())
+
+        val pushed = server.takeRequest().body.readUtf8()
+        assertTrue(pushed.contains(""""likedTrackChanges":["""))
+        assertTrue(pushed.contains(""""trackKey":"relisten-uuid-1""""))
+        assertTrue(pushed.contains(""""backend":"relisten""""))
+        assertTrue(pushed.contains(""""trackKey":"archive:snp.flac16/t04.mp3""""))
+        assertTrue(pushed.contains(""""backend":"archive""""))
+        assertTrue(pushed.contains(""""streamUrl":"https://archive.org/x.mp3""""))
+        assertTrue(pushed.contains(""""sourceTitle":"St Nicks""""))
+        assertFalse(LikedTracks.contains("gone"))
+        assertTrue(LikedTracks.contains("m3u:h/1"))
+
+        enqueue("""{"seq":2,"changes":[]}""")
+        SyncSession.sync(db.progressDao())
+        assertFalse(server.takeRequest().body.readUtf8().contains("relisten-uuid-1"))
+    }
+
+    @Test
     fun `sync applies pulled rows into the local database`() = runBlocking {
         claim()
         enqueue(

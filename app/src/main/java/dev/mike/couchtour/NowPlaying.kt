@@ -675,7 +675,8 @@ fun NowPlayingScreen(vm: PlayerViewModel, nav: NavHostController) {
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
-                        if (state.backend == Backend.RELISTEN.id && state.trackId != null) {
+                        val likeTarget = likeTargetFor(state.backend, state.trackId)
+                        if (likeTarget == LikeTarget.Relisten) {
                             LikeTrackButton(
                                 ref = LikedTrackRef(
                                     id = state.trackId!!,
@@ -691,7 +692,21 @@ fun NowPlayingScreen(vm: PlayerViewModel, nav: NavHostController) {
                                 modifier = Modifier.size(38.dp),
                                 iconSize = 30.dp
                             )
-                        } else if (state.trackId != null && state.trackId?.toLongOrNull() != null) {
+                        } else if (likeTarget == LikeTarget.External) {
+                            LikeTrackButton(
+                                ref = externalLikedTrackRef(
+                                    trackId = state.trackId!!,
+                                    title = state.trackTitle,
+                                    durationMs = state.durationMs,
+                                    streamUrl = state.streamUrl,
+                                    sourceTitle = state.queueTitle,
+                                    sourceUrl = state.queueKey?.let { ExternalSourcesStore.m3uUrlFor(it) },
+                                    artUrl = state.artUrl,
+                                ),
+                                modifier = Modifier.size(38.dp),
+                                iconSize = 30.dp
+                            )
+                        } else if (likeTarget == LikeTarget.PhishIn) {
                             LikeButton(
                                 type = Likable.Track,
                                 id = state.trackId!!.toLong(),

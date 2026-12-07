@@ -414,6 +414,7 @@ fun LibraryScreen(vm: PlayerViewModel, nav: NavHostController) {
                                         is LibraryTarget.LocalPlaylist -> nav.navigate("local-playlist/${target.id}")
                                         is LibraryTarget.Playlist -> nav.navigate("playlist/${target.slug}")
                                         is LibraryTarget.External -> nav.navigate(externalRoute(target.ref))
+                                        LibraryTarget.None -> Unit
                                         else -> {}
                                     }
                                 },
@@ -426,6 +427,7 @@ fun LibraryScreen(vm: PlayerViewModel, nav: NavHostController) {
                                 is LibraryTarget.LocalPlaylist -> nav.navigate("local-playlist/${target.id}")
                                 is LibraryTarget.Playlist -> nav.navigate("playlist/${target.slug}")
                                 is LibraryTarget.External -> nav.navigate(externalRoute(target.ref))
+                                LibraryTarget.None -> Unit
                                 else -> {}
                             }
                         }
@@ -463,6 +465,7 @@ fun LibraryScreen(vm: PlayerViewModel, nav: NavHostController) {
                             is LibraryTarget.Playlist -> nav.navigate("playlist/${target.slug}")
                             is LibraryTarget.AccountTrack -> vm.playTrack(target.track)
                             is LibraryTarget.External -> nav.navigate(externalRoute(target.ref))
+                            LibraryTarget.None -> Unit
                         }
                     }
                     Box {
@@ -523,6 +526,7 @@ fun LibraryScreen(vm: PlayerViewModel, nav: NavHostController) {
                                     nav.navigate("recording/${Backend.RELISTEN.id}/${target.artistSlug}/${target.date}")
                                 is LibraryTarget.Playlist -> nav.navigate("playlist/${target.slug}")
                                 is LibraryTarget.External -> nav.navigate(externalRoute(target.ref))
+                                LibraryTarget.None -> Unit
                             }
                         }
                     )
