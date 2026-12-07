@@ -131,6 +131,12 @@ final class Player: NSObject, ObservableObject {
     }
 
     private let queuePlayer = AVQueuePlayer()
+    /// On-disk copy of the current + next track of recent in-progress shows (#965). A miss
+    /// streams the remote URL as before.
+    var audioCache: AudioCache?
+    /// Fired after a forced progress save (pause, quit, track change) so the prefetcher can
+    /// refill the cache. Never fired by the 5-second periodic write.
+    var onProgressForceSaved: (() -> Void)?
     private let recorder: ProgressRecorder
     private var failureObserver: NSObjectProtocol?
     private let progressStore: ProgressStore?
@@ -789,7 +795,8 @@ final class Player: NSObject, ObservableObject {
         items = filtered.tracks.map { track in
             let playURL = audioQuality.resolveURL(flac: track.flacUrl, mp3: track.url)
             let validURL = playURL.lowercased().hasPrefix("https://") ? playURL : "https://invalid.local/blocked"
-            let item = AVPlayerItem(url: URL(string: validURL) ?? URL(string: "https://invalid.local/blocked")!)
+            let remote = URL(string: validURL) ?? URL(string: "https://invalid.local/blocked")!
+            let item = AVPlayerItem(url: audioCache?.localURL(for: remote) ?? remote)
             // Playlist excerpts (D30): start inside the file and end early.
             if let end = track.clipEndMs { item.forwardPlaybackEndTime = CMTime(value: end, timescale: 1000) }
             return item
@@ -975,6 +982,7 @@ final class Player: NSObject, ObservableObject {
         if didSave && force, let syncSession, let progressStore {
             syncSession.requestDebouncedPush(progressStore)
         }
+        if didSave && force { onProgressForceSaved?() }
     }
 
     // MARK: - Now Playing / media keys

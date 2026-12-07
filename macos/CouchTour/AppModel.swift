@@ -45,6 +45,9 @@ final class AppModel: ObservableObject {
     let startupGate = StartupGate()
     /// On-disk show metadata for the most recent in-progress queues (#963).
     let resumeCache: ResumeCache
+    /// Current + next track of the 3 most recent in-progress shows, on disk (#965).
+    let audioCache: AudioCache
+    private(set) var audioPrefetcher: AudioPrefetcher?
     private var loggedStartupTiming = false
     /// Whether the Now Playing inspector is open. Lives here, not as local `@State` in
     /// ThreePaneRootView, because CouchTourApp's View-menu toggle needs to reach it too.
@@ -89,8 +92,10 @@ final class AppModel: ObservableObject {
 
         #if BETA
         resumeCache = ResumeCache(directory: ResumeCache.defaultDirectory(cachesDirName: "dev.mike.couchtour.beta"))
+        audioCache = AudioCache(directory: AudioCache.defaultDirectory(cachesDirName: "dev.mike.couchtour.beta"))
         #else
         resumeCache = ResumeCache()
+        audioCache = AudioCache()
         #endif
         favorites = Favorites()
         favoriteShows = FavoriteShows()
@@ -127,6 +132,17 @@ final class AppModel: ObservableObject {
         Task { [updater, startupGate] in
             await startupGate.wait()
             updater.start()
+        }
+        if ProcessInfo.processInfo.environment["COUCHTOUR_UI_TEST_MODE"] != "1" {
+            let playlists = localPlaylistStore, liked = likedTracks, external = externalSources
+            audioPrefetcher = AudioPrefetcher(
+                cache: audioCache, resumeCache: resumeCache, progressStore: progressStore,
+                playbackSettings: playbackSettings, syncSession: syncSession, startupGate: startupGate,
+                fetcher: { row in
+                    try await resolveShowDetail(
+                        for: row, localPlaylistStore: playlists, likedTracks: liked, externalSources: external)
+                })
+            audioPrefetcher?.startAfterRestore()
         }
     }
 

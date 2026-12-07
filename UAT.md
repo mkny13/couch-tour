@@ -302,3 +302,7 @@ Long-standing items that predate this sprint.
 ## macOS restores Now Playing before the network (#963)
 
 - [ ] `uat-091` **Cold launch shows the last in-progress show, ready to play, with Wi-Fi off** (macOS) — Play a show for a minute, pause, and quit. Turn Wi-Fi off and relaunch. Confirm the player rail shows that show at the same track and position and the play button is enabled; press Play and confirm audio starts with no spinner (audio itself needs the network if it isn't buffered, but the rail and transport must be ready). Turn Wi-Fi on, wait for sync, and confirm the position isn't reset. Then open Settings → Diagnostics and confirm a `startup: now-playing ready in …ms (cache=hit)` line. Quit with Wi-Fi on, delete `~/Library/Caches/dev.mike.couchtour/resume-meta`, relaunch, and confirm the rail first shows the show's title with "Loading…" and then the loaded show (`cache=miss`).
+
+## macOS audio cache for resume (#965)
+
+- [ ] `uat-092` **Resume plays from disk with Wi-Fi off** (macOS) — Play a show for a minute, pause, and wait about 30 seconds for the next track to prefetch. Quit, turn Wi-Fi off, relaunch, and press play (or the media key). Audio starts at once without buffering. Check `~/Library/Caches/dev.mike.couchtour/audio/` holds two audio files.

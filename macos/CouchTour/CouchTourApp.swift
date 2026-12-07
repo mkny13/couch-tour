@@ -16,7 +16,7 @@ struct CouchTourApp: App {
         // first and handed in rather than each @StateObject initializing independently.
         let model = AppModel()
         _appModel = StateObject(wrappedValue: model)
-        _player = StateObject(wrappedValue: Player(
+        let player = Player(
             progressStore: model.progressStore,
             syncSession: model.syncSession,
             playbackSettings: model.playbackSettings,
@@ -24,7 +24,10 @@ struct CouchTourApp: App {
             likedTracks: model.likedTracks,
             externalSources: model.externalSources,
             startupGate: model.startupGate
-        ))
+        )
+        player.audioCache = model.audioCache
+        player.onProgressForceSaved = { [weak prefetcher = model.audioPrefetcher] in prefetcher?.trigger() }
+        _player = StateObject(wrappedValue: player)
         // The UI-test harness never runs the restore; don't leave the gated loads waiting.
         if ProcessInfo.processInfo.environment["COUCHTOUR_UI_TEST_MODE"] == "1" { model.startupGate.open() }
     }
