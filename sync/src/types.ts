@@ -87,3 +87,43 @@ export interface FavoriteShowRow extends FavoriteShowFields {
   seq: number;
   lastWriterDeviceId: string | null;
 }
+
+/** Wire-shape fields for a liked-track change. */
+export interface LikedTrackFields {
+  trackKey: string;
+  backend: "relisten" | "archive" | "m3u";
+  title: string;
+  showDate: string;
+  artistName: string;
+  artistSlug: string | null;
+  recordingId: string | null;
+  venueName: string | null;
+  durationMs: number;
+  artUrl: string | null;
+  streamUrl: string | null;
+  sourceUrl: string | null;
+  sourceTitle: string | null;
+  likedAt: number;
+  updatedAt: number;
+  deletedAt: number | null;
+}
+
+/** Wire-shape fields for a liked-track change. */
+export interface LikedTrackFields {
+  trackKey: string;
+  backend: "relisten" | "archive" | "m3u";
+  title: string;
+  showDate: string;
+  artistName: string;
+  artistSlug: string | null;
+  recordingId: string | null;
+  venueName: string | null;
+  durationMs: number;
+  artUrl: string | null;
+  streamUrl: string | null;
+  sourceUrl: string | null;
+  sourceTitle: string | null;
+  likedAt: number;
+  updatedAt: number;
+  deletedAt: number | null;
+}

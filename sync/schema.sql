@@ -111,6 +111,38 @@ CREATE TABLE IF NOT EXISTS favorite_shows (
 CREATE INDEX IF NOT EXISTS favorite_shows_seq ON favorite_shows(groupId, seq);
 CREATE INDEX IF NOT EXISTS favorite_shows_deletedAt_seq ON favorite_shows(deletedAt, groupId, seq);
 
+-- Synced liked tracks (Relisten, archive.org, M3U). Same tombstone and seq semantics as
+-- favorite_shows: a removed like must replicate across devices, and every accepted write
+-- gets a group-wide seq so clients can page by one cursor.
+-- (#960) trackKey is backend-specific: Relisten tracks keep their existing UUID,
+-- archive.org tracks use "archive:<identifier>/<file>", and M3U tracks use
+-- "m3u:<sha256hex(trimmed playlist URL)>/<0-based entry index>".
+-- phish.in account likes are NOT in this table; they live on the phish.in account.
+CREATE TABLE IF NOT EXISTS liked_tracks (
+    groupId TEXT NOT NULL REFERENCES groups(id),
+    trackKey TEXT NOT NULL,
+    backend TEXT NOT NULL,
+    title TEXT NOT NULL,
+    showDate TEXT NOT NULL,
+    artistName TEXT NOT NULL,
+    artistSlug TEXT,
+    recordingId TEXT,
+    venueName TEXT,
+    durationMs INTEGER NOT NULL,
+    artUrl TEXT,
+    streamUrl TEXT,
+    sourceUrl TEXT,
+    sourceTitle TEXT,
+    likedAt INTEGER NOT NULL,
+    updatedAt INTEGER NOT NULL,
+    deletedAt INTEGER,
+    seq INTEGER NOT NULL,
+    lastWriterDeviceId TEXT,
+    PRIMARY KEY (groupId, trackKey)
+);
+CREATE INDEX IF NOT EXISTS liked_tracks_seq ON liked_tracks(groupId, seq);
+CREATE INDEX IF NOT EXISTS liked_tracks_deletedAt_seq ON liked_tracks(deletedAt, groupId, seq);
+
 -- The seq counter itself, one row per group. Allocated with a single
 -- `UPDATE seqs SET next = next + ? WHERE groupId = ? RETURNING next` — D1 has no interactive
 -- transactions, so the counter bump and the row writes it labels both go in one db.batch()

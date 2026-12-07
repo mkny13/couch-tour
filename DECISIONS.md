@@ -765,6 +765,41 @@ Android half of D359; rules are shared by both platforms. **Why raw archive.org 
 
 The Help/feedback button used to open GitHub's pre-filled new-issue page (#295, D180). That needs a signed-in GitHub account allowed to post on an outside repo, which company-managed (EMU) accounts are not: the owner's work profile showed "Unable to create issue", and a signed-out user hits a login wall. Either way the report was lost. **Decision:** both apps show an in-app form (title + description, diagnostics attached when the existing toggle is on) that POSTs to the sync Worker's `POST /feedback`; the Worker files the issue on `mkny13/couch-tour` with a fine-grained token (issues:write, this repo only) held as the Worker secret `GITHUB_TOKEN`, never in an app. Body follows `bug_report.md`; the only label is `type:bug` (never `mahler`: the text is written by anyone and must not feed the autonomous queue), and callers cannot choose labels or repo. Auth is optional: a sync token limits per device, otherwise per IP (`FEEDBACK_LIMITER`, 3 per 60s), with a 64 KB body cap and per-field caps (413/400). On any failure the app copies the whole report to the clipboard and says so. `buildFeedbackUrl` / `feedbackIssueURL` and Android's `launchFeedback` stay in the code as a documented browser fallback but no UI calls them. Owner step: create the token and `wrangler secret put GITHUB_TOKEN` (prod and staging); until then `/feedback` returns 503 and the apps fall back to the clipboard.
 
+### D365 — Liked tracks sync table and likedTrackChanges on /sync (#972, part of #960)
+
+Added a `liked_tracks` table to the sync Worker D1 database, mirroring the `favorite_shows`
+table structure from #915/D367. This enables cross-device track-favorite sync covering Relisten
+tracks and archive.org/M3U tracks.
+
+**Wire contract:** Each `likedTrackChanges[]` entry is
+`{ trackKey: string, backend: "relisten"|"archive"|"m3u", title: string, showDate: string,
+artistName: string, artistSlug?: string|null, recordingId?: string|null, venueName?: string|null,
+durationMs: number, artUrl?: string|null, streamUrl?: string|null, sourceUrl?: string|null,
+sourceTitle?: string|null, likedAt: number, updatedAt: number, deletedAt?: number|null }`.
+
+- `trackKey` for Relisten = the Relisten track UUID (the id both clients already store locally,
+  so no local migration).
+- `trackKey` for archive.org = `archive:<identifier>/<file name>` (Android's existing `PlayableTrack.id`,
+  `ExternalSources.kt` `parseArchiveMetadata`).
+- `trackKey` for M3U = `m3u:<sha256hex(trimmed playlist URL)>/<0-based entry index>` (Android's
+  existing id; the hash matches `m3uQueueKey` on both platforms).
+- Validate: `trackKey` non-empty, ≤ 600 chars; `backend` one of the three values, and `trackKey`
+  starts with `archive:` iff backend is `archive`, with `m3u:` iff `m3u`; other strings length-capped
+  like the favorite-show fields (URLs ≤ 2000); `durationMs`, `likedAt`, `updatedAt` finite
+  non-negative integers. Pull responses carry the same shape.
+- `streamUrl` = the track's direct audio URL; `sourceUrl` = the M3U playlist URL for `m3u` rows
+  (null otherwise; the archive identifier is in the key); `sourceTitle` = the archive item / playlist
+  title. These let the other device list the like and open its source without refetching.
+- phish.in tracks are **not** in this table: their likes live on the phish.in account.
+
+**Model copied from:** #915 / commit `7e24b15` (favorite_shows), D367.
+
+**Idempotent migration:** `CREATE TABLE IF NOT EXISTS liked_tracks` with two indexes
+(`liked_tracks_seq`, `liked_tracks_deletedAt_seq`), since `sync-deploy.yml` re-runs the whole file.
+
+**Done when:** `cd sync && npm run typecheck && npm test` passes; README test count updated;
+DECISIONS entry added.
+
 ### D364 — Sync pulls update Now Playing only when the local player is idle (#904)
 
 When a sync pull writes newer progress into the local `progress` store, Home's In Progress
