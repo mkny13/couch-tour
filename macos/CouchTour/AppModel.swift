@@ -40,6 +40,12 @@ final class AppModel: ObservableObject {
     let phishInSession = PhishInSession()
     #endif
     let updater = UpdaterViewModel()
+    /// Opens once startup restore has run (or failed). Sync, favorites, Home discovery, the
+    /// Sparkle check and loudness measurement all wait on it so Now Playing is ready first (#963).
+    let startupGate = StartupGate()
+    /// On-disk show metadata for the most recent in-progress queues (#963).
+    let resumeCache: ResumeCache
+    private var loggedStartupTiming = false
     /// Whether the Now Playing inspector is open. Lives here, not as local `@State` in
     /// ThreePaneRootView, because CouchTourApp's View-menu toggle needs to reach it too.
     @Published var showNowPlaying = false
@@ -81,6 +87,11 @@ final class AppModel: ObservableObject {
         UnsandboxedMigration.migrateIfNeeded(
             bundleID: bundleID, appSupportDirName: appSupportDirName, destinationDatabase: databaseURL)
 
+        #if BETA
+        resumeCache = ResumeCache(directory: ResumeCache.defaultDirectory(cachesDirName: "dev.mike.couchtour.beta"))
+        #else
+        resumeCache = ResumeCache()
+        #endif
         favorites = Favorites()
         favoriteShows = FavoriteShows()
         likedTracks = LikedTracks()
@@ -113,7 +124,76 @@ final class AppModel: ObservableObject {
         favoriteShows.onLocalChange = { [weak self] in self?.syncNow() }
         likedTracks.onLocalChange = { [weak self] in self?.syncNow() }
         reloadTaperPreferences()
+        Task { [updater, startupGate] in
+            await startupGate.wait()
+            updater.start()
+        }
     }
+
+    /// Suspends until startup restore has finished (it always does, even on failure).
+    func startupRestored() async { await startupGate.wait() }
+
+    /// Puts the most recent in-progress queue into the player, paused at its saved track and
+    /// position — from the on-disk cache when it has the show, so no network call is needed —
+    /// then opens `startupGate`. Re-run on activation only while the player has no queue.
+    func restoreNowPlaying(player: Player) async {
+        guard let progressStore, player.canRestoreQueue else {
+            startupGate.open()
+            return
+        }
+        let localPlaylistStore = localPlaylistStore, likedTracks = likedTracks, externalSources = externalSources
+        let fetcher: @Sendable (PlaybackProgress) async throws -> ShowDetail = { row in
+            try await resolveShowDetail(
+                for: row, localPlaylistStore: localPlaylistStore, likedTracks: likedTracks,
+                externalSources: externalSources)
+        }
+        let cache = resumeCache
+        var revalidate: PlaybackProgress?
+        await runStartup(gate: startupGate) {
+            let result = await startupRestore(
+                store: progressStore, cache: cache, fetcher: fetcher,
+                onPlaceholder: { row in await MainActor.run { player.showRestorePlaceholder(row) } })
+            switch result {
+            case .cached(let detail, let index, let position):
+                if player.restoreQueue(detail: detail, startIndex: index, positionMs: position, onReady: { [weak self] in
+                    self?.logNowPlayingReady(cacheHit: true)
+                }) {
+                    revalidate = detail.queueKey.flatMap { try? progressStore.get(key: $0) }
+                }
+            case .fetched(let detail, let index, let position):
+                player.restoreQueue(detail: detail, startIndex: index, positionMs: position, onReady: { [weak self] in
+                    self?.logNowPlayingReady(cacheHit: false)
+                })
+            case .placeholder, .nothing:
+                break
+            }
+        }
+        if let row = revalidate {
+            // The cache file is refreshed; the player's index and position are never touched.
+            Task { await revalidateResumeCache(row, store: progressStore, cache: cache, fetcher: fetcher) }
+        }
+    }
+
+    /// `startup: now-playing ready in <ms>ms (cache=hit|miss)`, once per launch, measured from
+    /// process start to the AVPlayer item being ready.
+    private func logNowPlayingReady(cacheHit: Bool) {
+        guard !loggedStartupTiming else { return }
+        loggedStartupTiming = true
+        let ms = Int(Date().timeIntervalSince(Self.processStartDate) * 1000)
+        let line = "startup: now-playing ready in \(ms)ms (cache=\(cacheHit ? "hit" : "miss"))"
+        Diagnostics.log?.log(.info, line)
+        NSLog("%@", line)
+    }
+
+    /// When this process started (kernel start time), so the timing includes pre-`main` launch.
+    private static let processStartDate: Date = {
+        var info = kinfo_proc()
+        var size = MemoryLayout<kinfo_proc>.stride
+        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
+        guard sysctl(&mib, UInt32(mib.count), &info, &size, nil, 0) == 0 else { return Date() }
+        let tv = info.kp_proc.p_un.__p_starttime
+        return Date(timeIntervalSince1970: Double(tv.tv_sec) + Double(tv.tv_usec) / 1_000_000)
+    }()
 
     func reloadTaperPreferences() {
         guard let progressStore else { return }
@@ -148,7 +228,10 @@ final class AppModel: ObservableObject {
     /// a guaranteed-background mechanism.
     func syncNow() {
         guard let progressStore else { return }
-        Task { try? await syncSession.sync(progressStore, favorites: favorites) }
+        Task {
+            await startupGate.wait()
+            try? await syncSession.sync(progressStore, favorites: favorites)
+        }
     }
 
     func checkForUpdates() {

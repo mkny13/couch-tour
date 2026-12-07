@@ -94,6 +94,9 @@ final class Player: NSObject, ObservableObject {
 
     // MARK: - Cast & Remote Routing State
     @Published private(set) var isCasting = false
+    /// The In Progress row shown in the rail while startup restore is still fetching a show
+    /// that wasn't in the resume cache (#963). Nil once a real queue loads.
+    @Published private(set) var restorePlaceholder: PlaybackProgress?
     @Published private(set) var castDeviceName: String?
     public let castDiscovery = CastDiscovery()
     public let castClient = CastClient()
@@ -170,6 +173,10 @@ final class Player: NSObject, ObservableObject {
     /// Only created when a `ProgressStore` exists: without the cache there is nowhere to
     /// record a measurement, and re-measuring every queue from scratch would be pure waste.
     private var loudnessMeasurer: LoudnessMeasurer?
+    /// Startup ordering gate (#963): loudness measurement waits so it can't compete with
+    /// restoring Now Playing. Nil in tests and the UI harness.
+    var startupGate: StartupGate?
+    private var restoreReadyObservation: NSKeyValueObservation?
     private var levelingTask: Task<Void, Never>?
     private var levelVolumeObservation: AnyCancellable?
     private var clearCacheObservation: AnyCancellable?
@@ -186,8 +193,10 @@ final class Player: NSObject, ObservableObject {
         playbackSettings: PlaybackSettings? = nil,
         localPlaylistStore: LocalPlaylistStore? = nil,
         likedTracks: LikedTracks? = nil,
-        externalSources: ExternalSourcesStore? = nil
+        externalSources: ExternalSourcesStore? = nil,
+        startupGate: StartupGate? = nil
     ) {
+        self.startupGate = startupGate
         recorder = ProgressRecorder(store: progressStore)
         self.progressStore = progressStore
         self.syncSession = syncSession
@@ -500,6 +509,8 @@ final class Player: NSObject, ObservableObject {
     /// applied once the starting track is actually ready — see `pendingResumeMs`.
     func play(detail: ShowDetail, startIndex: Int = 0, resumePositionMs: Int64 = 0, autoplay: Bool = true) {
         postShowPrompt = nil
+        restorePlaceholder = nil
+        restoreReadyObservation = nil
         show = detail.summary
         recording = detail.recording
         queueKey = detail.queueKey
@@ -529,6 +540,33 @@ final class Player: NSObject, ObservableObject {
         } else {
             startQueue(tracks: detail.tracks, startIndex: startIndex, resumePositionMs: resumePositionMs, autoplay: autoplay)
         }
+    }
+
+    /// Startup restore (#963): nothing is loaded and the user hasn't started anything.
+    var canRestoreQueue: Bool { tracks.isEmpty && queueKey == nil && youtubeVideo == nil && !isCasting }
+
+    /// Shows the row's own display fields in the rail while the show is fetched.
+    func showRestorePlaceholder(_ progress: PlaybackProgress) {
+        guard canRestoreQueue else { return }
+        restorePlaceholder = progress
+    }
+
+    /// Loads the restored queue paused at the saved track and position, and calls `onReady`
+    /// once the starting AVPlayer item reports `.readyToPlay` (the startup timing line).
+    /// A queue the user started in the meantime always wins.
+    @discardableResult
+    func restoreQueue(detail: ShowDetail, startIndex: Int, positionMs: Int64, onReady: @escaping () -> Void) -> Bool {
+        guard canRestoreQueue, !detail.tracks.isEmpty else { return false }
+        play(detail: detail, startIndex: startIndex, resumePositionMs: positionMs, autoplay: false)
+        guard let index = currentIndex, items.indices.contains(index) else { return true }
+        restoreReadyObservation = items[index].observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
+            guard item.status == .readyToPlay else { return }
+            Task { @MainActor [weak self] in
+                self?.restoreReadyObservation = nil
+                onReady()
+            }
+        }
+        return true
     }
 
     /// Whether the user is listening: playing, or about to (a resume seek pending with play wanted).
@@ -1118,7 +1156,10 @@ final class Player: NSObject, ObservableObject {
               let key = tracks.first?.levelingKey else { return }
         let queueTracks = tracks
         levelingTask?.cancel()
+        let gate = startupGate
         levelingTask = Task { [weak self] in
+            await gate?.wait()
+            guard !Task.isCancelled else { return }
             let row = await measurer.measure(key: key, tracks: queueTracks)
             guard let row, !Task.isCancelled else { return }
             guard let self, self.tracks.first?.levelingKey == key else { return }

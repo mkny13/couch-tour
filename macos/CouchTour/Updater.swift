@@ -17,11 +17,16 @@ final class UpdaterViewModel: ObservableObject {
     }
 
     init() {
-        let controller = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
+        let controller = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: nil, userDriverDelegate: nil)
         self.updaterController = controller
         self.automaticallyChecksForUpdates = controller.updater.automaticallyChecksForUpdates
         controller.updater.publisher(for: \.canCheckForUpdates)
             .assign(to: &$canCheckForUpdates)
+    }
+
+    /// Sparkle's background check is held until startup restore has run (#963).
+    func start() {
+        updaterController.startUpdater()
     }
 
     func checkForUpdates() {

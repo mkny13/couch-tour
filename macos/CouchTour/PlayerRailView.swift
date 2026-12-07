@@ -492,15 +492,29 @@ struct PlayerRailView: View {
                 .font(.system(size: 40))
                 .foregroundStyle(colors.textMuted)
 
-            Text("Nothing playing")
-                .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(colors.textPrimary)
+            if let placeholder = player.restorePlaceholder {
+                Text(placeholder.trackTitle.isEmpty ? placeholder.title : placeholder.trackTitle)
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(colors.textPrimary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 32)
 
-            Text("Select a show or track to start listening.")
-                .font(.system(size: 13))
-                .foregroundStyle(colors.textMuted)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 32)
+                Text("\(placeholder.title) · Loading…")
+                    .font(.system(size: 13))
+                    .foregroundStyle(colors.textMuted)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 32)
+            } else {
+                Text("Nothing playing")
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(colors.textPrimary)
+
+                Text("Select a show or track to start listening.")
+                    .font(.system(size: 13))
+                    .foregroundStyle(colors.textMuted)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 32)
+            }
             Spacer()
         }
     }

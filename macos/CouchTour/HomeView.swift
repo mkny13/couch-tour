@@ -792,6 +792,8 @@ struct HomeView: View {
         // UI-test hook: hold the loading state so the spinner can be asserted deterministically.
         if ProcessInfo.processInfo.environment["COUCHTOUR_UI_TEST_HOME_LOADING"] == "1" { return }
         defer { isLoadingHome = false }
+        // Home discovery waits for startup restore so it can't compete with Now Playing (#963).
+        await appModel.startupRestored()
         await reloadArtists()
         await reloadProgress()
         await reloadDiscovery()
@@ -825,6 +827,7 @@ struct HomeView: View {
     }
 
     private func reloadDiscovery() async {
+        await appModel.startupRestored()
         if ProcessInfo.processInfo.environment["COUCHTOUR_UI_TEST_NEXT_STOP"] == "1" {
             let sample = ShowSummary(
                 artist: ArtistRef(backend: .phishin, id: "phish", name: "Phish"),
