@@ -80,6 +80,15 @@ object A11yTags {
     const val EXTERNAL_ERROR = "external.error"
     fun externalSetHeader(name: String) = "external.set.$name"
     fun externalTrack(position: Int) = "external.track.$position"
+
+    // Smoke hooks for #993: the Now Playing heart (content-desc Like/Unlike carries the state),
+    // the show-detail favorite heart, and one tag per Library row keyed by LibraryItem.key.
+    const val NOWPLAYING_LIKE = "nowplaying.like"
+    const val SHOW_FAVORITE = "show.favorite"
+    fun libraryRow(itemKey: String) = "library.row.$itemKey"
+    // Mirror macOS's artist.period.row.<id> / shows.row.<date> so both runners walk Artists -> show.
+    fun artistPeriodRow(periodId: String) = "artist.period.row.$periodId"
+    fun showsRow(date: String) = "shows.row.$date"
 }
 
 /**

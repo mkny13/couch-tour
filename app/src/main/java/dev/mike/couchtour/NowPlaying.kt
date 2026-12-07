@@ -54,6 +54,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -689,7 +690,7 @@ fun NowPlayingScreen(vm: PlayerViewModel, nav: NavHostController) {
                                     recordingId = deriveRecordingId(state.queueKey),
                                     artUrl = state.artUrl,
                                 ),
-                                modifier = Modifier.size(38.dp),
+                                modifier = Modifier.size(38.dp).testTag(A11yTags.NOWPLAYING_LIKE),
                                 iconSize = 30.dp
                             )
                         } else if (likeTarget == LikeTarget.External) {
@@ -703,7 +704,7 @@ fun NowPlayingScreen(vm: PlayerViewModel, nav: NavHostController) {
                                     sourceUrl = state.queueKey?.let { ExternalSourcesStore.m3uUrlFor(it) },
                                     artUrl = state.artUrl,
                                 ),
-                                modifier = Modifier.size(38.dp),
+                                modifier = Modifier.size(38.dp).testTag(A11yTags.NOWPLAYING_LIKE),
                                 iconSize = 30.dp
                             )
                         } else if (likeTarget == LikeTarget.PhishIn) {
@@ -712,7 +713,7 @@ fun NowPlayingScreen(vm: PlayerViewModel, nav: NavHostController) {
                                 id = state.trackId!!.toLong(),
                                 initiallyLiked = state.likedByUser,
                                 initialCount = state.likesCount,
-                                modifier = Modifier.size(38.dp),
+                                modifier = Modifier.size(38.dp).testTag(A11yTags.NOWPLAYING_LIKE),
                                 iconSize = 30.dp
                             )
                         } else {

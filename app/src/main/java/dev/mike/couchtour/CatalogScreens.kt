@@ -287,6 +287,7 @@ fun ArtistScreen(backendId: String, artistId: String, nav: NavHostController) {
                         subtitle = if (period.id == POPULAR_PERIOD_ID) POPULAR_PERIOD_SUBTITLE
                             else "${period.showCount} ${plural(period.showCount, "show")}",
                         artUrl = period.artUrl,
+                        modifier = Modifier.testTag(A11yTags.artistPeriodRow(period.id)),
                         onClick = {
                             // Phish keeps its own show/track screens so likes and the
                             // "partial" audio badge — features Relisten has no
@@ -651,6 +652,7 @@ fun ArtistShowsScreen(
                         show = show,
                         trailing = trailingText,
                         trailingSecondary = trailingSecondary,
+                        modifier = Modifier.testTag(A11yTags.showsRow(show.date)),
                         onClick = { nav.navigate("recording/$backendId/$artistId/${show.date}") }
                     )
                 }

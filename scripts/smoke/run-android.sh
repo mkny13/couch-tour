@@ -646,7 +646,10 @@ android_run_home_sections_after_relaunch() {
   android::dump >/dev/null || true
   local has_in_progress
   has_in_progress="$(android::count "home.section.in-progress")"
-  if [[ "$has_in_progress" -eq 0 ]]; then
+  # The fixture is a track in progress AND a favorited artist (Next Tour Stops and Discover are
+  # built from favorites); an archive.org/M3U row left by the external-source journeys alone
+  # isn't enough.
+  if [[ "$has_in_progress" -eq 0 || "$(android::count "favorites.row.")" -eq 0 ]]; then
     smoke::result "android" "$id" "SKIP" "seeded-favorite fixture unavailable"
     return 0
   fi
@@ -1021,11 +1024,14 @@ android_run_entity_links() {
   android::tap "nav.home" 2>/dev/null || true
   sleep 0.5
   android::dump >/dev/null || true
-  if [[ "$(android::count "home.section.in-progress.row.")" -eq 0 ]]; then
-    smoke::result "android" "$id" "SKIP" "no in-progress row to start playback from"
+  # archive.org/M3U rows (left by open-url/track-like journeys) have no show, so no date or venue link.
+  local ip_row
+  ip_row="$(android_parse query "home.section.in-progress.row." | cut -f1 | sed 's/.*:id\///' | grep -vE '\.row\.(archive|m3u):' | head -n1 || true)"
+  if [[ -z "$ip_row" ]]; then
+    smoke::result "android" "$id" "SKIP" "no show in-progress row to start playback from"
     return 0
   fi
-  android::tap "home.section.in-progress.row." 2>/dev/null || true
+  android::tap "$ip_row" 2>/dev/null || true
   sleep 1
   android::dump >/dev/null || true
   if [[ "$(android::count "Resume")" -gt 0 ]]; then
@@ -1064,6 +1070,203 @@ android_run_entity_links() {
     sleep 1
   done
   smoke::result "android" "$id" "PASS" "Now Playing artist, date and venue links open their screens"
+}
+
+# -----------------------------------------------------------------------------
+# External sources, likes and favorite shows (#993)
+# -----------------------------------------------------------------------------
+# Text and content-desc of <tag>'s node and everything under it, space-joined (merged Compose
+# semantics put a toggle's label on a child node).
+android::node_text() {
+  python3 - "$1" "$CURRENT_DUMP_FILE" << 'PYEOF'
+import sys, xml.etree.ElementTree as ET
+tag, path = sys.argv[1], sys.argv[2]
+try:
+    root = ET.parse(path).getroot()
+except Exception:
+    sys.exit(0)
+for n in root.iter("node"):
+    rid = n.attrib.get("resource-id", "").split(":id/")[-1]
+    if rid == tag or rid.startswith(tag):
+        parts = [x.attrib.get(k, "") for x in n.iter("node") for k in ("text", "content-desc")]
+        print(" ".join(p for p in parts if p))
+        break
+PYEOF
+}
+android::text_is() { android::dump >/dev/null || true; [[ " $(android::node_text "$1") " == *" $2 "* ]]; }
+
+# Back out of Now Playing / detail screens until the bottom bar is on screen again.
+android::to_bottom_bar() {
+  local i
+  for ((i = 0; i < 5; i++)); do
+    android::row_present "nav.library" && return 0
+    android::back; sleep 0.7
+  done
+  android::row_present "nav.library"
+}
+
+ANDROID_STEP_ERR=""
+# Library > Open URL > <url> > Open, then wait for the source screen's Play button.
+android::open_external() {
+  local url="$1"
+  ANDROID_STEP_ERR=""
+  android::to_bottom_bar || true
+  android::tap "nav.library" || { ANDROID_STEP_ERR="nav.library not found"; return 1; }
+  android::wait_for_tag "library.open-url" "$TIMEOUT" || { ANDROID_STEP_ERR="library.open-url not shown"; return 1; }
+  android::tap "library.open-url" || { ANDROID_STEP_ERR="could not tap library.open-url"; return 1; }
+  # Back closes the dialog on failure so later journeys still find the bottom bar.
+  android::wait_for_tag "open-url.field" "$TIMEOUT" || { ANDROID_STEP_ERR="open-url.field not shown"; android::back; return 1; }
+  android::tap "open-url.field" || true
+  sleep 0.5
+  android::text "$url"
+  sleep 0.5
+  android::dump >/dev/null || true
+  android::tap "open-url.confirm" || { ANDROID_STEP_ERR="could not tap open-url.confirm"; android::back; android::back; return 1; }
+  android::wait_for_tag "external.play" "$TIMEOUT" || { ANDROID_STEP_ERR="external.play not shown after opening the fixture URL"; return 1; }
+}
+
+android::play_external() {
+  android::open_external "$1" || return 1
+  android::tap "external.play" || { ANDROID_STEP_ERR="could not tap external.play"; return 1; }
+  android::wait_for_tag "miniplayer.row" "$TIMEOUT" || { ANDROID_STEP_ERR="miniplayer.row not shown after external.play"; return 1; }
+}
+
+android::to_library() {
+  android::to_bottom_bar || true
+  android::tap "nav.library" || return 1
+  android::wait_for_tag "library.open-url" "$TIMEOUT"
+}
+
+android_run_open_url_plays_external() {
+  local id="open-url-plays-external"
+  smoke::require_journeys_file "$id"
+  smoke::log "Executing journey $id..."
+  [[ "$NO_INPUT" != "true" ]] || { smoke::result "android" "$id" "SKIP" "--no-input active"; return 0; }
+
+  if ! android::open_external "$SMOKE_ARCHIVE_URL"; then
+    android_screenshot "$id"; smoke::result "android" "$id" "FAIL" "$ANDROID_STEP_ERR"; return 0
+  fi
+  if ! android::wait_for_tag "external.track." "$TIMEOUT"; then
+    android_screenshot "$id"; smoke::result "android" "$id" "FAIL" "archive.org fixture opened but no external.track.* rows listed"; return 0
+  fi
+  android::tap "external.play" || { android_screenshot "$id"; smoke::result "android" "$id" "FAIL" "could not tap external.play"; return 0; }
+  if ! android::wait_for_tag "miniplayer.row" "$TIMEOUT"; then
+    android_screenshot "$id"; smoke::result "android" "$id" "FAIL" "miniplayer.row not shown after external.play"; return 0
+  fi
+  smoke::result "android" "$id" "PASS" "Open URL listed the archive.org fixture's external.track.* rows and external.play showed miniplayer.row"
+}
+
+# Like the M3U fixture's current track from Now Playing, check its Library row, then unlike it.
+android_run_track_like_external() {
+  local id="track-like-external"
+  smoke::require_journeys_file "$id"
+  smoke::log "Executing journey $id..."
+  [[ "$NO_INPUT" != "true" ]] || { smoke::result "android" "$id" "SKIP" "--no-input active"; return 0; }
+  local row="library.row.trk_relisten_m3u:${SMOKE_M3U_HASH}/" d0 d1
+
+  if ! android::play_external "$SMOKE_M3U_URL"; then
+    android_screenshot "$id"; smoke::result "android" "$id" "FAIL" "$ANDROID_STEP_ERR"; return 0
+  fi
+  android::tap "miniplayer.row" || true
+  if ! android::wait_for_tag "nowplaying.like" "$TIMEOUT"; then
+    android_screenshot "$id"; smoke::result "android" "$id" "FAIL" "nowplaying.like not on Now Playing for the M3U track"; return 0
+  fi
+  android::dump >/dev/null || true
+  d0="$(android::node_text "nowplaying.like")"
+  case "$d0" in *Unlike*) d1="Like" ;; *Like*) d1="Unlike" ;; *) android_screenshot "$id"; smoke::result "android" "$id" "FAIL" "nowplaying.like has no Like/Unlike label ('$d0')"; return 0 ;; esac
+  android::tap "nowplaying.like" || true
+  if ! smoke::poll "$TIMEOUT" android::text_is "nowplaying.like" "$d1"; then
+    android_screenshot "$id"; smoke::result "android" "$id" "FAIL" "nowplaying.like did not switch to '$d1'"; return 0
+  fi
+  android::back; sleep 1
+  android::to_library || true
+  local want=present
+  [[ "$d1" == "Unlike" ]] || want=absent
+  if [[ "$want" == present ]]; then
+    if ! android_scroll_to "$row"; then
+      android_screenshot "$id"; smoke::result "android" "$id" "FAIL" "no ${row}* row in Library after liking"; return 0
+    fi
+  elif ! smoke::poll "$TIMEOUT" android::row_absent "$row"; then
+    android_screenshot "$id"; smoke::result "android" "$id" "FAIL" "${row}* row still in Library after unliking"; return 0
+  fi
+  # Restore the starting state.
+  android::dump >/dev/null || true
+  android::tap "miniplayer.row" || true
+  android::wait_for_tag "nowplaying.like" "$TIMEOUT" || true
+  android::tap "nowplaying.like" || true
+  if ! smoke::poll "$TIMEOUT" android::text_is "nowplaying.like" "${d0%% *}"; then
+    android_screenshot "$id"; smoke::result "android" "$id" "FAIL" "nowplaying.like did not switch back"; return 0
+  fi
+  android::back
+  smoke::result "android" "$id" "PASS" "nowplaying.like toggled the M3U track ($d1) and its library.row.trk_relisten_m3u:<hash>/* row was $want; restored"
+}
+
+android_fav_rows() { android_parse query "library.row.fav_" | cut -f1 | sed 's/.*:id\///' | sort || true; }
+
+android_run_favorite_show_heart() {
+  local id="favorite-show-heart"
+  smoke::require_journeys_file "$id"
+  smoke::log "Executing journey $id..."
+  [[ "$NO_INPUT" != "true" ]] || { smoke::result "android" "$id" "SKIP" "--no-input active"; return 0; }
+
+  android::to_library || true
+  android::dump >/dev/null || true
+  local before_rows
+  before_rows="$(android_fav_rows)"
+  # A Relisten show via Artists -> moe. -> first period -> first show (no favorites needed):
+  # phish.in shows use the account Like instead of the local heart. Same route as macOS.
+  android::tap "nav.home" 2>/dev/null || true
+  android::wait_for_tag "nav.home" "$TIMEOUT" || true
+  if ! android_scroll_to "home.browse-artists" "" up || ! android::tap "home.browse-artists"; then
+    android_screenshot "$id"; smoke::result "android" "$id" "FAIL" "home.browse-artists not found on Home"; return 0
+  fi
+  android::wait_for_tag "artists.list" "$TIMEOUT" || true
+  if ! android_scroll_to "artists.row.relisten.moe" "artists.list" || ! android::tap "artists.row.relisten.moe"; then
+    android_screenshot "$id"; smoke::result "android" "$id" "FAIL" "artists.row.relisten.moe not found"; return 0
+  fi
+  if ! android::wait_for_tag "artist.period.row." "$TIMEOUT" || ! android::tap "artist.period.row."; then
+    android_screenshot "$id"; smoke::result "android" "$id" "FAIL" "no artist.period.row.* on moe.'s artist screen"; return 0
+  fi
+  if ! android::wait_for_tag "shows.row." "$TIMEOUT"; then
+    android_screenshot "$id"; smoke::result "android" "$id" "FAIL" "no shows.row.* in moe.'s first period"; return 0
+  fi
+  local show
+  show="$(android_parse query "shows.row." | cut -f1 | sed 's/.*:id\///' | head -n1)"
+  # Tap the row's date text: the row's centre can land on a tag chip, which filters instead.
+  android::tap "${show##*.row.}" || android::tap "$show" || { android_screenshot "$id"; smoke::result "android" "$id" "FAIL" "could not tap $show"; return 0; }
+  if ! android::wait_for_tag "show.favorite" "$TIMEOUT"; then
+    android_screenshot "$id"; smoke::result "android" "$id" "FAIL" "show.favorite not on $show's screen"; return 0
+  fi
+  if android::text_is "show.favorite" "Favorited"; then
+    smoke::result "android" "$id" "SKIP" "fixture unavailable: $show is already a favorite"; return 0
+  fi
+  android::tap "show.favorite" || true
+  if ! smoke::poll "$TIMEOUT" android::text_is "show.favorite" "Favorited"; then
+    android_screenshot "$id"; smoke::result "android" "$id" "FAIL" "show.favorite did not switch to Favorited"; return 0
+  fi
+  # New favorites sort to the top of the Library (Recently added), so diff the visible fav_ rows.
+  android::to_library || true
+  local new_row="" t0
+  t0="$(date +%s)"
+  while [[ -z "$new_row" ]] && (( $(date +%s) - t0 < TIMEOUT )); do
+    android::dump >/dev/null || true
+    new_row="$(comm -13 <(echo "$before_rows") <(android_fav_rows) | head -n1)"
+    [[ -n "$new_row" ]] || sleep 1
+  done
+  if [[ -z "$new_row" ]]; then
+    android_screenshot "$id"; smoke::result "android" "$id" "FAIL" "no new library.row.fav_* row in Library after favoriting $show"; return 0
+  fi
+  # Undo through the Library row, which also proves the row opens its show.
+  android::tap "$new_row" || true
+  if ! android::wait_for_tag "show.favorite" "$TIMEOUT" || ! android::text_is "show.favorite" "Favorited"; then
+    android_screenshot "$id"; smoke::result "android" "$id" "FAIL" "opening $new_row did not show the favorited show"; return 0
+  fi
+  android::tap "show.favorite" || true
+  if ! smoke::poll "$TIMEOUT" android::text_is "show.favorite" "Favorite"; then
+    android_screenshot "$id"; smoke::result "android" "$id" "FAIL" "show.favorite did not switch back to Favorite"; return 0
+  fi
+  android::back
+  smoke::result "android" "$id" "PASS" "show.favorite on $show added a library.row.fav_* row that opens the show; un-favoriting from there restored state"
 }
 
 # Sync steps (--sync-step), driven by sync-roundtrip.sh. Each step is one half of a cross-client
@@ -1129,6 +1332,21 @@ android_sync_step() {
     progress-absent)
       android::tap "nav.home" 2>/dev/null || true
       smoke::poll "$TIMEOUT" android::row_absent "home.section.in-progress.row." || exit "$SMOKE_STEP_TIMEOUT" ;;
+    like-present)
+      android::to_library || android_unavailable "Library not reachable"
+      smoke::poll "$TIMEOUT" android_scroll_to "library.row.trk_relisten_m3u:${SMOKE_M3U_HASH}/" || exit "$SMOKE_STEP_TIMEOUT" ;;
+    like-ensure-absent)
+      local row="library.row.trk_relisten_m3u:${SMOKE_M3U_HASH}/"
+      android::to_library || android_unavailable "Library not reachable"
+      if android_scroll_to "$row"; then
+        android::play_external "$SMOKE_M3U_URL" || android_unavailable "$ANDROID_STEP_ERR"
+        android::tap "miniplayer.row" || true
+        android::wait_for_tag "nowplaying.like" "$TIMEOUT" || android_unavailable "nowplaying.like not shown"
+        if android::text_is "nowplaying.like" "Unlike"; then android::tap "nowplaying.like" || true; fi
+        android::back; sleep 1
+        android::to_library || true
+      fi
+      smoke::poll "$TIMEOUT" android::row_absent "$row" || exit "$SMOKE_STEP_TIMEOUT" ;;
     *) smoke::die 1 "Unknown --sync-step: $step" ;;
   esac
   exit 0
@@ -1152,6 +1370,9 @@ ALL_JOURNEYS=(
   live-data-not-mockup
   playback-reaches-playing
   entity-links
+  open-url-plays-external
+  track-like-external
+  favorite-show-heart
 )
 
 if [[ -n "$SYNC_STEP" ]]; then

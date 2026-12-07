@@ -37,6 +37,11 @@ All smoke test scripts and runners adhere to the following exit-code convention:
 | `live-data-not-mockup` | mac, android | signed-in | a known current artist resolves to a real phish.in show — the #345 mockup-favorites regression guard |
 | `playback-reaches-playing` | android | none | starts playback and media session reaches PLAYING (state=3) |
 | `entity-links` | mac, android | none | with playback started, the player bar's (mac) / Now Playing's (android) artist, date and venue links open the artist, show and venue screens |
+| `open-url-plays-external` | mac, android | none | Library → Open URL with the archive.org fixture lists its tracks and Play starts one |
+| `track-like-external` | mac, android | none | liking an M3U fixture track in the player adds its Library row; unliking removes it (#960) |
+| `now-playing-restored-after-relaunch` | mac | none | after a relaunch the player rail still has the last track (#961) |
+| `favorite-show-heart` | mac, android | none | the show heart adds a Library favorite-show row; un-favoriting removes it (#917) |
+| `track-like-syncs-mac-to-android` | sync (mac→android) | staging-group | an M3U track liked on the Mac appears in the Android Library (#960) |
 
 ---
 
@@ -204,6 +209,46 @@ round trip: an action on one client (`--sync-step <action>`), then an assertion 
 - **fixture**: `none`
 - **steps**: Android: start playback as in `playback-reaches-playing`, open Now Playing from the mini player (`miniplayer.row`), then tap `nowplaying.link.artist`, go back, tap `nowplaying.link.date`, go back, tap `nowplaying.link.venue`. macOS: open the first Next Tour Stop show, press `show.play`, then click `playerbar.link.artist`, `playerbar.link.venue` and `playerbar.link.date` in turn (the player bar stays on screen, so no Back is needed).
 - **pass condition**: The artist link opens `artist.screen`, the date link opens a show screen (Android: `show.link.artist` present; macOS: `show.detail`), and the venue link opens `venue.screen`; each is asserted by identifier after the click/tap (#910, #909).
+
+### `open-url-plays-external`
+
+- **id**: `open-url-plays-external`
+- **platforms**: `mac, android`
+- **fixture**: `none` (network: the public archive.org item in `SMOKE_ARCHIVE_URL`, `scripts/smoke/lib.sh`)
+- **steps**: Library → Open URL (`library.openurl` / `library.open-url`), enter the archive.org fixture URL into `openurl.field` / `open-url.field` and confirm, then press Play (`externalsource.play` / `external.play`).
+- **pass condition**: On macOS, the source screen lists `externalsource.setheader.*` sets and after Play `player.rail.like` (a current track) is present; on Android, `external.track.*` rows are listed and after Play `miniplayer.row` is present.
+
+### `track-like-external`
+
+- **id**: `track-like-external`
+- **platforms**: `mac, android`
+- **fixture**: `none` (network: archive.org's generated M3U for the same item, `SMOKE_M3U_URL`)
+- **steps**: Open and play the M3U fixture as above. Note the Library rows for its likes (`library.row.liked-m3u:<sha256(url)>/*` on macOS, `library.row.trk_relisten_m3u:<sha256(url)>/*` on Android). Press the player heart (`player.rail.like` / Now Playing `nowplaying.like`), check the rows, press it again.
+- **pass condition**: The first press changes the number of liked rows for the fixture and the second press restores it (the owner's beta is left as found). On Android the heart's content-desc also flips between `Like` and `Unlike`.
+
+### `now-playing-restored-after-relaunch`
+
+- **id**: `now-playing-restored-after-relaunch`
+- **platforms**: `mac`
+- **fixture**: `none` (plays the archive.org fixture if nothing is playing)
+- **steps**: With a track in the player rail, quit and relaunch the beta.
+- **pass condition**: `player.rail.like` (present only with a current track) is back within the timeout after relaunch (#961).
+
+### `favorite-show-heart`
+
+- **id**: `favorite-show-heart`
+- **platforms**: `mac, android`
+- **fixture**: `none` (needs the chosen Relisten show not to be a favorite already, else `SKIP`)
+- **steps**: Note the Library's favorite-show rows. Open a Relisten show (Artists → `moe.` → first `artist.period.row.*` → first `shows.row.*`), press `show.favorite`, go to Library, then undo: macOS opens the show from its new Library row and presses `show.favorite` again; Android goes Back to the show and taps it again.
+- **pass condition**: `show.favorite` switches state (macOS label `Favorite this show` ↔ `Remove from favorite shows`; Android text `Favorite` ↔ `Favorited`), a new `library.row.favorite-show-*` (macOS) / `library.row.fav_*` (Android) row appears, and the second press restores the original state.
+
+### `track-like-syncs-mac-to-android`
+
+- **id**: `track-like-syncs-mac-to-android`
+- **platforms**: `sync` (mac→android)
+- **fixture**: `staging-group`
+- **steps**: Both clients start with the M3U fixture's first track unliked (`like-ensure-absent`). On macOS, play the M3U fixture and like its current track (`like-add`). On Android, poll the Library (`like-present`).
+- **pass condition**: Within the timeout, a `library.row.trk_relisten_m3u:<sha256(url)>/*` row appears in the Android Library.
 
 ---
 

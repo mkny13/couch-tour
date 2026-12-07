@@ -166,3 +166,10 @@ smoke::poll() {
     sleep 1
   done
 }
+
+# External-source fixtures (#993). A public archive.org item and archive.org's own generated M3U
+# for it: both stable, small per-track MP3s, no account needed. The M3U like key is
+# m3u:<sha256(url)>/<index> on both platforms, so the runners can name the exact Library row.
+SMOKE_ARCHIVE_URL="${CCTV_SMOKE_ARCHIVE_URL:-https://archive.org/details/stnickspicks2024.flac16}"
+SMOKE_M3U_URL="${CCTV_SMOKE_M3U_URL:-https://archive.org/download/stnickspicks2024.flac16/stnickspicks2024.flac16_vbr.m3u}"
+SMOKE_M3U_HASH="$(printf '%s' "$SMOKE_M3U_URL" | shasum -a 256 | cut -d' ' -f1)"

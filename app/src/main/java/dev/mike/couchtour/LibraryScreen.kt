@@ -402,6 +402,7 @@ fun LibraryScreen(vm: PlayerViewModel, nav: NavHostController) {
                     val external = item.target as? LibraryTarget.External
                     Box {
                     LibraryRowItem(
+                        rowTag = A11yTags.libraryRow(item.key),
                         onLongClick = if (external != null) ({ menuOpen = true }) else null,
                         badgeType = item.badge,
                         title = item.title,
@@ -470,6 +471,7 @@ fun LibraryScreen(vm: PlayerViewModel, nav: NavHostController) {
                     }
                     Box {
                         LibraryRowItem(
+                            rowTag = A11yTags.libraryRow(item.key),
                             badgeType = item.badge,
                             title = item.title,
                             subtitle = item.subtitle,
@@ -509,6 +511,7 @@ fun LibraryScreen(vm: PlayerViewModel, nav: NavHostController) {
             if (selectedFilter == LibraryFilter.ALL || selectedFilter == LibraryFilter.TRACKS) {
                 items(filteredTracks, key = { it.key }) { item ->
                     LibraryRowItem(
+                        rowTag = A11yTags.libraryRow(item.key),
                         badgeType = item.badge,
                         title = item.title,
                         subtitle = item.subtitle,
@@ -625,6 +628,7 @@ private fun LibraryRowItem(
     trailingTextColor: Color = LocalLedgerColors.current.textSecondary,
     trailingAction: (@Composable () -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
+    rowTag: String? = null,
     onClick: () -> Unit
 ) {
     val ledger = LocalLedgerColors.current
@@ -636,6 +640,7 @@ private fun LibraryRowItem(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .then(if (rowTag != null) Modifier.testTag(rowTag) else Modifier)
             .then(clickModifier)
     ) {
         Row(
