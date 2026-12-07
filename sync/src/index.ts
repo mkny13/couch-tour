@@ -1092,8 +1092,10 @@ async function handleFeedback(request: Request, env: Env): Promise<Response> {
   }
   if (!issueTitle || !description) return badRequest("title and description are required");
 
-  // Mirrors .github/ISSUE_TEMPLATE/bug_report.md. Only `type:bug` is applied; never `mahler`,
-  // since this text is written by anyone and must not feed the autonomous build queue.
+  // Mirrors .github/ISSUE_TEMPLATE/bug_report.md. Never `mahler` here: anyone can write this
+  // text, and it must not feed the autonomous build queue. Reports from the owner's own sync
+  // group get `in-app:owner` instead; the expand-in-app-report workflow rewrites those into a
+  // full issue and then adds `mahler` (D373, #967).
   const fence = "```";
   const lines = [
     "**Describe the bug**",
@@ -1119,6 +1121,9 @@ async function handleFeedback(request: Request, env: Env): Promise<Response> {
     "<!-- A test, CI step, lint or smoke journey that fails if this regresses, or why none is feasible. -->"
   );
 
+  const ownerGroups = (env.FEEDBACK_OWNER_GROUPS ?? "").split(",").map((g) => g.trim()).filter(Boolean);
+  const labels = caller && ownerGroups.includes(caller.groupId) ? ["type:bug", "in-app:owner"] : ["type:bug"];
+
   const gh = await fetch(`https://api.github.com/repos/${FEEDBACK_REPO}/issues`, {
     method: "POST",
     headers: {
@@ -1128,7 +1133,7 @@ async function handleFeedback(request: Request, env: Env): Promise<Response> {
       "User-Agent": "couch-tour-sync",
       "content-type": "application/json",
     },
-    body: JSON.stringify({ title: issueTitle, body: lines.join("\n"), labels: ["type:bug"] }),
+    body: JSON.stringify({ title: issueTitle, body: lines.join("\n"), labels }),
   });
   if (!gh.ok) {
     console.error(`GitHub issue create failed: ${gh.status}`);

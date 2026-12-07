@@ -64,6 +64,20 @@ function mockGitHub(status = 201, payload: unknown = { number: 123, html_url: "h
   );
 }
 
+/** Pairs a fresh sync group through the Worker and returns its device token and group id. */
+async function pairedDevice(): Promise<{ token: string; groupId: string }> {
+  const res = await call(
+    new Request("https://sync.test/pair/start", {
+      method: "POST",
+      headers: { "content-type": "application/json", "CF-Connecting-IP": crypto.randomUUID() },
+      body: JSON.stringify({ deviceName: "phone", platform: "android" }),
+    })
+  );
+  const { deviceToken, deviceId } = (await res.json()) as { deviceToken: string; deviceId: string };
+  const row = await env.DB.prepare("SELECT groupId FROM devices WHERE id = ?").bind(deviceId).first<{ groupId: string }>();
+  return { token: deviceToken, groupId: row!.groupId };
+}
+
 describe("POST /feedback", () => {
   test("files an issue on GitHub with the bot token and returns its number and url", async () => {
     const gh = mockGitHub();
@@ -157,5 +171,35 @@ describe("POST /feedback", () => {
     const [url, init] = gh.mock.calls[0] as [string, RequestInit];
     expect(url).toContain("/repos/mkny13/couch-tour/");
     expect(JSON.parse(init.body as string).labels).toEqual(["type:bug"]);
+  });
+  test("labels a report from an owner sync group in-app:owner, never mahler", async () => {
+    const { token, groupId } = await pairedDevice();
+    const gh = mockGitHub();
+    const e = { ...testEnv, FEEDBACK_OWNER_GROUPS: `other-group, ${groupId}` } as Env;
+    expect((await call(post(report(), undefined, { Authorization: `Bearer ${token}` }), e)).status).toBe(200);
+    const labels = JSON.parse((gh.mock.calls[0] as [string, RequestInit])[1].body as string).labels;
+    expect(labels).toEqual(["type:bug", "in-app:owner"]);
+  });
+
+  test("a signed-in device outside the owner groups gets only type:bug", async () => {
+    const { token } = await pairedDevice();
+    const gh = mockGitHub();
+    const e = { ...testEnv, FEEDBACK_OWNER_GROUPS: "some-other-group" } as Env;
+    await call(post(report(), undefined, { Authorization: `Bearer ${token}` }), e);
+    expect(JSON.parse((gh.mock.calls[0] as [string, RequestInit])[1].body as string).labels).toEqual(["type:bug"]);
+  });
+
+  test("with no owner groups configured, even a signed-in device gets only type:bug", async () => {
+    const { token } = await pairedDevice();
+    const gh = mockGitHub();
+    await call(post(report(), undefined, { Authorization: `Bearer ${token}` }));
+    expect(JSON.parse((gh.mock.calls[0] as [string, RequestInit])[1].body as string).labels).toEqual(["type:bug"]);
+  });
+
+  test("an unsigned report cannot claim owner status, even with an empty-ish allowlist", async () => {
+    const gh = mockGitHub();
+    const e = { ...testEnv, FEEDBACK_OWNER_GROUPS: " , " } as Env;
+    await call(post(report({ groupId: "x" }), undefined, { Authorization: "Bearer not-a-real-token" }), e);
+    expect(JSON.parse((gh.mock.calls[0] as [string, RequestInit])[1].body as string).labels).toEqual(["type:bug"]);
   });
 });

@@ -6,6 +6,12 @@ export interface Env {
   FEEDBACK_LIMITER: RateLimit;
   /** Fine-grained PAT, issues:write on the one repo. `wrangler secret put GITHUB_TOKEN`; never in the apps. */
   GITHUB_TOKEN?: string;
+  /**
+   * Comma-separated sync group ids whose devices are the owner's (`wrangler secret put
+   * FEEDBACK_OWNER_GROUPS`). Reports from them get the `in-app:owner` label, which starts the
+   * expand-in-app-report workflow and, through it, the Mahler queue. Unset: no report is trusted.
+   */
+  FEEDBACK_OWNER_GROUPS?: string;
 }
 
 export interface DeviceRow {
