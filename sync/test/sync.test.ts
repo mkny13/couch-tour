@@ -1,13 +1,27 @@
 import { env, createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { beforeEach, describe, expect, test } from "vitest";
-import worker, { applyIncomingChanges, applyIncomingFavoriteShowChanges, purgeOldTombstones } from "../src/index";
+import worker, {
+  applyIncomingChanges,
+  applyIncomingFavoriteShowChanges,
+  applyIncomingLikedTrackChanges,
+  purgeOldTombstones,
+} from "../src/index";
 import { sha256Hex } from "../src/crypto";
 import type { DeviceRow } from "../src/types";
 import schemaSql from "../schema.sql?raw";
 
 // Tables in child-before-parent order, so DROP TABLE never trips a foreign key still
 // pointing at a not-yet-dropped table.
-const TABLES = ["favorite_shows", "favorite_artists", "progress", "pairings", "devices", "seqs", "groups"];
+const TABLES = [
+  "liked_tracks",
+  "favorite_shows",
+  "favorite_artists",
+  "progress",
+  "pairings",
+  "devices",
+  "seqs",
+  "groups",
+];
 
 /**
  * `D1Database.exec()` treats each newline as a separate statement rather than parsing
@@ -1175,5 +1189,322 @@ describe("favorite shows: review fixes (#915)", () => {
     const aPull = (await (await syncShows(tokenA, 0, [])).json()) as { favoriteShowChanges: ShowWire[] };
     expect(aPull.favoriteShowChanges).toHaveLength(1);
     expect(aPull.favoriteShowChanges[0]).toMatchObject({ updatedAt: 1000, deletedAt: null });
+  });
+});
+
+// ---------------------------------------------------------------- liked tracks (#972)
+
+function likedTrackChange(overrides: Partial<Record<string, unknown>> = {}): Record<string, unknown> {
+  return {
+    trackKey: "relisten-track-uuid-1",
+    backend: "relisten",
+    title: "Tweezer",
+    showDate: "1997-11-17",
+    artistName: "Phish",
+    artistSlug: "phish",
+    recordingId: "rec-123",
+    venueName: "McNichols Sports Arena",
+    durationMs: 1234000,
+    artUrl: "https://example.com/art.jpg",
+    streamUrl: "https://example.com/tweezer.mp3",
+    sourceUrl: null,
+    sourceTitle: null,
+    likedAt: 1000,
+    updatedAt: 1000,
+    deletedAt: null,
+    ...overrides,
+  };
+}
+
+async function syncLikedTracks(
+  token: string,
+  since: number,
+  likedTrackChanges: Record<string, unknown>[] | undefined
+) {
+  const body: Record<string, unknown> = { since, changes: [] };
+  if (likedTrackChanges !== undefined) body.likedTrackChanges = likedTrackChanges;
+  return call(
+    req("/sync", {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}` },
+      body: JSON.stringify(body),
+    })
+  );
+}
+
+type LikedTrackWire = {
+  trackKey: string;
+  backend: string;
+  title: string;
+  updatedAt: number;
+  deletedAt: number | null;
+};
+
+describe("liked tracks (#972)", () => {
+  test("push+pull round trip for relisten, archive:, and m3u: keys, and tombstone propagates", async () => {
+    const { tokenA, tokenB } = await pairTwoDevices();
+    const relistenTrack = likedTrackChange();
+    const archiveTrack = likedTrackChange({
+      trackKey: "archive:gd1977-05-08.sbd/gd77-05-08d1t01.mp3",
+      backend: "archive",
+      title: "Minglewood Blues",
+      showDate: "1977-05-08",
+      artistName: "Grateful Dead",
+      artistSlug: null,
+      recordingId: null,
+      venueName: null,
+      streamUrl: "https://archive.org/download/gd1977-05-08.sbd/gd77-05-08d1t01.mp3",
+      sourceUrl: null,
+      sourceTitle: "Grateful Dead Live at Barton Hall",
+    });
+    const m3uTrack = likedTrackChange({
+      trackKey: `m3u:${"a".repeat(64)}/0`,
+      backend: "m3u",
+      title: "Stream Track 1",
+      showDate: "",
+      artistName: "Curated",
+      artistSlug: null,
+      recordingId: null,
+      venueName: null,
+      streamUrl: "https://cdn.example.com/track1.mp3",
+      sourceUrl: "https://example.com/playlist.m3u",
+      sourceTitle: "Road Trip Mix",
+    });
+
+    const push = await syncLikedTracks(tokenA, 0, [relistenTrack, archiveTrack, m3uTrack]);
+    expect(push.status).toBe(200);
+
+    const pull = (await (await syncLikedTracks(tokenB, 0, [])).json()) as {
+      likedTrackChanges: LikedTrackWire[];
+    };
+    expect(pull.likedTrackChanges).toHaveLength(3);
+    expect(pull.likedTrackChanges).toEqual([relistenTrack, archiveTrack, m3uTrack]);
+
+    await syncLikedTracks(tokenA, 0, [
+      likedTrackChange({
+        trackKey: archiveTrack.trackKey,
+        backend: "archive",
+        updatedAt: 2000,
+        deletedAt: 2000,
+      }),
+    ]);
+    const after = (await (await syncLikedTracks(tokenB, 0, [])).json()) as {
+      likedTrackChanges: LikedTrackWire[];
+    };
+    expect(after.likedTrackChanges).toHaveLength(3);
+    const updatedArchive = after.likedTrackChanges.find((t) => t.trackKey === archiveTrack.trackKey);
+    expect(updatedArchive).toMatchObject({ deletedAt: 2000, updatedAt: 2000 });
+  });
+
+  test("an older updatedAt loses last-writer-wins", async () => {
+    const { tokenA, tokenB } = await pairTwoDevices();
+    await syncLikedTracks(tokenA, 0, [likedTrackChange({ updatedAt: 2000, title: "New Title" })]);
+    await syncLikedTracks(tokenB, 0, [
+      likedTrackChange({ updatedAt: 1500, title: "Stale Title", deletedAt: 1500 }),
+    ]);
+    const body = (await (await syncLikedTracks(tokenA, 0, [])).json()) as {
+      likedTrackChanges: LikedTrackWire[];
+    };
+    expect(body.likedTrackChanges).toHaveLength(1);
+    expect(body.likedTrackChanges[0]).toMatchObject({
+      updatedAt: 2000,
+      title: "New Title",
+      deletedAt: null,
+    });
+  });
+
+  test("a stale tombstone cannot overwrite a newer liked track committed after the lookup", async () => {
+    const { tokenA } = await pairTwoDevices();
+    const device = await deviceRowForToken(tokenA);
+    await applyIncomingLikedTrackChanges(env, device, [likedTrackChange({ updatedAt: 500 }) as any], Date.now());
+
+    const originalBatch = env.DB.batch.bind(env.DB);
+    (env.DB as any).batch = async (stmts: D1PreparedStatement[]) => {
+      await env.DB.prepare(
+        "UPDATE liked_tracks SET updatedAt = 2000, deletedAt = NULL WHERE groupId = ?"
+      )
+        .bind(device.groupId)
+        .run();
+      return originalBatch(stmts);
+    };
+    try {
+      await applyIncomingLikedTrackChanges(
+        env,
+        device,
+        [likedTrackChange({ updatedAt: 1000, deletedAt: 1000 }) as any],
+        Date.now()
+      );
+    } finally {
+      env.DB.batch = originalBatch;
+    }
+    const row = await env.DB.prepare("SELECT updatedAt, deletedAt FROM liked_tracks WHERE groupId = ?")
+      .bind(device.groupId)
+      .first<{ updatedAt: number; deletedAt: number | null }>();
+    expect(row).toEqual({ updatedAt: 2000, deletedAt: null });
+  });
+
+  test("a client omitting likedTrackChanges still syncs progress and favorites and gets no likedTrackChanges", async () => {
+    const { tokenA, tokenB } = await pairTwoDevices();
+    await syncLikedTracks(tokenA, 0, [likedTrackChange()]);
+    await sync(tokenA, 0, [change({ queueKey: "q1" })], [favoriteChange()]);
+
+    // Legacy client omitting likedTrackChanges (and favoriteShowChanges)
+    const legacyRes = await sync(tokenB, 0, []);
+    expect(legacyRes.status).toBe(200);
+    const legacyBody = (await legacyRes.json()) as Record<string, unknown>;
+    expect("likedTrackChanges" in legacyBody).toBe(false);
+    expect((legacyBody.changes as unknown[]).length).toBe(1);
+    expect((legacyBody.favoriteArtistChanges as unknown[]).length).toBe(1);
+
+    // Show-aware client omitting likedTrackChanges still gets no likedTrackChanges
+    const showOnlyRes = await syncShows(tokenB, 0, []);
+    expect(showOnlyRes.status).toBe(200);
+    const showOnlyBody = (await showOnlyRes.json()) as Record<string, unknown>;
+    expect("likedTrackChanges" in showOnlyBody).toBe(false);
+
+    // Liked-track-aware client receives the track
+    const awareBody = (await (await syncLikedTracks(tokenB, 0, [])).json()) as {
+      likedTrackChanges: LikedTrackWire[];
+    };
+    expect(awareBody.likedTrackChanges).toEqual([likedTrackChange()]);
+  });
+
+  test("validation rejects backend/prefix mismatches and malformed fields with 400/413", async () => {
+    const { tokenA } = await pairTwoDevices();
+    const cases: [Record<string, unknown>, string][] = [
+      [likedTrackChange({ backend: "archive", trackKey: "relisten-uuid" }), "likedTrackChanges[0].trackKey"],
+      [likedTrackChange({ backend: "relisten", trackKey: "archive:id/file.mp3" }), "likedTrackChanges[0].trackKey"],
+      [likedTrackChange({ backend: "m3u", trackKey: "relisten-uuid" }), "likedTrackChanges[0].trackKey"],
+      [likedTrackChange({ backend: "relisten", trackKey: "m3u:abc/0" }), "likedTrackChanges[0].trackKey"],
+      [likedTrackChange({ backend: "archive", trackKey: "m3u:abc/0" }), "likedTrackChanges[0].trackKey"],
+      [likedTrackChange({ backend: "m3u", trackKey: "archive:id/file.mp3" }), "likedTrackChanges[0].trackKey"],
+      [likedTrackChange({ backend: "phishin" }), "likedTrackChanges[0].backend"],
+      [likedTrackChange({ trackKey: "" }), "likedTrackChanges[0].trackKey"],
+      [likedTrackChange({ trackKey: "x".repeat(601) }), "likedTrackChanges[0].trackKey"],
+      [likedTrackChange({ streamUrl: `https://example.com/${"a".repeat(2000)}` }), "likedTrackChanges[0].streamUrl"],
+      [likedTrackChange({ durationMs: -1 }), "likedTrackChanges[0].durationMs"],
+      [likedTrackChange({ likedAt: 1.5 }), "likedTrackChanges[0].likedAt"],
+      [likedTrackChange({ updatedAt: -5 }), "likedTrackChanges[0].updatedAt"],
+    ];
+    for (const [bad, expected] of cases) {
+      const res = await syncLikedTracks(tokenA, 0, [bad]);
+      expect(res.status, expected).toBe(400);
+      expect(((await res.json()) as { error: string }).error).toContain(expected);
+    }
+
+    const nonArray = await call(
+      req("/sync", {
+        method: "POST",
+        headers: { authorization: `Bearer ${tokenA}` },
+        body: JSON.stringify({ since: 0, changes: [], likedTrackChanges: "x" }),
+      })
+    );
+    expect(nonArray.status).toBe(400);
+
+    const tooMany = await syncLikedTracks(
+      tokenA,
+      0,
+      Array.from({ length: 501 }, () => likedTrackChange())
+    );
+    expect(tooMany.status).toBe(413);
+  });
+
+  test("tombstones older than 180 days are purged from liked_tracks", async () => {
+    const { tokenA } = await pairTwoDevices();
+    const device = await deviceRowForToken(tokenA);
+    const now = Date.now();
+    const old = now - 181 * 24 * 60 * 60 * 1000;
+    await syncLikedTracks(tokenA, 0, [likedTrackChange({ updatedAt: old, deletedAt: old })]);
+    const stats = await purgeOldTombstones(env, now);
+    expect(stats.rowsPurged).toBe(1);
+    const left = await env.DB.prepare("SELECT COUNT(*) as c FROM liked_tracks WHERE groupId = ?")
+      .bind(device.groupId)
+      .first<{ c: number }>();
+    expect(left!.c).toBe(0);
+  });
+
+  test("liked tracks require auth and never cross groups", async () => {
+    const { tokenA } = await pairTwoDevices();
+    await syncLikedTracks(tokenA, 0, [likedTrackChange()]);
+
+    const unauth = await call(
+      req("/sync", {
+        method: "POST",
+        body: JSON.stringify({ since: 0, changes: [], likedTrackChanges: [likedTrackChange()] }),
+      })
+    );
+    expect(unauth.status).toBe(401);
+
+    const other = await pairStart("other-group");
+    const otherPull = (await (await syncLikedTracks(other.deviceToken, 0, [])).json()) as {
+      likedTrackChanges: unknown[];
+    };
+    expect(otherPull.likedTrackChanges).toEqual([]);
+
+    // The other group writing the same trackKey must not touch group A's row.
+    await syncLikedTracks(other.deviceToken, 0, [
+      likedTrackChange({ updatedAt: 9000, deletedAt: 9000 }),
+    ]);
+    const aPull = (await (await syncLikedTracks(tokenA, 0, [])).json()) as {
+      likedTrackChanges: LikedTrackWire[];
+    };
+    expect(aPull.likedTrackChanges).toHaveLength(1);
+    expect(aPull.likedTrackChanges[0]).toMatchObject({ updatedAt: 1000, deletedAt: null });
+  });
+
+  test("a liked track written by another device mid-pull does not hide that device's progress", async () => {
+    const { tokenA, tokenB } = await pairTwoDevices();
+    const deviceB = await deviceRowForToken(tokenB);
+    const originalPrepare = env.DB.prepare.bind(env.DB);
+    let injected = false;
+    (env.DB as any).prepare = (sql: string) => {
+      const stmt = originalPrepare(sql);
+      if (!sql.startsWith("SELECT * FROM liked_tracks")) return stmt;
+      return {
+        bind: (...args: unknown[]) => ({
+          all: async () => {
+            if (!injected) {
+              injected = true;
+              await originalPrepare("UPDATE seqs SET next = next + 2 WHERE groupId = ?")
+                .bind(deviceB.groupId)
+                .run();
+              const next = (
+                await originalPrepare("SELECT next FROM seqs WHERE groupId = ?")
+                  .bind(deviceB.groupId)
+                  .first<{ next: number }>()
+              )!.next;
+              await originalPrepare(
+                `INSERT INTO progress
+                   (groupId, queueKey, title, subtitle, artUrl, trackIndex, positionMs, trackTitle,
+                    updatedAt, finished, dismissed, artist, deletedAt, seq, lastWriterDeviceId)
+                 VALUES (?, 'late', 't', 's', NULL, 0, 0, 't', 5, 0, 0, 'a', NULL, ?, ?)`
+              )
+                .bind(deviceB.groupId, next - 2, deviceB.id)
+                .run();
+              await originalPrepare(
+                `INSERT INTO liked_tracks
+                   (groupId, trackKey, backend, title, showDate, artistName, artistSlug, recordingId,
+                    venueName, durationMs, artUrl, streamUrl, sourceUrl, sourceTitle, likedAt, updatedAt,
+                    deletedAt, seq, lastWriterDeviceId)
+                 VALUES (?, 't-late', 'relisten', 'Title', '1997-11-17', 'Phish', 'phish', NULL, NULL,
+                         1000, NULL, NULL, NULL, NULL, 5, 5, NULL, ?, ?)`
+              )
+                .bind(deviceB.groupId, next - 1, deviceB.id)
+                .run();
+            }
+            return stmt.bind(...args).all();
+          },
+        }),
+      } as unknown as D1PreparedStatement;
+    };
+    let first: { seq: number; changes: { queueKey: string }[] };
+    try {
+      first = (await (await syncLikedTracks(tokenA, 0, [])).json()) as typeof first;
+    } finally {
+      env.DB.prepare = originalPrepare;
+    }
+    const second = (await (await syncLikedTracks(tokenA, first.seq, [])).json()) as typeof first;
+    const seen = [...first.changes, ...second.changes].map((c) => c.queueKey);
+    expect(seen).toContain("late");
   });
 });
