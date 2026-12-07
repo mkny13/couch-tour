@@ -161,6 +161,7 @@ class StartupRestoreTest {
         assertEquals(45_000L, player.requestedPositionMs)
         assertFalse(player.playWhenReady)
         assertEquals(Player.STATE_READY, player.playbackState)
+        DiagnosticsLog.flush()
         assertTrue(DiagnosticsLog.tailLines(50).any { it.contains("startup: now-playing ready") && it.contains("cache=hit") })
     }
 
@@ -228,6 +229,7 @@ class StartupRestoreTest {
         assertEquals(1, player.index)
         assertEquals(33_000L, player.requestedPositionMs)
         assertFalse(player.playWhenReady)
+        DiagnosticsLog.flush()
         assertTrue(DiagnosticsLog.tailLines(50).any { it.contains("startup: now-playing ready") && it.contains("cache=miss") })
     }
 

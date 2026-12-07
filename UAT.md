@@ -306,3 +306,7 @@ Long-standing items that predate this sprint.
 ## macOS audio cache for resume (#965)
 
 - [ ] `uat-092` **Resume plays from disk with Wi-Fi off** (macOS) — Play a show for a minute, pause, and wait about 30 seconds for the next track to prefetch. Quit, turn Wi-Fi off, relaunch, and press play (or the media key). Audio starts at once without buffering. Check `~/Library/Caches/dev.mike.couchtour/audio/` holds two audio files.
+
+## Android restores Now Playing before the network (#962)
+
+- [ ] `uat-093` **Cold launch with Wi-Fi/airplane off restores Now Playing** (Android) — Play a show for a minute, pause, and force-stop the app. Turn Wi-Fi off / enable Airplane mode and cold-launch the app. Confirm Now Playing shows the last in-progress show at its saved track and position; tap Play and confirm audio starts (once the Android audio cache (issue 964) lands). Turn Wi-Fi back on, wait for sync, and confirm the position is not reset; check Settings → Diagnostics for `startup: now-playing ready in …ms (cache=hit)`.

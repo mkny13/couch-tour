@@ -593,6 +593,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         // A sync-driven paused load resolves asynchronously: the user may have started
         // something in the meantime, and that must win (D364).
         if (!autoplay && isPlayerActive(c)) return
+        if (autoplay) restoreJob?.cancel()
 
         placeholderState = null
         val effectiveResume = isResume || startPositionMs > 0L
@@ -750,6 +751,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
      * the last second of the final track.
      */
     fun resume(progress: Progress) {
+        restoreJob?.cancel()
         val ref = parseQueueKey(progress.queueKey) ?: return
         val index = if (progress.finished) 0 else progress.trackIndex
         val position = if (progress.finished) 0L else progress.positionMs
