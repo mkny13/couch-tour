@@ -102,6 +102,95 @@ public struct SyncFavoriteShowWire: Codable, Equatable {
     public let deletedAt: Int64?
 }
 
+public struct SyncLikedTrackWire: Codable, Equatable {
+    public let trackKey: String
+    public let backend: String
+    public let title: String
+    public let showDate: String
+    public let artistName: String
+    public let artistSlug: String?
+    public let recordingId: String?
+    public let venueName: String?
+    public let durationMs: Int64
+    public let artUrl: String?
+    public let streamUrl: String?
+    public let sourceUrl: String?
+    public let sourceTitle: String?
+    public let likedAt: Int64
+    public let updatedAt: Int64
+    public let deletedAt: Int64?
+
+    enum CodingKeys: String, CodingKey {
+        case trackKey, backend, title, showDate, artistName, artistSlug, recordingId, venueName
+        case durationMs, artUrl, streamUrl, sourceUrl, sourceTitle, likedAt, updatedAt, deletedAt
+    }
+
+    public init(
+        trackKey: String, backend: String, title: String, showDate: String, artistName: String,
+        artistSlug: String? = nil, recordingId: String? = nil, venueName: String? = nil,
+        durationMs: Int64, artUrl: String? = nil, streamUrl: String? = nil,
+        sourceUrl: String? = nil, sourceTitle: String? = nil,
+        likedAt: Int64, updatedAt: Int64, deletedAt: Int64? = nil
+    ) {
+        self.trackKey = trackKey
+        self.backend = backend
+        self.title = title
+        self.showDate = showDate
+        self.artistName = artistName
+        self.artistSlug = artistSlug
+        self.recordingId = recordingId
+        self.venueName = venueName
+        self.durationMs = durationMs
+        self.artUrl = artUrl
+        self.streamUrl = streamUrl
+        self.sourceUrl = sourceUrl
+        self.sourceTitle = sourceTitle
+        self.likedAt = likedAt
+        self.updatedAt = updatedAt
+        self.deletedAt = deletedAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        trackKey = try c.decode(String.self, forKey: .trackKey)
+        backend = try c.decode(String.self, forKey: .backend)
+        title = try c.decode(String.self, forKey: .title)
+        showDate = try c.decode(String.self, forKey: .showDate)
+        artistName = try c.decode(String.self, forKey: .artistName)
+        artistSlug = try c.decodeIfPresent(String.self, forKey: .artistSlug)
+        recordingId = try c.decodeIfPresent(String.self, forKey: .recordingId)
+        venueName = try c.decodeIfPresent(String.self, forKey: .venueName)
+        durationMs = try c.decode(Int64.self, forKey: .durationMs)
+        artUrl = try c.decodeIfPresent(String.self, forKey: .artUrl)
+        streamUrl = try c.decodeIfPresent(String.self, forKey: .streamUrl)
+        sourceUrl = try c.decodeIfPresent(String.self, forKey: .sourceUrl)
+        sourceTitle = try c.decodeIfPresent(String.self, forKey: .sourceTitle)
+        likedAt = try c.decode(Int64.self, forKey: .likedAt)
+        updatedAt = try c.decode(Int64.self, forKey: .updatedAt)
+        deletedAt = try c.decodeIfPresent(Int64.self, forKey: .deletedAt)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(trackKey, forKey: .trackKey)
+        try c.encode(backend, forKey: .backend)
+        try c.encode(title, forKey: .title)
+        try c.encode(showDate, forKey: .showDate)
+        try c.encode(artistName, forKey: .artistName)
+        try c.encode(artistSlug, forKey: .artistSlug)
+        try c.encode(recordingId, forKey: .recordingId)
+        try c.encode(venueName, forKey: .venueName)
+        try c.encode(durationMs, forKey: .durationMs)
+        try c.encode(artUrl, forKey: .artUrl)
+        try c.encode(streamUrl, forKey: .streamUrl)
+        try c.encode(sourceUrl, forKey: .sourceUrl)
+        try c.encode(sourceTitle, forKey: .sourceTitle)
+        try c.encode(likedAt, forKey: .likedAt)
+        try c.encode(updatedAt, forKey: .updatedAt)
+        try c.encode(deletedAt, forKey: .deletedAt)
+    }
+}
+
 private struct PairStartRequest: Encodable {
     let deviceName: String
     let platform: String
@@ -142,6 +231,7 @@ private struct SyncRequest: Encodable {
     let changes: [SyncProgressWire]
     let favoriteArtistChanges: [SyncFavoriteArtistWire]
     let favoriteShowChanges: [SyncFavoriteShowWire]
+    let likedTrackChanges: [SyncLikedTrackWire]
 }
 
 public struct SyncResponse: Decodable {
@@ -150,8 +240,10 @@ public struct SyncResponse: Decodable {
     public let favoriteArtistChanges: [SyncFavoriteArtistWire]
     /// Optional on the wire so responses from a Worker predating #915 still decode.
     public let favoriteShowChanges: [SyncFavoriteShowWire]
+    /// Optional on the wire so responses from a Worker predating #972 still decode.
+    public let likedTrackChanges: [SyncLikedTrackWire]
 
-    enum CodingKeys: String, CodingKey { case seq, changes, favoriteArtistChanges, favoriteShowChanges }
+    enum CodingKeys: String, CodingKey { case seq, changes, favoriteArtistChanges, favoriteShowChanges, likedTrackChanges }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -159,6 +251,7 @@ public struct SyncResponse: Decodable {
         changes = try c.decode([SyncProgressWire].self, forKey: .changes)
         favoriteArtistChanges = try c.decodeIfPresent([SyncFavoriteArtistWire].self, forKey: .favoriteArtistChanges) ?? []
         favoriteShowChanges = try c.decodeIfPresent([SyncFavoriteShowWire].self, forKey: .favoriteShowChanges) ?? []
+        likedTrackChanges = try c.decodeIfPresent([SyncLikedTrackWire].self, forKey: .likedTrackChanges) ?? []
     }
 }
 
@@ -336,12 +429,13 @@ public enum SyncAPI {
         since: Int64,
         changes: [SyncProgressWire],
         favoriteArtistChanges: [SyncFavoriteArtistWire] = [],
-        favoriteShowChanges: [SyncFavoriteShowWire] = []
+        favoriteShowChanges: [SyncFavoriteShowWire] = [],
+        likedTrackChanges: [SyncLikedTrackWire] = []
     ) async throws -> (SyncResponse, String?) {
         let body = try encoder.encode(
             SyncRequest(
                 since: since, changes: changes, favoriteArtistChanges: favoriteArtistChanges,
-                favoriteShowChanges: favoriteShowChanges)
+                favoriteShowChanges: favoriteShowChanges, likedTrackChanges: likedTrackChanges)
         )
         let result = try orThrow(try await execute(request(path("sync"), method: "POST", token: token, body: body)))
         return (try decoder.decode(SyncResponse.self, from: result.data), result.rotatedToken)
@@ -379,6 +473,7 @@ public final class SyncTokenStore {
         static let lastPushWatermark = "sync.lastPushWatermark"
         static let lastFavoritesPushWatermark = "sync.lastFavoritesPushWatermark"
         static let lastFavoriteShowsPushWatermark = "sync.lastFavoriteShowsPushWatermark"
+        static let lastLikedTracksPushWatermark = "sync.lastLikedTracksPushWatermark"
         static let lastSyncedAt = "sync.lastSyncedAt"
     }
 
@@ -431,6 +526,12 @@ public final class SyncTokenStore {
         set { defaults.set(Int(newValue), forKey: Key.lastFavoriteShowsPushWatermark) }
     }
 
+    /// The push watermark for `LikedTracks.changedSince` (#974).
+    public var lastLikedTracksPushWatermark: Int64 {
+        get { Int64(defaults.integer(forKey: Key.lastLikedTracksPushWatermark)) }
+        set { defaults.set(Int(newValue), forKey: Key.lastLikedTracksPushWatermark) }
+    }
+
     /// The push watermark for `Favorites.changedSince`.
     public var lastFavoritesPushWatermark: Int64 {
         get { Int64(defaults.integer(forKey: Key.lastFavoritesPushWatermark)) }
@@ -452,6 +553,7 @@ public final class SyncTokenStore {
         defaults.removeObject(forKey: Key.lastPushWatermark)
         defaults.removeObject(forKey: Key.lastFavoritesPushWatermark)
         defaults.removeObject(forKey: Key.lastFavoriteShowsPushWatermark)
+        defaults.removeObject(forKey: Key.lastLikedTracksPushWatermark)
         defaults.removeObject(forKey: Key.lastSyncedAt)
     }
 }
@@ -489,6 +591,8 @@ public final class SyncSession: ObservableObject {
     public var favorites: Favorites?
     /// Same role as `favorites`, for favorited shows (#917).
     public var favoriteShows: FavoriteShows?
+    /// Same role as `favorites`, for liked tracks (#974).
+    public var likedTracks: LikedTracks?
 
     public init(store: SyncTokenStore = SyncTokenStore()) {
         self.store = store
@@ -533,6 +637,7 @@ public final class SyncSession: ObservableObject {
         store.lastPushWatermark = 0
         store.lastFavoritesPushWatermark = 0
         store.lastFavoriteShowsPushWatermark = 0
+        store.lastLikedTracksPushWatermark = 0
         paired = true
     }
 
@@ -681,13 +786,18 @@ public final class SyncSession: ObservableObject {
         let pendingShows = await MainActor.run { favoriteShows?.changedSince(store.lastFavoriteShowsPushWatermark) ?? [] }
         let chunkShows = Self.chunkToPushFavoriteShows(pendingShows)
         let toPushShows = chunkShows.map { $0.toWire() }
+        let likedTracks = self.likedTracks
+        let pendingLikedTracks = await MainActor.run { likedTracks?.changedSince(store.lastLikedTracksPushWatermark) ?? [] }
+        let chunkLikedTracks = Self.chunkToPushLikedTracks(pendingLikedTracks)
+        let toPushLikedTracks = chunkLikedTracks.map { $0.toWire() }
 
         let (response, rotatedToken) = try await SyncAPI.sync(
             token: token,
             since: store.lastSeq,
             changes: toPush,
             favoriteArtistChanges: toPushFavorites,
-            favoriteShowChanges: toPushShows
+            favoriteShowChanges: toPushShows,
+            likedTrackChanges: toPushLikedTracks
         )
         if let rotatedToken {
             store.tokenHost = SyncAPI.baseURL.host
@@ -703,6 +813,7 @@ public final class SyncSession: ObservableObject {
         }
         _ = await MainActor.run { favorites?.applyFromSync(response.favoriteArtistChanges.map { $0.toEntity() }) ?? 0 }
         _ = await MainActor.run { favoriteShows?.applyFromSync(response.favoriteShowChanges.map { $0.toEntity() }) ?? 0 }
+        _ = await MainActor.run { likedTracks?.applyRemote(response.likedTrackChanges.map { $0.toEntity() }) ?? 0 }
         diagnostics.pulled += response.changes.count
         diagnostics.pushed += toPush.count
         store.lastSeq = response.seq
@@ -715,13 +826,16 @@ public final class SyncSession: ObservableObject {
         if let maxUpdatedAt = toPushShows.map({ $0.updatedAt }).max() {
             store.lastFavoriteShowsPushWatermark = maxUpdatedAt
         }
+        if let maxUpdatedAt = toPushLikedTracks.map({ $0.updatedAt }).max() {
+            store.lastLikedTracksPushWatermark = maxUpdatedAt
+        }
 
         let now = Int64(Date().timeIntervalSince1970 * 1000)
         store.lastSyncedAt = now
         lastSyncedAt = now
 
         return pending.count > chunk.count || pendingFavorites.count > chunkFavorites.count
-            || pendingShows.count > chunkShows.count
+            || pendingShows.count > chunkShows.count || pendingLikedTracks.count > chunkLikedTracks.count
     }
 
     /// How many rows one push may carry. Deliberately under the server's own 500-entry cap
@@ -760,6 +874,15 @@ public final class SyncSession: ObservableObject {
     }
 
     static func chunkToPushFavorites(_ pending: [FavoriteArtistSyncRow]) -> [FavoriteArtistSyncRow] {
+        guard pending.count > maxPushBatch else { return pending }
+        let capped = pending.prefix(maxPushBatch)
+        guard let lastAt = capped.last?.updatedAt else { return Array(capped) }
+        guard pending[maxPushBatch].updatedAt == lastAt else { return Array(capped) }
+        let trimmed = capped.prefix { $0.updatedAt != lastAt }
+        return trimmed.isEmpty ? Array(pending.prefix { $0.updatedAt == lastAt }) : Array(trimmed)
+    }
+
+    static func chunkToPushLikedTracks(_ pending: [LikedTrackRecord]) -> [LikedTrackRecord] {
         guard pending.count > maxPushBatch else { return pending }
         let capped = pending.prefix(maxPushBatch)
         guard let lastAt = capped.last?.updatedAt else { return Array(capped) }
@@ -845,5 +968,62 @@ private extension SyncFavoriteShowWire {
         FavoriteShowSyncRow(
             showKey: showKey, artistKey: artistKey, artistName: artistName, date: date,
             venue: venue, location: location, updatedAt: updatedAt, deletedAt: deletedAt)
+    }
+}
+
+private extension LikedTrackRecord {
+    func toWire() -> SyncLikedTrackWire {
+        let fallbackArtist: String
+        if let slug = artistSlug, !slug.isEmpty {
+            fallbackArtist = slug
+        } else if backend == "archive" {
+            fallbackArtist = "archive.org"
+        } else if backend == "m3u" {
+            fallbackArtist = "M3U"
+        } else {
+            fallbackArtist = "Relisten"
+        }
+        let effectiveLikedAt = likedAt ?? updatedAt ?? 0
+        let effectiveUpdatedAt = updatedAt ?? likedAt ?? 0
+        return SyncLikedTrackWire(
+            trackKey: trackId,
+            backend: backend,
+            title: title,
+            showDate: showDate,
+            artistName: fallbackArtist,
+            artistSlug: artistSlug,
+            recordingId: recordingId,
+            venueName: venueName,
+            durationMs: durationMs,
+            artUrl: artUrl,
+            streamUrl: streamUrl,
+            sourceUrl: sourceUrl,
+            sourceTitle: sourceTitle,
+            likedAt: effectiveLikedAt,
+            updatedAt: effectiveUpdatedAt,
+            deletedAt: deletedAt
+        )
+    }
+}
+
+private extension SyncLikedTrackWire {
+    func toEntity() -> LikedTrackRecord {
+        LikedTrackRecord(
+            trackId: trackKey,
+            backend: backend,
+            showDate: showDate,
+            artistSlug: artistSlug,
+            recordingId: recordingId,
+            title: title,
+            durationMs: durationMs,
+            venueName: venueName,
+            artUrl: artUrl,
+            likedAt: likedAt,
+            updatedAt: updatedAt,
+            deletedAt: deletedAt,
+            streamUrl: streamUrl,
+            sourceUrl: sourceUrl,
+            sourceTitle: sourceTitle
+        )
     }
 }

@@ -105,6 +105,25 @@ public func m3uQueueKey(playlistURL: String) -> String {
     return m3uPrefix + digest.map { String(format: "%02x", $0) }.joined()
 }
 
+/// Canonical like key for external (archive/m3u) tracks, byte-identical to Android's
+/// `archive:<identifier>/<file>` and `m3u:<sha256>/<index>`.
+/// - parameter queueKey: the `queueKey` from the playback progress (e.g. `archive:<id>` or `m3u:<hash>`)
+/// - parameter track: the `PlayableTrack` being liked
+/// - returns: a key like `archive:<id>/<file>` or `m3u:<hash>/<position>`, or `nil` if not an external key.
+public func externalLikeKey(queueKey: String, track: PlayableTrack) -> String? {
+    // Archive queue key: archive:<identifier>
+    if queueKey.hasPrefix(archivePrefix) {
+        let identifier = String(queueKey.dropFirst(archivePrefix.count))
+        return "archive:\(identifier)/\(track.id)"
+    }
+    // M3U queue key: m3u:<hash>
+    if queueKey.hasPrefix(m3uPrefix) {
+        let hash = String(queueKey.dropFirst(m3uPrefix.count))
+        return "m3u:\(hash)/\(track.position)"
+    }
+    return nil
+}
+
 public func phishinLikedTrackQueueKey(_ trackId: Int64) -> String {
     likedTrackQueueKey("\(phishinLikedTrackPrefix)\(trackId)")
 }

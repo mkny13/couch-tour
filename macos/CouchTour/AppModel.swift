@@ -96,6 +96,7 @@ final class AppModel: ObservableObject {
         #endif
         syncSession.favorites = favorites
         syncSession.favoriteShows = favoriteShows
+        syncSession.likedTracks = likedTracks
 
         do {
             progressStore = try ProgressStore(url: databaseURL)
@@ -110,6 +111,7 @@ final class AppModel: ObservableObject {
         }
         // Wired after every stored property is set: the closure captures self.
         favoriteShows.onLocalChange = { [weak self] in self?.syncNow() }
+        likedTracks.onLocalChange = { [weak self] in self?.syncNow() }
         reloadTaperPreferences()
     }
 

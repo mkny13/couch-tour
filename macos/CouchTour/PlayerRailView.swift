@@ -368,17 +368,17 @@ struct PlayerRailView: View {
     private func transportRow(_ show: ShowSummary) -> some View {
                     HStack(spacing: 10) {
                         if let currentTrack = player.currentTrack {
+                            let info = TrackLikeButton.playerRecord(
+                                show: show, track: currentTrack, queueKey: player.queueKey,
+                                recordingId: player.recording?.id, externalSources: appModel.externalSources
+                            )
                             TrackLikeButton(
                                 backend: show.artist.backend,
                                 trackID: currentTrack.id,
                                 likesCount: currentTrack.likesCount,
                                 likedByUser: currentTrack.likedByUser,
-                            record: LikedTrackRecord(
-                                trackId: currentTrack.id, backend: Backend.relisten.rawValue,
-                                showDate: show.date, artistSlug: show.artist.id, recordingId: player.recording?.id,
-                                title: currentTrack.title, durationMs: currentTrack.durationMs,
-                                venueName: show.where_, artUrl: currentTrack.artURL
-                            )
+                                record: info.record,
+                                likeKey: info.likeKey
                             )
                             .frame(width: 58, height: 58)
                             .accessibilityIdentifier(AXIdentifiers.playerRailLike)

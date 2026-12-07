@@ -78,4 +78,36 @@ final class LibrarySourcesTests: XCTestCase {
         XCTAssertEqual(["Apple", "zebra"], LibrarySources.sorted(items, by: .title).map(\.name))
         XCTAssertEqual(["zebra", "Apple"], LibrarySources.sorted(items, by: .artist).map(\.name))
     }
+
+    func testExternalLikedTracksUseSourceTitleAsSubtitle() {
+        let archiveRec = LikedTrackRecord(
+            trackId: "archive:stnickspicks2024.flac16/s1t01.mp3",
+            backend: "archive",
+            showDate: "",
+            title: "Christmas Times",
+            durationMs: 149_000,
+            likedAt: 100,
+            streamUrl: "https://archive.org/download/stnickspicks2024.flac16/s1t01.mp3",
+            sourceTitle: "Saint Nick's Picks 2024"
+        )
+        let m3uRec = LikedTrackRecord(
+            trackId: "m3u:abc123/0",
+            backend: "m3u",
+            showDate: "",
+            title: "Stream Track",
+            durationMs: 60_000,
+            likedAt: 200,
+            streamUrl: "https://example.com/t.mp3",
+            sourceUrl: "https://example.com/list.m3u",
+            sourceTitle: "My M3U Mix"
+        )
+        let items = LibrarySources.items(
+            playlists: [], playlistTracks: [], likedTracks: [archiveRec, m3uRec]
+        )
+        XCTAssertEqual(2, items.count)
+        XCTAssertEqual("Christmas Times", items[0].name)
+        XCTAssertEqual("Saint Nick's Picks 2024", items[0].subtitle)
+        XCTAssertEqual("Stream Track", items[1].name)
+        XCTAssertEqual("My M3U Mix", items[1].subtitle)
+    }
 }

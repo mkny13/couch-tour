@@ -403,44 +403,60 @@ struct LocalPlaylistsView: View {
     }
 
     private func libraryNameButton(_ item: LibrarySourceItem) -> some View {
-        Button {
-            handleItemClick(item)
-        } label: {
-            VStack(alignment: .leading, spacing: 1) {
-                Text(item.name)
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(colors.textPrimary)
-                    .lineLimit(1)
-                    .accessibilityIdentifier("\(AXIdentifiers.libraryRow).\(item.id)")
-
-                if item.kind != .playlist, !item.subtitle.isEmpty {
-                    Text(item.subtitle)
-                        .font(.system(size: 12))
-                        .foregroundStyle(colors.textMuted)
-                        .lineLimit(1)
+        Group {
+            if canOpen(item) {
+                Button {
+                    handleItemClick(item)
+                } label: {
+                    libraryNameLabel(item)
                 }
+                .buttonStyle(.plain)
+            } else {
+                libraryNameLabel(item)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+    }
+
+    private func libraryNameLabel(_ item: LibrarySourceItem) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(item.name)
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(colors.textPrimary)
+                .lineLimit(1)
+                .accessibilityIdentifier("\(AXIdentifiers.libraryRow).\(item.id)")
+
+            if item.kind != .playlist, !item.subtitle.isEmpty {
+                Text(item.subtitle)
+                    .font(.system(size: 12))
+                    .foregroundStyle(colors.textMuted)
+                    .lineLimit(1)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
     }
 
     private func libraryPlayButton(_ item: LibrarySourceItem) -> some View {
-        Button {
-            handleItemClick(item)
-        } label: {
-            Circle()
-                .stroke(colors.accentIcon, lineWidth: 1)
-                .frame(width: 30, height: 30)
-                .overlay(
-                    Image(systemName: "play.fill")
-                        .font(.system(size: 11))
-                        .foregroundStyle(colors.accentTintText)
-                )
+        Group {
+            if canOpen(item) {
+                Button {
+                    handleItemClick(item)
+                } label: {
+                    Circle()
+                        .stroke(colors.accentIcon, lineWidth: 1)
+                        .frame(width: 30, height: 30)
+                        .overlay(
+                            Image(systemName: "play.fill")
+                                .font(.system(size: 11))
+                                .foregroundStyle(colors.accentTintText)
+                        )
+                }
+                .buttonStyle(.plain)
+                .frame(width: 34, alignment: .trailing)
+            } else {
+                Spacer().frame(width: 34, height: 30)
+            }
         }
-        .buttonStyle(.plain)
-        .frame(width: 34, alignment: .trailing)
     }
 
     private func libraryRowMenu(_ item: LibrarySourceItem) -> some View {
@@ -451,7 +467,7 @@ struct LocalPlaylistsView: View {
                     _ = try? appModel.localPlaylistStore?.deletePlaylist(id: pl.id)
                     load()
                 }
-            } else {
+            } else if canOpen(item) {
                 Button("Play") { handleItemClick(item) }
             }
         } label: {
@@ -461,6 +477,28 @@ struct LocalPlaylistsView: View {
                 .frame(width: 26, height: 30, alignment: .trailing)
         }
         .menuStyle(.borderlessButton)
+    }
+
+    private func canOpen(_ item: LibrarySourceItem) -> Bool {
+        if let record = item.likedTrack, record.backend == "archive" || record.backend == "m3u" {
+            return externalSourceTarget(for: record) != nil
+        }
+        return true
+    }
+
+    private func externalSourceTarget(for record: LikedTrackRecord) -> (ExternalSourceRef, String)? {
+        let title = (record.sourceTitle?.isEmpty == false ? record.sourceTitle : nil) ?? record.title
+        if record.backend == "archive", record.trackId.hasPrefix("archive:") {
+            let rest = record.trackId.dropFirst("archive:".count)
+            if let identifier = rest.split(separator: "/").first.map(String.init), !identifier.isEmpty {
+                return (.archive(identifier), title)
+            }
+            return nil
+        }
+        if record.backend == "m3u", let sourceUrl = record.sourceUrl, !sourceUrl.isEmpty {
+            return (.m3u(sourceUrl), title)
+        }
+        return nil
     }
 
     private func handleItemClick(_ item: LibrarySourceItem) {
@@ -481,7 +519,13 @@ struct LocalPlaylistsView: View {
         } else if let track = item.accountTrack {
             play(accountTrack: track)
         } else if let record = item.likedTrack {
-            Task { await play(record) }
+            if record.backend == "archive" || record.backend == "m3u" {
+                if let (ref, title) = externalSourceTarget(for: record) {
+                    appModel.path.append(.externalSource(ref, title: title))
+                }
+            } else {
+                Task { await play(record) }
+            }
         }
     }
 
