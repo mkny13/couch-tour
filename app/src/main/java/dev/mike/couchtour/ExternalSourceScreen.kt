@@ -187,9 +187,17 @@ fun ExternalSourceScreen(ref: ExternalSourceRef, vm: PlayerViewModel, nav: NavHo
 private fun ExternalTrackList(ref: ExternalSourceRef, data: LoadedExternal, saved: Boolean, key: String, vm: PlayerViewModel) {
     // A Listening row routes here, so resuming has to happen on this screen.
     val progress = loadOnce(key) { vm.progressFor(key) }.value?.getOrNull()?.takeIf { !it.finished }
+    val layout = remember(data.tracks) { classifyExternalTitles(data.tracks.map { it.title }) }
     LazyColumn(Modifier.fillMaxSize()) {
         item {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                if (layout is ExternalLayout.SingleShow) {
+                    Text(
+                        listOf(layout.artist, layout.date, layout.venue).filter { it.isNotEmpty() }.joinToString(" · "),
+                        fontSize = 15.sp,
+                        modifier = Modifier.padding(bottom = 4.dp).testTag(A11yTags.EXTERNAL_SHOW_INFO),
+                    )
+                }
                 Text(
                     "${data.tracks.size} ${plural(data.tracks.size, "track")} · ${externalSubtitle(ref)}",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -245,9 +253,28 @@ private fun ExternalTrackList(ref: ExternalSourceRef, data: LoadedExternal, save
                         .testTag(A11yTags.externalTrack(i))
                         .clickable { vm.playExternal(ref, data.title, data.tracks, i) }
                         .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalAlignment = if (layout is ExternalLayout.Plain) Alignment.CenterVertically else Alignment.Top,
                 ) {
-                    Text(t.title, modifier = Modifier.weight(1f), maxLines = 2)
+                    val parts = when (layout) {
+                        is ExternalLayout.Compilation -> layout.parts[i]
+                        is ExternalLayout.SingleShow -> layout.parts[i]
+                        ExternalLayout.Plain -> null
+                    }
+                    when {
+                        parts != null && layout is ExternalLayout.Compilation -> Column(Modifier.weight(1f)) {
+                            Text(parts.song, fontWeight = FontWeight.SemiBold)
+                            Text(parts.artist, fontSize = 14.sp)
+                            Text(
+                                listOf(parts.date, parts.venue).filter { it.isNotEmpty() }.joinToString(" · "),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 13.sp,
+                            )
+                        }
+                        parts != null -> Text(parts.song, modifier = Modifier.weight(1f))
+                        // In a structured list a title that didn't parse is shown whole, so nothing is cut off.
+                        layout !is ExternalLayout.Plain -> Text(t.title, modifier = Modifier.weight(1f))
+                        else -> Text(t.title, modifier = Modifier.weight(1f), maxLines = 2)
+                    }
                     if (t.durationMs > 0) {
                         Text(fmt(t.durationMs), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                     }

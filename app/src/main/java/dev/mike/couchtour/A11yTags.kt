@@ -74,6 +74,7 @@ object A11yTags {
     const val OPEN_URL_CONFIRM = "open-url.confirm"
     const val OPEN_URL_ERROR = "open-url.error"
     const val EXTERNAL_PLAY = "external.play"
+    const val EXTERNAL_SHOW_INFO = "external.showInfo"
     const val EXTERNAL_RESUME = "external.resume"
     const val EXTERNAL_SAVE = "external.save"
     const val EXTERNAL_ERROR = "external.error"
