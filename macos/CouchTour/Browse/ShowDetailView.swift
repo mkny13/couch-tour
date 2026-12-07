@@ -12,11 +12,15 @@ import SwiftUI
 /// - Multi-column setlist with gradient hairlines, compact set durations, and active track highlight
 struct ShowDetailView: View {
     let show: ShowSummary
+    var initialDetail: ShowDetail? = nil
+    var tagCatalogOverride: [TagInfo]? = nil
+    var onOpenTag: ((TagRef) -> Void)? = nil
 
     @State private var detail: ShowDetail?
     @State private var loadState: LoadState = .loading
     @State private var showSourcePicker = false
     @State private var savedProgress: PlaybackProgress?
+    @State private var tagCatalog: [TagInfo] = []
     @EnvironmentObject private var player: Player
     @EnvironmentObject private var appModel: AppModel
     @Environment(\.ledgerColors) private var colors
@@ -52,6 +56,7 @@ struct ShowDetailView: View {
         }
         .task {
             await load()
+            await loadTagCatalog()
             checkSavedAndProgress()
         }
         .onChange(of: player.currentTrack) { _, _ in
@@ -180,6 +185,19 @@ struct ShowDetailView: View {
                 // Stats row
                 statsRow(detail, groups: groups)
                     .padding(.top, 10)
+
+                // Show-level tags (priority-sorted)
+                let headerTags = detail.tags.sorted { $0.priority > $1.priority }
+                if !headerTags.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(headerTags, id: \.name) { tag in
+                                tagBadgeView(tag)
+                            }
+                        }
+                    }
+                    .padding(.top, 10)
+                }
 
                 Spacer(minLength: 16)
 
@@ -409,7 +427,18 @@ struct ShowDetailView: View {
                         backend: show.artist.backend,
                         artistSlug: show.artist.backend == .relisten ? show.artist.id : nil,
                         recordingId: detail.recording?.id,
-                        isPlaying: isPlaying
+                        isPlaying: isPlaying,
+                        tagSlugResolver: { name in
+                            guard show.artist.backend == .phishin else { return nil }
+                            return resolveTagSlug(name: name, in: tagCatalog)
+                        },
+                        onOpenTag: { ref in
+                            if let onOpenTag {
+                                onOpenTag(ref)
+                            } else {
+                                appModel.path.append(.tag(ref))
+                            }
+                        }
                     ) {
                         guard let globalIdx = detail.tracks.firstIndex(of: track) else { return }
                         player.play(detail: detail, startIndex: globalIdx)
@@ -485,6 +514,11 @@ struct ShowDetailView: View {
     }
 
     private func load(recordingID: String? = nil) async {
+        if let initialDetail {
+            detail = initialDetail
+            loadState = .loaded
+            return
+        }
         if ProcessInfo.processInfo.environment["COUCHTOUR_UI_TEST_NEXT_STOP"] == "1" {
             detail = ShowDetail(summary: show)
             loadState = .loaded
@@ -498,6 +532,33 @@ struct ShowDetailView: View {
             loadState = .loaded
         } catch {
             loadState = .failed("Couldn't load this show: \(error.localizedDescription)")
+        }
+    }
+
+    private func loadTagCatalog() async {
+        guard show.artist.backend == .phishin else { return }
+        if let tagCatalogOverride {
+            tagCatalog = tagCatalogOverride
+            return
+        }
+        tagCatalog = (try? await TagCatalog.shared.tags()) ?? []
+    }
+
+    @ViewBuilder
+    private func tagBadgeView(_ tag: Tag) -> some View {
+        if show.artist.backend == .phishin,
+           let slug = resolveTagSlug(name: tag.name, in: tagCatalog) {
+            TagBadge(tag) {
+                let ref = TagRef(slug: slug, name: tag.name)
+                if let onOpenTag {
+                    onOpenTag(ref)
+                } else {
+                    appModel.path.append(.tag(ref))
+                }
+            }
+            .accessibilityIdentifier("\(AXIdentifiers.showLinkTag).\(slug)")
+        } else {
+            TagBadge(tag)
         }
     }
 }
@@ -650,6 +711,8 @@ private struct TrackTableRow: View {
     let artistSlug: String?
     let recordingId: String?
     let isPlaying: Bool
+    let tagSlugResolver: (String) -> String?
+    let onOpenTag: (TagRef) -> Void
     let onTap: () -> Void
 
     @Environment(\.ledgerColors) private var colors
@@ -677,6 +740,18 @@ private struct TrackTableRow: View {
                         RoundedRectangle(cornerRadius: 4)
                             .stroke(colors.accentIcon.opacity(0.45), lineWidth: 1)
                     )
+            }
+
+            let rowTags = Array(track.tags.sorted { $0.priority > $1.priority }.prefix(3))
+            ForEach(rowTags, id: \.name) { tag in
+                if let slug = tagSlugResolver(tag.name) {
+                    TagBadge(tag) {
+                        onOpenTag(TagRef(slug: slug, name: tag.name))
+                    }
+                    .accessibilityIdentifier("\(AXIdentifiers.showLinkTag).\(slug)")
+                } else {
+                    TagBadge(tag)
+                }
             }
 
             if isPlaying {
@@ -715,50 +790,48 @@ private struct TrackTableRow: View {
     }
 
     var body: some View {
-        Button(action: onTap) {
-            HStack(spacing: 14) {
-                // Track Number
-                Text("\(trackNumber)")
-                    .font(.system(size: 13))
-                    .foregroundStyle(isPlaying ? colors.accent : colors.textMuted)
-                    .frame(width: 26, alignment: .trailing)
+        HStack(spacing: 14) {
+            // Track Number
+            Text("\(trackNumber)")
+                .font(.system(size: 13))
+                .foregroundStyle(isPlaying ? colors.accent : colors.textMuted)
+                .frame(width: 26, alignment: .trailing)
 
-                titleAndBadges
+            titleAndBadges
 
-                Spacer()
+            Spacer()
 
-                // Duration
-                Text(fmt(track.durationMs))
-                    .font(.system(size: 13))
-                    .foregroundStyle(colors.textSubtle)
-                    .frame(width: 52, alignment: .trailing)
+            // Duration
+            Text(fmt(track.durationMs))
+                .font(.system(size: 13))
+                .foregroundStyle(colors.textSubtle)
+                .frame(width: 52, alignment: .trailing)
 
-                trackMenu
-            }
-            .padding(.vertical, 9)
-            .padding(.horizontal, isPlaying ? 8 : 0)
-            .background(
-                Group {
-                    if isPlaying {
-                        ZStack(alignment: .leading) {
-                            colors.accent.opacity(colors.isDark ? 0.28 : 0.12)
-                            Rectangle()
-                                .fill(colors.accent)
-                                .frame(width: 3)
-                        }
-                        .clipShape(RoundedRectangle(cornerRadius: 4))
-                    } else {
-                        Color.clear
-                    }
-                }
-            )
-            .overlay(
-                VStack {
-                    Spacer()
-                    Divider().overlay(colors.divider)
-                }
-            )
+            trackMenu
         }
-        .buttonStyle(.plain)
+        .padding(.vertical, 9)
+        .padding(.horizontal, isPlaying ? 8 : 0)
+        .background(
+            Group {
+                if isPlaying {
+                    ZStack(alignment: .leading) {
+                        colors.accent.opacity(colors.isDark ? 0.28 : 0.12)
+                        Rectangle()
+                            .fill(colors.accent)
+                            .frame(width: 3)
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 4))
+                } else {
+                    Color.clear
+                }
+            }
+        )
+        .overlay(
+            VStack {
+                Spacer()
+                Divider().overlay(colors.divider)
+            }
+        )
+        .clickableRow(action: onTap)
     }
 }

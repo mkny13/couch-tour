@@ -37,6 +37,13 @@ struct PeriodsView: View {
                 ErrorView(message: message) { await load() }
             case .loaded:
                 List {
+                    if artist.backend == .phishin {
+                        Section {
+                            NavigationLink(value: Route.tagsIndex) {
+                                Label("Tags", systemImage: "tag")
+                            }
+                        }
+                    }
                     Section {
                         ForEach(periods, id: \.self) { period in
                             NavigationLink(value: Route.period(artist: artist, period: period)) {

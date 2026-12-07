@@ -458,6 +458,17 @@ public struct ShowSummary: Hashable, Sendable, Codable {
     public var hotScore30d: Double { popularity?.hotScore30d ?? 0.0 }
 }
 
+/// A phish.in tag destination (#988).
+public struct TagRef: Hashable, Sendable {
+    public let slug: String
+    public let name: String
+
+    public init(slug: String, name: String) {
+        self.slug = slug
+        self.name = name
+    }
+}
+
 /// Where a click on the player bar's (or Now Playing inspector's) identity block should land.
 /// Both macOS surfaces render the same track/date/artist text outside of any browse
 /// `NavigationStack` (#99), so `AppModel.navigate(to:)` uses this to tell the Artists section
@@ -467,6 +478,8 @@ public enum PlayerBarDestination: Hashable, Sendable {
     case artist(ArtistRef)
     /// A venue name clicked in a row or the player bar (#909).
     case venue(VenueRef)
+    /// A tag clicked on Show Detail (#988).
+    case tag(TagRef)
 }
 
 /// One tape of one show.
