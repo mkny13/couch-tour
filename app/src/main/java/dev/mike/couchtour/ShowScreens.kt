@@ -676,13 +676,46 @@ private fun RecordingTrackRow(
     vm: PlayerViewModel,
     onClick: () -> Unit,
 ) {
+    val ledger = LocalLedgerColors.current
+    val playerState by vm.state.collectAsState()
+    val isCurrent = playerState.isCurrentTrack(Backend.RELISTEN, track.id)
+    val isPlaying = isCurrent && playerState.isPlaying
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+        Modifier
+            .fillMaxWidth()
+            // Same tint as the phish.in TrackRow, so both show views mark the current track alike.
+            .then(if (isCurrent) Modifier.background(Color(0x249184D9)) else Modifier)
+            .clickable(onClick = onClick)
+            .padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text("$number", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, modifier = Modifier.width(28.dp))
+        Text(
+            "$number",
+            color = if (isCurrent) ledger.accentIcon else MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 13.sp,
+            modifier = Modifier.width(28.dp),
+        )
         Column(Modifier.weight(1f)) {
-            Text(track.title, fontSize = 15.sp, maxLines = 1)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    track.title,
+                    fontSize = 15.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    fontWeight = if (isCurrent) FontWeight.Medium else FontWeight.Normal,
+                    color = if (isCurrent) ledger.textHeadline else Color.Unspecified,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (isPlaying) {
+                    Text(
+                        "PLAYING",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.8.sp,
+                        color = ledger.accentIcon,
+                    )
+                }
+            }
             if (track.tags.isNotEmpty()) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -928,8 +961,8 @@ private fun ShowHeader(
 private fun TrackRow(track: Track, number: Int, date: String, artUrl: String?, vm: PlayerViewModel, onClick: () -> Unit) {
     val ledger = LocalLedgerColors.current
     val playerState by vm.state.collectAsState()
-    val isPlaying = playerState.isPlaying && playerState.showDate == date && playerState.trackIndex == number - 1
-    val isCurrent = playerState.showDate == date && playerState.trackIndex == number - 1
+    val isCurrent = playerState.isCurrentTrack(Backend.PHISHIN, track.id.toString())
+    val isPlaying = isCurrent && playerState.isPlaying
 
     Box(
         modifier = Modifier

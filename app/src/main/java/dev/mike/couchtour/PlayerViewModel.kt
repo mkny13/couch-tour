@@ -72,6 +72,14 @@ data class PlayerState(
  */
 // The extra is only ever written with putBoolean; a getString fallback made Bundle log a
 // ClassCastException on every refresh.
+/**
+ * Whether the player's current item is this track, for the show view's "now playing" row.
+ * Matched by id, not queue index: the queue drops unplayable and filler tracks (#968), so
+ * its index drifts from the row number. Backend is checked too because ids are per-backend.
+ */
+internal fun PlayerState.isCurrentTrack(backend: Backend, trackId: String): Boolean =
+    this.trackId == trackId && this.backend == backend.id
+
 internal fun playerIsJamChart(extras: Bundle?): Boolean = extras?.getBoolean(Keys.IS_JAM_CHART, false) == true
 
 internal fun playerAudioFormat(isFlac: Boolean, youTubeMode: YouTubePlaybackMode?): String = when {
