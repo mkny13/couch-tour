@@ -7,6 +7,8 @@ import type {
   FavoriteArtistRow,
   FavoriteShowFields,
   FavoriteShowRow,
+  LikedTrackFields,
+  LikedTrackRow,
   ProgressFields,
   ProgressRow,
 } from "./types";
@@ -247,6 +249,7 @@ interface SyncBody {
   changes?: unknown;
   favoriteArtistChanges?: unknown;
   favoriteShowChanges?: unknown;
+  likedTrackChanges?: unknown;
 }
 
 // ------------------------------------------------------- incoming change validation
@@ -374,6 +377,50 @@ function parseFavoriteShowFields(value: unknown, index: number): FavoriteShowFie
   };
 }
 
+const MAX_TRACK_KEY_CHARS = 600;
+const MAX_URL_CHARS = 2000;
+
+function parseLikedTrackFields(value: unknown, index: number): LikedTrackFields {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new ValidationError(`likedTrackChanges[${index}] must be an object`);
+  }
+  const c = value as Record<string, unknown>;
+  const at = (field: string) => `likedTrackChanges[${index}].${field}`;
+
+  const trackKey = text(c.trackKey, at("trackKey"), MAX_TRACK_KEY_CHARS);
+  if (trackKey.length === 0) throw new ValidationError(`${at("trackKey")} must not be empty`);
+
+  const backend = text(c.backend, at("backend"), 32);
+  if (backend !== "relisten" && backend !== "archive" && backend !== "m3u") {
+    throw new ValidationError(`${at("backend")} must be relisten, archive, or m3u`);
+  }
+  if ((backend === "archive") !== trackKey.startsWith("archive:")) {
+    throw new ValidationError(`${at("trackKey")} must start with "archive:" iff backend is "archive"`);
+  }
+  if ((backend === "m3u") !== trackKey.startsWith("m3u:")) {
+    throw new ValidationError(`${at("trackKey")} must start with "m3u:" iff backend is "m3u"`);
+  }
+
+  return {
+    trackKey,
+    backend,
+    title: text(c.title, at("title"), MAX_TEXT_CHARS),
+    showDate: text(c.showDate, at("showDate"), MAX_TEXT_CHARS),
+    artistName: text(c.artistName, at("artistName"), MAX_TEXT_CHARS),
+    artistSlug: optionalText(c.artistSlug, at("artistSlug"), MAX_TEXT_CHARS),
+    recordingId: optionalText(c.recordingId, at("recordingId"), MAX_TEXT_CHARS),
+    venueName: optionalText(c.venueName, at("venueName"), MAX_TEXT_CHARS),
+    durationMs: nonNegativeInt(c.durationMs, at("durationMs")),
+    artUrl: optionalText(c.artUrl, at("artUrl"), MAX_URL_CHARS),
+    streamUrl: optionalText(c.streamUrl, at("streamUrl"), MAX_URL_CHARS),
+    sourceUrl: optionalText(c.sourceUrl, at("sourceUrl"), MAX_URL_CHARS),
+    sourceTitle: optionalText(c.sourceTitle, at("sourceTitle"), MAX_TEXT_CHARS),
+    likedAt: nonNegativeInt(c.likedAt, at("likedAt")),
+    updatedAt: nonNegativeInt(c.updatedAt, at("updatedAt")),
+    deletedAt: optionalNonNegativeInt(c.deletedAt, at("deletedAt")),
+  };
+}
+
 /**
  * Validates the /sync request body into `{ since, incoming }`, or returns the 4xx Response to send.
  * Content-Length is only a hint (absent on chunked uploads), so `readJson` enforces the byte cap on
@@ -389,6 +436,8 @@ async function parseSyncRequest(
       favoritesAware: boolean;
       incomingShows: FavoriteShowFields[];
       favoriteShowsAware: boolean;
+      incomingLikedTracks: LikedTrackFields[];
+      likedTracksAware: boolean;
     }
   | Response
 > {
@@ -426,13 +475,24 @@ async function parseSyncRequest(
     );
   }
 
+  if (body.likedTrackChanges !== undefined && !Array.isArray(body.likedTrackChanges)) {
+    return badRequest("likedTrackChanges must be an array when present");
+  }
+  if ((body.likedTrackChanges?.length ?? 0) > MAX_CHANGES_PER_SYNC) {
+    return tooLarge(
+      `likedTrackChanges exceeds ${MAX_CHANGES_PER_SYNC} entries; push in smaller batches`
+    );
+  }
+
   let incoming: ProgressFields[];
   let incomingShows: FavoriteShowFields[];
   let incomingFavorites: FavoriteArtistFields[];
+  let incomingLikedTracks: LikedTrackFields[];
   try {
     incoming = body.changes.map(parseProgressFields);
     incomingFavorites = (body.favoriteArtistChanges ?? []).map(parseFavoriteArtistFields);
     incomingShows = (body.favoriteShowChanges ?? []).map(parseFavoriteShowFields);
+    incomingLikedTracks = (body.likedTrackChanges ?? []).map(parseLikedTrackFields);
   } catch (e) {
     if (e instanceof ValidationError) return badRequest(e.message);
     throw e;
@@ -447,6 +507,8 @@ async function parseSyncRequest(
     incomingShows,
     // Independent of favoritesAware: a client that knows artists but not shows must not get the field.
     favoriteShowsAware: body.favoriteShowChanges !== undefined,
+    incomingLikedTracks,
+    likedTracksAware: body.likedTrackChanges !== undefined,
   };
 }
 
@@ -494,7 +556,16 @@ async function handleSync(request: Request, env: Env): Promise<Response> {
 
   const parsed = await parseSyncRequest(request);
   if (parsed instanceof Response) return parsed;
-  const { since, incoming, incomingFavorites, favoritesAware, incomingShows, favoriteShowsAware } = parsed;
+  const {
+    since,
+    incoming,
+    incomingFavorites,
+    favoritesAware,
+    incomingShows,
+    favoriteShowsAware,
+    incomingLikedTracks,
+    likedTracksAware,
+  } = parsed;
 
   const now = Date.now();
 
@@ -532,19 +603,25 @@ async function handleSync(request: Request, env: Env): Promise<Response> {
   if (incomingShows.length > 0) {
     await applyIncomingFavoriteShowChanges(env, device, incomingShows, now);
   }
+  if (incomingLikedTracks.length > 0) {
+    await applyIncomingLikedTrackChanges(env, device, incomingLikedTracks, now);
+  }
 
-  const { progressResults, favoriteResults, favoriteShowResults, currentSeq } = await pullChanges(
-    env,
-    device,
-    since,
-    favoritesAware,
-    favoriteShowsAware,
-    cursor.retentionFloorSeq
-  );
+  const { progressResults, favoriteResults, favoriteShowResults, likedTrackResults, currentSeq } =
+    await pullChanges(
+      env,
+      device,
+      since,
+      favoritesAware,
+      favoriteShowsAware,
+      likedTracksAware,
+      cursor.retentionFloorSeq
+    );
   console.log(
     "handleSync elapsed: " +
       `${Date.now() - startMs}ms (in: progress=${incoming.length}, favorites=${incomingFavorites.length}, ` +
-      `out: progress=${progressResults.length}, favorites=${favoriteResults.length})`
+      `likedTracks=${incomingLikedTracks.length}, out: progress=${progressResults.length}, ` +
+      `favorites=${favoriteResults.length}, likedTracks=${likedTrackResults.length})`
   );
 
   return json(
@@ -552,8 +629,9 @@ async function handleSync(request: Request, env: Env): Promise<Response> {
       seq: Math.max(currentSeq, since),
       changes: progressResults.map(toWireRow),
       favoriteArtistChanges: favoriteResults.map(toWireFavoriteRow),
-      // Only for show-aware requests, so older clients never see the new field.
+      // Only for show-aware / liked-track-aware requests, so older clients never see the new fields.
       ...(favoriteShowsAware ? { favoriteShowChanges: favoriteShowResults.map(toWireFavoriteShowRow) } : {}),
+      ...(likedTracksAware ? { likedTrackChanges: likedTrackResults.map(toWireLikedTrackRow) } : {}),
     },
     200,
     responseHeaders
@@ -570,11 +648,13 @@ async function pullChanges(
   since: number,
   favoritesAware: boolean,
   favoriteShowsAware: boolean,
+  likedTracksAware: boolean,
   retentionFloorSeq: number
 ): Promise<{
   progressResults: ProgressRow[];
   favoriteResults: FavoriteArtistRow[];
   favoriteShowResults: FavoriteShowRow[];
+  likedTrackResults: LikedTrackRow[];
   currentSeq: number;
 }> {
   const progressRows = await env.DB.prepare(
@@ -608,6 +688,17 @@ async function pullChanges(
     favoriteShowResults = showRows.results ?? [];
   }
 
+  // Same replay-from-0 rule as artists and shows.
+  let likedTrackResults: LikedTrackRow[] = [];
+  if (likedTracksAware) {
+    const likedTrackRows = await env.DB.prepare(
+      "SELECT * FROM liked_tracks WHERE groupId = ? ORDER BY seq ASC"
+    )
+      .bind(device.groupId)
+      .all<LikedTrackRow>();
+    likedTrackResults = likedTrackRows.results ?? [];
+  }
+
   const progressResults = progressRows.results ?? [];
   // The reported cursor must never be lower than the seq of any row in this same response,
   // or the client stores a cursor that undercounts what it just received and re-pulls those
@@ -631,7 +722,7 @@ async function pullChanges(
   // never saw. Shows are replayed from 0 on every aware request, so they don't need the cursor.
   const lastRowSeq = Math.max(lastProgressSeq, lastFavoriteSeq);
   const currentSeq = Math.max(lastRowSeq, retentionFloorSeq);
-  return { progressResults, favoriteResults, favoriteShowResults, currentSeq };
+  return { progressResults, favoriteResults, favoriteShowResults, likedTrackResults, currentSeq };
 }
 
 function toWireRow(row: ProgressRow): ProgressFields {
@@ -649,6 +740,11 @@ function toWireFavoriteRow(row: FavoriteArtistRow): FavoriteArtistFields {
 }
 
 function toWireFavoriteShowRow(row: FavoriteShowRow): FavoriteShowFields {
+  const { groupId: _groupId, seq: _seq, lastWriterDeviceId: _writer, ...fields } = row;
+  return fields;
+}
+
+function toWireLikedTrackRow(row: LikedTrackRow): LikedTrackFields {
   const { groupId: _groupId, seq: _seq, lastWriterDeviceId: _writer, ...fields } = row;
   return fields;
 }
@@ -903,6 +999,106 @@ export async function applyIncomingFavoriteShowChanges(
   return accepted.length;
 }
 
+export async function applyIncomingLikedTrackChanges(
+  env: Env,
+  device: DeviceRow,
+  incoming: LikedTrackFields[],
+  now: number
+): Promise<number> {
+  const normalized = incoming.map((change) => ({
+    ...change,
+    updatedAt: change.updatedAt > now + FUTURE_CLOCK_CLAMP_MS ? now : change.updatedAt,
+    artistSlug: change.artistSlug ?? null,
+    recordingId: change.recordingId ?? null,
+    venueName: change.venueName ?? null,
+    artUrl: change.artUrl ?? null,
+    streamUrl: change.streamUrl ?? null,
+    sourceUrl: change.sourceUrl ?? null,
+    sourceTitle: change.sourceTitle ?? null,
+    deletedAt: change.deletedAt ?? null,
+  }));
+
+  const dedupedByKey = new Map<string, LikedTrackFields>();
+  for (const change of normalized) {
+    const existing = dedupedByKey.get(change.trackKey);
+    if (!existing || change.updatedAt >= existing.updatedAt) {
+      dedupedByKey.set(change.trackKey, change);
+    }
+  }
+  const deduped = [...dedupedByKey.values()];
+
+  const keys = deduped.map((c) => c.trackKey);
+  const existingByKey = new Map<string, number>();
+  for (let i = 0; i < keys.length; i += KEY_LOOKUP_CHUNK) {
+    const chunk = keys.slice(i, i + KEY_LOOKUP_CHUNK);
+    const placeholders = chunk.map(() => "?").join(",");
+    const existingRows = await env.DB.prepare(
+      `SELECT trackKey, updatedAt FROM liked_tracks WHERE groupId = ? AND trackKey IN (${placeholders})`
+    )
+      .bind(device.groupId, ...chunk)
+      .all<{ trackKey: string; updatedAt: number }>();
+    for (const r of existingRows.results ?? []) existingByKey.set(r.trackKey, r.updatedAt);
+  }
+
+  const accepted = deduped.filter((change) => {
+    const existingUpdatedAt = existingByKey.get(change.trackKey);
+    return existingUpdatedAt === undefined || change.updatedAt >= existingUpdatedAt;
+  });
+  if (accepted.length === 0) return 0;
+
+  const bumped = await env.DB.prepare(
+    "UPDATE seqs SET next = next + ? WHERE groupId = ? RETURNING next"
+  )
+    .bind(accepted.length, device.groupId)
+    .first<{ next: number }>();
+  if (!bumped) throw new Error(`no seq counter for group ${device.groupId}`);
+  const firstSeq = bumped.next - accepted.length;
+
+  // The WHERE on the upsert re-checks last-writer-wins at write time: the lookup above is a
+  // separate round trip, so a newer write from another device may have landed since.
+  const statements = accepted.map((change, i) =>
+    env.DB.prepare(
+      `INSERT INTO liked_tracks
+         (groupId, trackKey, backend, title, showDate, artistName, artistSlug, recordingId,
+          venueName, durationMs, artUrl, streamUrl, sourceUrl, sourceTitle, likedAt, updatedAt,
+          deletedAt, seq, lastWriterDeviceId)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (groupId, trackKey) DO UPDATE SET
+         backend = excluded.backend, title = excluded.title, showDate = excluded.showDate,
+         artistName = excluded.artistName, artistSlug = excluded.artistSlug,
+         recordingId = excluded.recordingId, venueName = excluded.venueName,
+         durationMs = excluded.durationMs, artUrl = excluded.artUrl,
+         streamUrl = excluded.streamUrl, sourceUrl = excluded.sourceUrl,
+         sourceTitle = excluded.sourceTitle, likedAt = excluded.likedAt,
+         updatedAt = excluded.updatedAt, deletedAt = excluded.deletedAt, seq = excluded.seq,
+         lastWriterDeviceId = excluded.lastWriterDeviceId
+       WHERE excluded.updatedAt >= liked_tracks.updatedAt`
+    ).bind(
+      device.groupId,
+      change.trackKey,
+      change.backend,
+      change.title,
+      change.showDate,
+      change.artistName,
+      change.artistSlug,
+      change.recordingId,
+      change.venueName,
+      change.durationMs,
+      change.artUrl,
+      change.streamUrl,
+      change.sourceUrl,
+      change.sourceTitle,
+      change.likedAt,
+      change.updatedAt,
+      change.deletedAt,
+      firstSeq + i,
+      device.id
+    )
+  );
+  await env.DB.batch(statements);
+  return accepted.length;
+}
+
 // ------------------------------------------------------------------ health
 
 /**
@@ -954,34 +1150,44 @@ export async function purgeOldTombstones(
        FROM favorite_shows
        WHERE deletedAt IS NOT NULL AND deletedAt < ?
        GROUP BY groupId
+       UNION ALL
+       SELECT groupId, MAX(seq) as maxSeq
+       FROM liked_tracks
+       WHERE deletedAt IS NOT NULL AND deletedAt < ?
+       GROUP BY groupId
      )
      GROUP BY groupId`
   )
-    .bind(cutoff, cutoff, cutoff)
+    .bind(cutoff, cutoff, cutoff, cutoff)
     .all<{ groupId: string; maxSeq: number }>();
 
   const groups = candidates.results ?? [];
   let rowsPurged = 0;
 
   for (const group of groups) {
-    const [, deleteProgressResult, deleteFavoritesResult, deleteShowsResult] = await env.DB.batch([
-      env.DB.prepare(
-        "UPDATE seqs SET retentionFloorSeq = MAX(retentionFloorSeq, ?) WHERE groupId = ?"
-      ).bind(group.maxSeq, group.groupId),
-      env.DB.prepare(
-        "DELETE FROM progress WHERE groupId = ? AND deletedAt IS NOT NULL AND deletedAt < ?"
-      ).bind(group.groupId, cutoff),
-      env.DB.prepare(
-        "DELETE FROM favorite_artists WHERE groupId = ? AND deletedAt IS NOT NULL AND deletedAt < ?"
-      ).bind(group.groupId, cutoff),
-      env.DB.prepare(
-        "DELETE FROM favorite_shows WHERE groupId = ? AND deletedAt IS NOT NULL AND deletedAt < ?"
-      ).bind(group.groupId, cutoff),
-    ]);
+    const [, deleteProgressResult, deleteFavoritesResult, deleteShowsResult, deleteLikedTracksResult] =
+      await env.DB.batch([
+        env.DB.prepare(
+          "UPDATE seqs SET retentionFloorSeq = MAX(retentionFloorSeq, ?) WHERE groupId = ?"
+        ).bind(group.maxSeq, group.groupId),
+        env.DB.prepare(
+          "DELETE FROM progress WHERE groupId = ? AND deletedAt IS NOT NULL AND deletedAt < ?"
+        ).bind(group.groupId, cutoff),
+        env.DB.prepare(
+          "DELETE FROM favorite_artists WHERE groupId = ? AND deletedAt IS NOT NULL AND deletedAt < ?"
+        ).bind(group.groupId, cutoff),
+        env.DB.prepare(
+          "DELETE FROM favorite_shows WHERE groupId = ? AND deletedAt IS NOT NULL AND deletedAt < ?"
+        ).bind(group.groupId, cutoff),
+        env.DB.prepare(
+          "DELETE FROM liked_tracks WHERE groupId = ? AND deletedAt IS NOT NULL AND deletedAt < ?"
+        ).bind(group.groupId, cutoff),
+      ]);
     rowsPurged +=
       deleteProgressResult.meta.changes +
       deleteFavoritesResult.meta.changes +
-      deleteShowsResult.meta.changes;
+      deleteShowsResult.meta.changes +
+      deleteLikedTracksResult.meta.changes;
   }
 
   return { groupsPurged: groups.length, rowsPurged };
