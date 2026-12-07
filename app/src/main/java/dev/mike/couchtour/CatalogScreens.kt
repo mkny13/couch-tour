@@ -280,6 +280,17 @@ fun ArtistScreen(backendId: String, artistId: String, nav: NavHostController) {
         })
         Loaded(loaded.value) { (artist, periods) ->
             LazyColumn {
+                if (backend == Backend.PHISHIN && artistId == PHISH.id) {
+                    item(key = "tags") {
+                        RowItem(
+                            title = "Tags",
+                            subtitle = "Browse shows and tracks by tag",
+                            artUrl = null,
+                            showArtwork = false,
+                            onClick = { nav.navigate(TAGS_ROUTE) },
+                        )
+                    }
+                }
                 // Newest first, matching the phish.in years screen.
                 items(periods.sortedByDescending { it.label }, key = { it.id }) { period ->
                     RowItem(
