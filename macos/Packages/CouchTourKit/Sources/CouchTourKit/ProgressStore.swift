@@ -9,7 +9,7 @@ import GRDB
 /// (app/schemas/dev.mike.couchtour.PhishInDb/6.json in the Android repo): same columns, same
 /// types, same primary key. That parity is what keeps a future sync feature additive instead
 /// of a migration on both sides — see the plan's "sync-readiness contract".
-public struct PlaybackProgress: Codable, Equatable, FetchableRecord, PersistableRecord {
+public struct PlaybackProgress: Codable, Equatable, Sendable, FetchableRecord, PersistableRecord {
     public static let databaseTableName = "progress"
 
     public var queueKey: String

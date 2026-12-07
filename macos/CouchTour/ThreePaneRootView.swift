@@ -82,6 +82,8 @@ struct ThreePaneRootView: View {
             }
         }
         .task {
+            // Now Playing first (#963): everything below waits on the restore it runs.
+            await appModel.restoreNowPlaying(player: player)
             appModel.syncNow()
             await loadFavorites()
             while !Task.isCancelled {
@@ -105,6 +107,8 @@ struct ThreePaneRootView: View {
             appModel.focusSearchField = false
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            // Coming back to the foreground with an empty player re-runs the restore (#963).
+            if player.canRestoreQueue { Task { await appModel.restoreNowPlaying(player: player) } }
             appModel.syncNow()
         }
     }

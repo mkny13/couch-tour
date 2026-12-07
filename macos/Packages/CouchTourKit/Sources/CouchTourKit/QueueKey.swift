@@ -61,7 +61,7 @@ public struct QueueRef: Equatable {
 /// The source matters as much as the date: Relisten carries around nine tapes of an average
 /// Grateful Dead show, and two tapes of one date split the music into different tracks. A key
 /// without its source would resume a stored index against the wrong track list.
-public struct RecordingId: Equatable, Sendable {
+public struct RecordingId: Equatable, Sendable, Codable {
     public let artistSlug: String
     public let date: String
     public let sourceId: String

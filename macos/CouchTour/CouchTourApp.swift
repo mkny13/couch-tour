@@ -22,8 +22,11 @@ struct CouchTourApp: App {
             playbackSettings: model.playbackSettings,
             localPlaylistStore: model.localPlaylistStore,
             likedTracks: model.likedTracks,
-            externalSources: model.externalSources
+            externalSources: model.externalSources,
+            startupGate: model.startupGate
         ))
+        // The UI-test harness never runs the restore; don't leave the gated loads waiting.
+        if ProcessInfo.processInfo.environment["COUCHTOUR_UI_TEST_MODE"] == "1" { model.startupGate.open() }
     }
 
     var body: some Scene {

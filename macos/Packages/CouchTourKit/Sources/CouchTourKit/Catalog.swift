@@ -9,7 +9,7 @@ import Foundation
 // Search was added in D169 — it rides the same browse seam as everything else (see
 // `SearchHits` below) rather than needing new destination screens.
 
-public enum Backend: String, CaseIterable, Hashable, Sendable {
+public enum Backend: String, CaseIterable, Hashable, Sendable, Codable {
     case phishin
     case relisten
 
@@ -20,7 +20,7 @@ public enum Backend: String, CaseIterable, Hashable, Sendable {
     }
 }
 
-public struct ArtistRef: Hashable, Sendable, Identifiable {
+public struct ArtistRef: Hashable, Sendable, Identifiable, Codable {
     public let backend: Backend
     /// phish.in has one artist; on Relisten this is the artist's slug, e.g. "grateful-dead".
     public let id: String
@@ -388,7 +388,7 @@ public struct ExternalRelease: Codable, Hashable, Sendable {
     }
 }
 
-public struct ShowSummary: Hashable, Sendable {
+public struct ShowSummary: Hashable, Sendable, Codable {
     public let artist: ArtistRef
     public let date: String
     public let venue: String?
@@ -475,7 +475,7 @@ public enum PlayerBarDestination: Hashable, Sendable {
 /// average Grateful Dead show — different tapers, different lineage, different soundboard or
 /// audience provenance — and each splits the music into its own tracks. That last part is why
 /// a recording is part of a queue key and not a display detail.
-public struct RecordingRef: Hashable, Sendable {
+public struct RecordingRef: Hashable, Sendable, Codable {
     public let id: String
     public let label: String
     public let isSoundboard: Bool
@@ -520,7 +520,7 @@ public struct RecordingRef: Hashable, Sendable {
     }
 }
 
-public struct PlayableTrack: Equatable, Sendable {
+public struct PlayableTrack: Equatable, Sendable, Codable {
     public let id: String
     public let slug: String?
     public let title: String
@@ -597,7 +597,7 @@ public func trackSourceUrl(date: String, slug: String) -> String {
     "https://phish.in/\(date)/\(slug)"
 }
 
-public struct ShowDetail: Equatable, Sendable {
+public struct ShowDetail: Equatable, Sendable, Codable {
     public let summary: ShowSummary
     public let recording: RecordingRef?
     public let alternates: [RecordingRef]
