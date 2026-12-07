@@ -149,7 +149,7 @@ final class AudioCacheTests: XCTestCase {
         let now = cache.desiredEntries(progress: rows, metadata: meta(keys + ["show:d", "show:e"]), quality: .lossless)
         cache.purge(keeping: now)
         let remaining = cachedFiles().count
-        XCTAssertEqual(remaining, 2, "only b's tracks 1-2 survive; a finished, c dropped out, b track 0 passed")
+        XCTAssertEqual(remaining, 1, "only b track 1 (cached earlier, still current) survives; a finished, c dropped out, b track 0 passed")
         XCTAssertNotNil(cache.localURL(for: URL(string: "https://x.test/show:b/1.flac")!))
         XCTAssertNil(cache.localURL(for: URL(string: "https://x.test/show:b/0.flac")!))
     }
