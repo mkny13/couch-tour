@@ -699,6 +699,61 @@ final class SyncSessionTests: XCTestCase {
     func testResponseWithoutFavoriteShowChangesDecodes() throws {
         let r = try JSONDecoder().decode(SyncResponse.self, from: Data(#"{"seq":1,"changes":[]}"#.utf8))
         XCTAssertTrue(r.favoriteShowChanges.isEmpty)
+        XCTAssertTrue(r.likedTrackChanges.isEmpty)
+    }
+
+    @MainActor
+    func testRequestEncodesLikedTrackChangesAndPulledRowsApply() async throws {
+        try await claim()
+        let liked = LikedTracks(defaults: UserDefaults(suiteName: suiteName)!)
+        session.likedTracks = liked
+        liked.toggle(LikedTrackRecord(
+            trackId: "relisten-track-1",
+            backend: "relisten",
+            showDate: "1997-11-22",
+            artistSlug: "phish",
+            recordingId: "rec-1",
+            title: "Tweezer",
+            durationMs: 600_000,
+            venueName: "Hampton",
+            likedAt: 100
+        ))
+        liked.toggle(LikedTrackRecord(
+            trackId: "archive:stnickspicks2024.flac16/s1t04.mp3",
+            backend: "archive",
+            showDate: "",
+            title: "Sleigh Ride",
+            durationMs: 180_000,
+            likedAt: 200,
+            streamUrl: "https://archive.org/download/stnickspicks2024.flac16/s1t04.mp3",
+            sourceTitle: "Saint Nick's Picks 2024"
+        ))
+        server.enqueue(#"{"seq":3,"changes":[],"likedTrackChanges":[{"trackKey":"relisten-track-1","backend":"relisten","title":"Tweezer","showDate":"1997-11-22","artistName":"phish","artistSlug":"phish","recordingId":"rec-1","venueName":"Hampton","durationMs":600000,"artUrl":null,"streamUrl":null,"sourceUrl":null,"sourceTitle":null,"likedAt":100,"updatedAt":99999999999999,"deletedAt":99999999999999},{"trackKey":"archive:other/t2.mp3","backend":"archive","title":"Remote Track","showDate":"","artistName":"archive.org","artistSlug":null,"recordingId":null,"venueName":null,"durationMs":120000,"artUrl":null,"streamUrl":"https://archive.org/download/other/t2.mp3","sourceUrl":null,"sourceTitle":"Other Item","likedAt":500,"updatedAt":99999999999999,"deletedAt":null}]}"#)
+        let gate = DebounceGate()
+        session.sleepForDebounce = { _ in await gate.park() }
+        session.requestDebouncedPush(store, delay: .milliseconds(50))
+        gate.open()
+        await session.pushTask?.value
+
+        let body = server.takeRequest()!.bodyString!
+        let json = try JSONSerialization.jsonObject(with: Data(body.utf8)) as! [String: Any]
+        let pushed = json["likedTrackChanges"] as! [[String: Any]]
+        XCTAssertEqual(2, pushed.count)
+        let pushedKeys = Set(pushed.compactMap { $0["trackKey"] as? String })
+        XCTAssertEqual(["relisten-track-1", "archive:stnickspicks2024.flac16/s1t04.mp3"], pushedKeys)
+        let archiveWire = pushed.first { ($0["trackKey"] as? String) == "archive:stnickspicks2024.flac16/s1t04.mp3" }!
+        XCTAssertEqual("archive", archiveWire["backend"] as? String)
+        XCTAssertEqual("Saint Nick's Picks 2024", archiveWire["sourceTitle"] as? String)
+        XCTAssertEqual("https://archive.org/download/stnickspicks2024.flac16/s1t04.mp3", archiveWire["streamUrl"] as? String)
+        XCTAssertTrue(archiveWire.keys.contains("deletedAt"))
+
+        // Pulled tombstone removed relisten-track-1; pulled newer like added archive:other/t2.mp3;
+        // archive:stnickspicks2024.flac16/s1t04.mp3 remains liked.
+        XCTAssertFalse(liked.ids.contains("relisten-track-1"))
+        XCTAssertTrue(liked.ids.contains("archive:other/t2.mp3"))
+        XCTAssertTrue(liked.ids.contains("archive:stnickspicks2024.flac16/s1t04.mp3"))
+        let reloadedTokenStore = SyncTokenStore(keychain: InMemoryKeychain(), defaults: UserDefaults(suiteName: suiteName)!)
+        XCTAssertGreaterThan(reloadedTokenStore.lastLikedTracksPushWatermark, 0)
     }
 
     // ------------------------------------------------------------------ push chunking

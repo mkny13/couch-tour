@@ -52,7 +52,10 @@ final class LikedTrackRecordsTests: XCTestCase {
         first.toggle(rec)
         let reloaded = LikedTracks(defaults: defaults)
         XCTAssertTrue(reloaded.ids.contains("uuid-1"))
-        XCTAssertEqual([rec], reloaded.listableRecords)
+        XCTAssertEqual(1, reloaded.listableRecords.count)
+        XCTAssertEqual("uuid-1", reloaded.listableRecords[0].trackId)
+        XCTAssertEqual("Tweezer", reloaded.listableRecords[0].title)
+        XCTAssertEqual(42, reloaded.listableRecords[0].likedAt)
     }
 
     func testLegacyIdsStayLikedButAreNotListable() {
@@ -79,6 +82,101 @@ final class LikedTrackRecordsTests: XCTestCase {
         let items = LibrarySources.items(playlists: [], playlistTracks: [], likedTracks: liked.listableRecords)
         XCTAssertEqual(["Tweezer"], items.map(\.name))
         XCTAssertFalse(items.contains { "\($0.name)\($0.subtitle)\($0.artist)".contains("uuid") })
+    }
+
+    func testArchiveRecordPersistsAndUnlikeLeavesTombstoneAcrossRelaunch() {
+        let defaults = isolatedDefaults()
+        let archiveRec = LikedTrackRecord(
+            trackId: "archive:stnickspicks2024.flac16/stnickspicks2024s1t04.mp3",
+            backend: "archive",
+            showDate: "",
+            title: "Sleigh Ride",
+            durationMs: 180_000,
+            likedAt: 1000,
+            streamUrl: "https://archive.org/download/stnickspicks2024.flac16/stnickspicks2024s1t04.mp3",
+            sourceTitle: "Saint Nick's Picks 2024"
+        )
+        let first = LikedTracks(defaults: defaults)
+        first.toggle(archiveRec)
+
+        let reloaded = LikedTracks(defaults: defaults)
+        XCTAssertTrue(reloaded.ids.contains(archiveRec.trackId))
+        XCTAssertEqual(1, reloaded.listableRecords.count)
+
+        reloaded.toggle(archiveRec)
+        let afterUnlike = LikedTracks(defaults: defaults)
+        XCTAssertFalse(afterUnlike.ids.contains(archiveRec.trackId))
+        XCTAssertTrue(afterUnlike.listableRecords.isEmpty)
+        let changes = afterUnlike.changedSince(0)
+        XCTAssertEqual(1, changes.count)
+        XCTAssertEqual(archiveRec.trackId, changes[0].trackId)
+        XCTAssertNotNil(changes[0].deletedAt)
+    }
+
+    func testLegacyRecordsWithoutNewFieldsDecodeAndPushOnce() throws {
+        let defaults = isolatedDefaults()
+        let legacyJSON = """
+        [{"trackId":"legacy-1","backend":"relisten","showDate":"1997-11-22","artistSlug":"phish","recordingId":"rec-1","title":"Ghost","durationMs":500,"venueName":"Hampton","likedAt":42}]
+        """
+        defaults.set(["legacy-1"], forKey: "liked_relisten_track_ids")
+        defaults.set(Data(legacyJSON.utf8), forKey: "liked_relisten_track_records")
+
+        let liked = LikedTracks(defaults: defaults)
+        XCTAssertTrue(liked.ids.contains("legacy-1"))
+        XCTAssertEqual(1, liked.listableRecords.count)
+        XCTAssertNil(liked.listableRecords[0].updatedAt)
+
+        // With watermark 0, legacy record without updatedAt is returned once using likedAt.
+        let initial = liked.changedSince(0)
+        XCTAssertEqual(1, initial.count)
+        XCTAssertEqual(42, initial[0].updatedAt)
+        // With watermark >= 42, it is not pushed again.
+        XCTAssertTrue(liked.changedSince(42).isEmpty)
+    }
+
+    func testApplyRemoteLastWriterWinsPersistsAcrossRelaunchWithoutFiringLocalChange() {
+        let defaults = isolatedDefaults()
+        let liked = LikedTracks(defaults: defaults)
+        var localChangeCount = 0
+        liked.onLocalChange = { localChangeCount += 1 }
+
+        let remoteLike = LikedTrackRecord(
+            trackId: "archive:item1/t1.mp3", backend: "archive", showDate: "",
+            title: "Track 1", durationMs: 1000, likedAt: 100, updatedAt: 200, deletedAt: nil,
+            streamUrl: "https://archive.org/download/item1/t1.mp3", sourceTitle: "Item 1"
+        )
+        XCTAssertEqual(1, liked.applyRemote([remoteLike]))
+        XCTAssertEqual(0, localChangeCount)
+        XCTAssertTrue(liked.ids.contains("archive:item1/t1.mp3"))
+
+        // Older tombstone loses.
+        var olderTombstone = remoteLike
+        olderTombstone.updatedAt = 150
+        olderTombstone.deletedAt = 150
+        XCTAssertEqual(0, liked.applyRemote([olderTombstone]))
+        XCTAssertTrue(liked.ids.contains("archive:item1/t1.mp3"))
+
+        // Reloading from UserDefaults preserves the remote like (verifies JSON encoding, not raw struct array).
+        let reloaded = LikedTracks(defaults: defaults)
+        XCTAssertTrue(reloaded.ids.contains("archive:item1/t1.mp3"))
+        XCTAssertEqual(1, reloaded.listableRecords.count)
+
+        // Newer tombstone wins and removes from ids + listableRecords across relaunch.
+        var newerTombstone = remoteLike
+        newerTombstone.updatedAt = 300
+        newerTombstone.deletedAt = 300
+        XCTAssertEqual(1, reloaded.applyRemote([newerTombstone]))
+        XCTAssertFalse(reloaded.ids.contains("archive:item1/t1.mp3"))
+        XCTAssertTrue(reloaded.listableRecords.isEmpty)
+        XCTAssertFalse(LikedTracks(defaults: defaults).ids.contains("archive:item1/t1.mp3"))
+    }
+
+    func testToggleFiresOnLocalChange() {
+        let liked = LikedTracks(defaults: isolatedDefaults())
+        var count = 0
+        liked.onLocalChange = { count += 1 }
+        liked.toggle(rec)
+        XCTAssertEqual(1, count)
     }
 }
 

@@ -118,10 +118,27 @@ public enum LibrarySources {
         }
         // A track liked and also in a playlist is two rows on purpose: different sources.
         for rec in likedTracks where rec.hasDisplayMetadata {
+            let sub: String
+            if rec.backend == "archive" || rec.backend == "m3u",
+               let srcTitle = rec.sourceTitle, !srcTitle.isEmpty {
+                sub = srcTitle
+            } else {
+                sub = subtitle(showDate: rec.showDate, venue: rec.venueName)
+            }
+            let artistLabel: String
+            if let slug = rec.artistSlug, !slug.isEmpty {
+                artistLabel = slug
+            } else if rec.backend == "archive" {
+                artistLabel = "archive.org"
+            } else if rec.backend == "m3u" {
+                artistLabel = "M3U"
+            } else {
+                artistLabel = rec.backend
+            }
             result.append(LibrarySourceItem(
                 id: "liked-\(rec.trackId)", kind: .track, name: rec.title,
-                subtitle: subtitle(showDate: rec.showDate, venue: rec.venueName),
-                artist: rec.artistSlug ?? rec.backend, addedAt: rec.likedAt,
+                subtitle: sub,
+                artist: artistLabel, addedAt: rec.likedAt,
                 likedTrack: rec
             ))
         }

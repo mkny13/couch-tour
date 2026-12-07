@@ -225,4 +225,36 @@ final class ExternalQueueKeyTests: XCTestCase {
     func testExternalKindsAreNotPlayedShows() {
         XCTAssertTrue(playedShowIds(from: ["archive:abc", m3uQueueKey(playlistURL: "https://e.com/a.m3u")]).isEmpty)
     }
+
+    func testExternalLikeKeyMatchesAndroidFormat() {
+        let archiveTrack = PlayableTrack(
+            id: "stnickspicks2024s1t04.mp3",
+            title: "Track 4",
+            position: 3,
+            durationMs: 120_000,
+            url: "https://archive.org/download/stnickspicks2024.flac16/stnickspicks2024s1t04.mp3"
+        )
+        XCTAssertEqual(
+            "archive:stnickspicks2024.flac16/stnickspicks2024s1t04.mp3",
+            externalLikeKey(queueKey: "archive:stnickspicks2024.flac16", track: archiveTrack)
+        )
+
+        let m3uKey = m3uQueueKey(playlistURL: "  https://example.com/stnickspicks2026.m3u\n")
+        let m3uTrack = PlayableTrack(
+            id: "https://example.com/track.mp3",
+            title: "M3U Track",
+            position: 7,
+            durationMs: 60_000,
+            url: "https://example.com/track.mp3"
+        )
+        XCTAssertEqual(
+            "m3u:1c169c2efeab1cbffd8d975d5942fc878328e2eea8ca9f611569cca4e6bb3b61/7",
+            externalLikeKey(queueKey: m3uKey, track: m3uTrack)
+        )
+
+        XCTAssertNil(externalLikeKey(queueKey: "show:1997-11-22", track: archiveTrack))
+        XCTAssertNil(externalLikeKey(queueKey: "relisten:phish/1997-11-22/src", track: archiveTrack))
+        XCTAssertNil(externalLikeKey(queueKey: "playlist:jams", track: archiveTrack))
+        XCTAssertNil(externalLikeKey(queueKey: "", track: archiveTrack))
+    }
 }

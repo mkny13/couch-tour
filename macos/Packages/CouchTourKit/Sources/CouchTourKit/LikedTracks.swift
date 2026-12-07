@@ -51,10 +51,11 @@ public struct LikedTrackRecord: Codable, Equatable, Sendable {
         self.sourceTitle = sourceTitle
     }
 
-    /// A row with no title or show date would render as a bare id, so it isn't listable.
+    /// A row with no title or show date (or sourceTitle for external tracks) would render as a bare id, so it isn't listable.
     public var hasDisplayMetadata: Bool {
         !title.trimmingCharacters(in: .whitespaces).isEmpty
-            && !showDate.trimmingCharacters(in: .whitespaces).isEmpty
+            && (!showDate.trimmingCharacters(in: .whitespaces).isEmpty
+                || !(sourceTitle ?? "").trimmingCharacters(in: .whitespaces).isEmpty)
     }
 
     /// The playlist-row shape `resolveLocalPlaylistTracks` plays from.
@@ -84,6 +85,10 @@ public final class LikedTracks: ObservableObject {
     @Published public private(set) var ids: Set<String>
     @Published public private(set) var records: [String: LikedTrackRecord]
 
+    /// Fires after a local `toggle` so the app can push right away instead of waiting for the
+    /// timer or reactivation. Deliberately not fired from `applyRemote` (that would loop pull→push).
+    public var onLocalChange: (() -> Void)?
+
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         let liked = Set(defaults.stringArray(forKey: storageKey) ?? [])
@@ -91,10 +96,10 @@ public final class LikedTracks: ObservableObject {
         // Decode stored records, tolerating the old schema (no updatedAt/deletedAt/streamUrl/sourceUrl/sourceTitle).
         let stored = defaults.data(forKey: recordsKey)
             .flatMap { try? JSONDecoder().decode([LikedTrackRecord].self, from: $0) } ?? []
-        // Keep only records whose id is still liked; old records without new fields decode fine.
+        // Keep all stored records including tombstones (deletedAt != nil) so sync can push unlikes after relaunch.
         self.records = Dictionary(
-            stored.filter { liked.contains($0.trackId) }.map { ($0.trackId, $0) },
-            uniquingKeysWith: { _, last in last }
+            stored.map { ($0.trackId, $0) },
+            uniquingKeysWith: { a, b in (a.updatedAt ?? 0) >= (b.updatedAt ?? 0) ? a : b }
         )
     }
 
@@ -108,13 +113,12 @@ public final class LikedTracks: ObservableObject {
         toggle(record.trackId, record: record)
     }
 
-    private func toggle(_ id: String, record: LikedTrackRecord?) {
-        let now = Int64(Date().timeIntervalSince1970 * 1000)
+    public func toggle(_ id: String, record: LikedTrackRecord?) {
+        let now = max(Int64(Date().timeIntervalSince1970 * 1000), (records[id]?.updatedAt ?? 0) + 1)
         if ids.contains(id) {
             // Unlike: remove from visible ids, keep a tombstone record
             ids.remove(id)
-            if let record {
-                var r = record
+            if var r = record ?? records[id] {
                 r.deletedAt = now
                 r.updatedAt = now
                 records[id] = r
@@ -129,18 +133,29 @@ public final class LikedTracks: ObservableObject {
         } else {
             // Like: add to visible ids, create/update record
             ids.insert(id)
-            if let record {
-                // Preserve existing likedAt and updatedAt when re-liking
-                records[id] = record
+            if var r = record {
+                r.likedAt = r.likedAt ?? now
+                r.updatedAt = now
+                r.deletedAt = nil
+                records[id] = r
+            } else if var existing = records[id] {
+                existing.likedAt = existing.likedAt ?? now
+                existing.updatedAt = now
+                existing.deletedAt = nil
+                records[id] = existing
             } else {
-                // Minimal like record: only likedAt, no updatedAt so it pushes once on sync
                 records[id] = LikedTrackRecord(
                     trackId: id, backend: "", showDate: "", artistSlug: nil, recordingId: nil,
                     title: "", durationMs: 0, venueName: nil, artUrl: nil,
-                    likedAt: now, updatedAt: nil, deletedAt: nil, streamUrl: nil, sourceUrl: nil, sourceTitle: nil
+                    likedAt: now, updatedAt: now, deletedAt: nil, streamUrl: nil, sourceUrl: nil, sourceTitle: nil
                 )
             }
         }
+        persist()
+        onLocalChange?()
+    }
+
+    private func persist() {
         defaults.set(Array(ids), forKey: storageKey)
         if let data = try? JSONEncoder().encode(Array(records.values)) {
             defaults.set(data, forKey: recordsKey)
@@ -154,41 +169,47 @@ public final class LikedTracks: ObservableObject {
         }
     }
 
-    /// Filter records to those whose `updatedAt` is after the given watermark.
-    /// - parameter watermark: the last-pushed `updatedAt` millisecond timestamp.
-    /// - returns: track ids whose records have been updated since the watermark.
-    public func changedSince(_ watermark: Int64) -> Set<String> {
-        Set(records.filter { _, record in
-            record.updatedAt != nil && record.updatedAt! > watermark
-        }.map { $0.key })
+    /// Records to push since `watermark`. Legacy records with `updatedAt == nil` push once when
+    /// `watermark == 0` using `likedAt` (or now).
+    public func changedSince(_ watermark: Int64) -> [LikedTrackRecord] {
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        return records.values.compactMap { record -> LikedTrackRecord? in
+            guard ["relisten", "archive", "m3u"].contains(record.backend) else { return nil }
+            if let updatedAt = record.updatedAt {
+                guard updatedAt > watermark else { return nil }
+                return record
+            } else {
+                guard watermark == 0 else { return nil }
+                var copy = record
+                copy.updatedAt = record.likedAt ?? now
+                if copy.likedAt == nil { copy.likedAt = copy.updatedAt }
+                return copy
+            }
+        }
+        .sorted { ($0.updatedAt ?? 0) < ($1.updatedAt ?? 0) }
     }
 
     /// Apply remote liked-track changes from sync, using last-writer-wins on `updatedAt`.
-    /// - parameter remoteChanges: remote `LikedTrackRecord` rows from the sync server.
-    /// - returns: the set of track ids that were added or updated by the remote data.
-    @MainActor
-    public func applyRemote(_ remoteChanges: [LikedTrackRecord]) -> Set<String> {
-        var updated: Set<String> = []
+    @discardableResult
+    public func applyRemote(_ remoteChanges: [LikedTrackRecord]) -> Int {
+        var accepted = 0
         for remote in remoteChanges {
             let key = remote.trackId
             if let existing = records[key] {
-                // Last-writer-wins on updatedAt: keep the newer record
-                if remote.updatedAt != nil && (existing.updatedAt == nil || remote.updatedAt! > existing.updatedAt!) {
-                    records[key] = remote
-                    updated.insert(key)
-                } else if remote.deletedAt != nil && existing.deletedAt == nil {
-                    // Remote marks as deleted; tombstone it
-                    records[key] = remote
-                    updated.insert(key)
-                }
-            } else {
-                // New record from server
-                records[key] = remote
-                updated.insert(key)
+                let existingAt = existing.updatedAt ?? existing.likedAt ?? 0
+                let remoteAt = remote.updatedAt ?? remote.likedAt ?? 0
+                if existingAt > remoteAt { continue }
             }
+            records[key] = remote
+            if remote.deletedAt == nil {
+                ids.insert(key)
+            } else {
+                ids.remove(key)
+            }
+            accepted += 1
         }
-        // Persist updated records
-        defaults.set(Array(records.values), forKey: recordsKey)
-        return updated
+        guard accepted > 0 else { return 0 }
+        persist()
+        return accepted
     }
 }
