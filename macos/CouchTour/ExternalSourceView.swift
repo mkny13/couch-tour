@@ -46,9 +46,19 @@ struct ExternalSourceView: View {
                                 .accessibilityIdentifier("\(AXIdentifiers.externalSourceSetHeader).\(group.setName)")
                         }
                         ForEach(group.tracks, id: \.position) { track in
+                            // Position, not id, identifies an entry here (the ForEach does the same).
+                            let isCurrent = player.queueKey == queueKey && player.currentTrack?.position == track.position
                             Button { play(startingAt: track) } label: {
                                 HStack {
                                     Text(track.title)
+                                        .fontWeight(isCurrent ? .medium : .regular)
+                                        .foregroundStyle(isCurrent ? colors.accent : colors.textPrimary)
+                                    if isCurrent && player.isPlaying {
+                                        Text("PLAYING")
+                                            .font(.system(size: 9, weight: .semibold))
+                                            .tracking(1.1)
+                                            .foregroundStyle(colors.accent)
+                                    }
                                     Spacer()
                                     if track.durationMs > 0 {
                                         Text(fmt(track.durationMs)).font(.caption).foregroundStyle(.secondary)
@@ -57,6 +67,7 @@ struct ExternalSourceView: View {
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            .listRowBackground(isCurrent ? colors.accent.opacity(colors.isDark ? 0.28 : 0.12) : nil)
                         }
                     }
                 }

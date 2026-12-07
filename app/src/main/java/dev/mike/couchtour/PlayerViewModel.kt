@@ -64,6 +64,21 @@ data class PlayerState(
 )
 
 /**
+ * Whether the player's current item is this track, for the show view's "now playing" row.
+ * Matched by id, not queue index: the queue drops unplayable and filler tracks (#968), so
+ * its index drifts from the row number. Backend is checked too because ids are per-backend.
+ */
+internal fun PlayerState.isCurrentTrack(backend: Backend, trackId: String): Boolean =
+    this.trackId == trackId && this.backend == backend.id
+
+/**
+ * Whether the player's current item is this M3U / archive.org entry (#971). External items carry
+ * no backend, so the queue key scopes the match; ids are per-source (`m3u:<hash>/<index>`).
+ */
+internal fun PlayerState.isCurrentExternalTrack(queueKey: String, trackId: String): Boolean =
+    this.queueKey == queueKey && this.trackId == trackId
+
+/**
  * The audio format to report for the current item, or empty when the item has no MP3/FLAC
  * pair to describe. A YouTube video (#234) resolves to YouTube's own codecs and carries no
  * `FLAC_URL`, so deriving "MP3" from its missing key made the restored Now Playing badge
@@ -72,14 +87,6 @@ data class PlayerState(
  */
 // The extra is only ever written with putBoolean; a getString fallback made Bundle log a
 // ClassCastException on every refresh.
-/**
- * Whether the player's current item is this track, for the show view's "now playing" row.
- * Matched by id, not queue index: the queue drops unplayable and filler tracks (#968), so
- * its index drifts from the row number. Backend is checked too because ids are per-backend.
- */
-internal fun PlayerState.isCurrentTrack(backend: Backend, trackId: String): Boolean =
-    this.trackId == trackId && this.backend == backend.id
-
 internal fun playerIsJamChart(extras: Bundle?): Boolean = extras?.getBoolean(Keys.IS_JAM_CHART, false) == true
 
 internal fun playerAudioFormat(isFlac: Boolean, youTubeMode: YouTubePlaybackMode?): String = when {
