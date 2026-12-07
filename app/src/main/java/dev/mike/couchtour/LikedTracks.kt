@@ -26,6 +26,16 @@ data class LikedTrackRef(
     val artUrl: String? = null,
     val likedAt: Long = 0,
     val backend: String = Backend.RELISTEN.id,
+    /** The stream URI the player is using for this track (archive.org download URL or M3U URL). */
+    val streamUrl: String? = null,
+    /** The playlist URL behind an `m3u:` like; null for archive. */
+    val sourceUrl: String? = null,
+    /** The queue/playlist title the track came from, shown as the Library row subtitle. */
+    val sourceTitle: String = "",
+    /** Last-write-wins push cursor; 0 means "not yet stamped, push at likedAt". */
+    val updatedAt: Long = 0,
+    /** Non-null when the like has been removed; [ids]/[entries] exclude tombstones. */
+    val deletedAt: Long? = null,
 )
 
 internal fun LikedTrackRef.toLocalPlaylistTrackRef(): LocalPlaylistTrackEntity = LocalPlaylistTrackEntity(
@@ -54,13 +64,15 @@ internal fun deriveRecordingId(queueKey: String?): String? {
 }
 
 /**
- * Liked Relisten tracks (#11, #372) — a local, account-free mirror of phish.in's built-in
- * likes, which are server-side and gated on [Session.username]. Relisten has no account
- * system, so there's nothing to route through `PhishInApi.like`/`.unlike`.
+ * Liked tracks (#11, #372, #973) — a local, account-free mirror of phish.in's built-in likes,
+ * which are server-side and gated on [Session.username]. Relisten has no account system, and
+ * archive.org/M3U tracks have no backend to route through, so likes live here and sync between
+ * devices via [LikedTracks.changedSince]/[LikedTracks.applyRemote] and the sync Worker (#972).
  *
- * Stores full display metadata ([LikedTrackRef]) keyed by track UUID, persisted as a JSON map
+ * Stores full display metadata ([LikedTrackRef]) keyed by track id, persisted as a JSON map
  * under `track_records` in `SharedPreferences`, with backwards-compatible upgrade from the legacy
- * flat `track_ids` set.
+ * flat `track_ids` set. Unlike deletes, it tombstones ([deletedAt] set, [updatedAt] refreshed) so
+ * a removal made on one device can be removed on the others; [ids]/[entries] exclude tombstones.
  *
  * Likes can be toggled from both setlist track rows ([RecordingTrackRow]) and the Now Playing
  * screen ([LikeTrackButton]). Now Playing derives tape recording identity from the active
@@ -73,8 +85,9 @@ object LikedTracks {
 
     private lateinit var prefs: android.content.SharedPreferences
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
-
-    private val _records = MutableStateFlow<Map<String, LikedTrackRef>>(emptyMap())
+    private val lock = Any()
+    private var initialized = false
+    private var records: MutableMap<String, LikedTrackRef> = mutableMapOf()
 
     private val _ids = MutableStateFlow<Set<String>>(emptySet())
     val ids: StateFlow<Set<String>> = _ids.asStateFlow()
@@ -104,38 +117,16 @@ object LikedTracks {
             }
         }
 
-        _records.value = merged
-        _ids.value = merged.keys.toSet()
-        _entries.value = merged.values.sortedByDescending { it.likedAt }
+        synchronized(lock) {
+            initialized = true
+            records = merged.toMutableMap()
+            publishLocked()
+        }
+    }
+
+    private fun publishLocked() {
+        _ids.value = records.values.filter { it.deletedAt == null }.map { it.id }.toSet()
+        _entries.value = records.values.filter { it.deletedAt == null }.sortedByDescending { it.likedAt }
     }
 
     fun contains(id: String): Boolean = id in _ids.value
-
-    fun toggle(ref: LikedTrackRef) {
-        val id = ref.id
-        val on = id !in _records.value
-        val updated = if (on) {
-            val record = if (ref.likedAt != 0L) ref else ref.copy(likedAt = System.currentTimeMillis())
-            _records.value + (id to record)
-        } else {
-            _records.value - id
-        }
-        _records.value = updated
-        _ids.value = updated.keys.toSet()
-        _entries.value = updated.values.sortedByDescending { it.likedAt }
-
-        val legacy = prefs.getStringSet(KEY_TRACKS, null)
-        prefs.edit {
-            putString(KEY_RECORDS, json.encodeToString(updated))
-            if (legacy != null && id in legacy) {
-                putStringSet(KEY_TRACKS, legacy - id)
-            }
-        }
-
-        DiagnosticsLog.log("library.favorite", "kind" to "track", "id" to id, "on" to on)
-    }
-
-    fun toggle(id: String) {
-        toggle(LikedTrackRef(id = id))
-    }
-}
