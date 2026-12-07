@@ -491,4 +491,56 @@ final class CouchTourUITests: XCTestCase {
         let showRow = app.descendants(matching: .any)["tag.row.show.1997-11-17"].firstMatch
         XCTAssertTrue(showRow.waitForExistence(timeout: 10), "tag.row.show.1997-11-17 not present")
     }
+
+    func testShowDetailLayoutStacksAtNarrowWidthAndSideBySideAtWideWidth() {
+        app.terminate()
+        app.launchEnvironment["COUCHTOUR_UI_TEST_SCREEN"] = "show_detail_layout"
+        app.launch()
+
+        let set1 = app.staticTexts["SET 1"].firstMatch
+        let set2 = app.staticTexts["SET 2"].firstMatch
+        let encore = app.staticTexts["ENCORE"].firstMatch
+
+        XCTAssertTrue(set1.waitForExistence(timeout: 10), "SET 1 header not found")
+        XCTAssertTrue(set2.waitForExistence(timeout: 10), "SET 2 header not found")
+        XCTAssertTrue(encore.waitForExistence(timeout: 10), "ENCORE header not found")
+
+        // Narrow width (~550 pt): sets stack vertically in one column.
+        let stacked = expectation(
+            for: NSPredicate { _, _ in
+                set1.frame.maxY < set2.frame.minY && set2.frame.maxY < encore.frame.minY
+            },
+            evaluatedWith: nil
+        )
+        wait(for: [stacked], timeout: 5)
+
+        // Badges and titles must stay single-line (no tall wrapped capsules).
+        let jamChartBadges = app.staticTexts.matching(NSPredicate(format: "label == 'JAM CHART'"))
+        XCTAssertGreaterThan(jamChartBadges.count, 0, "Expected JAM CHART badge")
+        for i in 0..<jamChartBadges.count {
+            let badge = jamChartBadges.element(boundBy: i)
+            XCTAssertLessThanOrEqual(badge.frame.height, 24, "JAM CHART badge wrapped vertically: \(badge.frame)")
+        }
+
+        let longTitle = app.staticTexts["Fluffhead -> Who Do? We Do! -> Clod -> Bundle of Joy"].firstMatch
+        XCTAssertTrue(longTitle.exists)
+        XCTAssertGreaterThan(longTitle.frame.width, 100, "Title was squeezed too narrow: \(longTitle.frame)")
+        XCTAssertLessThanOrEqual(longTitle.frame.height, 30, "Title wrapped or grew tall: \(longTitle.frame)")
+
+        // Switch to wide width (1000 pt): sets sit side by side.
+        let toggle = app.buttons["uih.show_detail_layout.toggle_width"].firstMatch
+        XCTAssertTrue(toggle.exists)
+        toggle.click()
+
+        let sideBySide = expectation(
+            for: NSPredicate { _, _ in
+                set1.frame.minX < set2.frame.minX
+                    && set2.frame.minX < encore.frame.minX
+                    && abs(set1.frame.minY - set2.frame.minY) < 5
+                    && abs(set2.frame.minY - encore.frame.minY) < 5
+            },
+            evaluatedWith: nil
+        )
+        wait(for: [sideBySide], timeout: 5)
+    }
 }
