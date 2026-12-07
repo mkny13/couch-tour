@@ -475,4 +475,20 @@ final class CouchTourUITests: XCTestCase {
         launchHomeWithNextStop()
         clickLink("home.nextstop.link.venue", expecting: "venue.screen")
     }
+
+    func testShowDetailTagOpensTagScreen() {
+        app.terminate()
+        app.launchEnvironment["COUCHTOUR_UI_TEST_SCREEN"] = "show_tag"
+        app.launch()
+
+        let tagButton = app.descendants(matching: .any)["show.link.tag.lore"].firstMatch
+        XCTAssertTrue(tagButton.waitForExistence(timeout: 10), "show.link.tag.lore not found")
+        tagButton.click()
+
+        let tagScreen = app.descendants(matching: .any)["tag.screen"].firstMatch
+        XCTAssertTrue(tagScreen.waitForExistence(timeout: 10), "tag.screen not present after clicking tag")
+
+        let showRow = app.descendants(matching: .any)["tag.row.show.1997-11-17"].firstMatch
+        XCTAssertTrue(showRow.waitForExistence(timeout: 10), "tag.row.show.1997-11-17 not present")
+    }
 }

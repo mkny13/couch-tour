@@ -38,6 +38,10 @@ public enum Route: Hashable {
     /// Shows by favorite artists at one venue (#907). Nothing links here yet; #905's macOS link
     /// sub-issue does.
     case venue(VenueRef)
+    /// Shows and tracks carrying a phish.in tag (#988).
+    case tag(TagRef)
+    /// All phish.in tags grouped by category (#988).
+    case tagsIndex
 
     /// This route's own segment of the breadcrumb — and, via the trail's last element, the
     /// screen name a feedback issue is filed against (`FeedbackButton`). A show's date or an
@@ -57,6 +61,8 @@ public enum Route: Hashable {
         case .youtube(let video): return video.title
         case .externalSource(_, let title): return title
         case .venue(let venue): return venue.name
+        case .tag(let tag): return tag.name
+        case .tagsIndex: return "Tags"
         }
     }
 }
@@ -86,5 +92,7 @@ public func routes(for destination: PlayerBarDestination) -> [Route] {
         // synthesized when the click came from one artist's slice.
         if let artist = venue.artist { return [.artists, .artist(artist), .venue(venue)] }
         return [.artists, .venue(venue)]
+    case .tag(let tag):
+        return [.artists, .artist(PHISH), .tag(tag)]
     }
 }

@@ -267,14 +267,67 @@ extension SearchResults {
 /// the same way Android's `ContractFixturesTest` decodes `ShowsPage` (D319).
 struct ShowsPage: Decodable {
     let shows: [Show]
+    let currentPage: Int
+    let totalPages: Int
 
     enum CodingKeys: String, CodingKey {
         case shows
+        case currentPage = "current_page"
+        case totalPages = "total_pages"
     }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         shows = try c.decodeIfPresent([Show].self, forKey: .shows) ?? []
+        currentPage = try c.decodeIfPresent(Int.self, forKey: .currentPage) ?? 1
+        totalPages = try c.decodeIfPresent(Int.self, forKey: .totalPages) ?? 1
+    }
+}
+
+public struct TagInfo: Codable, Hashable, Sendable, Identifiable {
+    public let slug: String
+    public let name: String
+    public let description: String?
+    public let priority: Int
+    public let showsCount: Int
+    public let tracksCount: Int
+    public let group: String?
+
+    public var id: String { slug }
+
+    enum CodingKeys: String, CodingKey {
+        case slug, name, description, priority, group
+        case showsCount = "shows_count"
+        case tracksCount = "tracks_count"
+    }
+
+    public init(
+        slug: String,
+        name: String,
+        description: String? = nil,
+        priority: Int = 0,
+        showsCount: Int = 0,
+        tracksCount: Int = 0,
+        group: String? = nil
+    ) {
+        self.slug = slug
+        self.name = name
+        self.description = description
+        self.priority = priority
+        self.showsCount = showsCount
+        self.tracksCount = tracksCount
+        self.group = group
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        slug = try c.decode(String.self, forKey: .slug)
+        name = try c.decode(String.self, forKey: .name)
+        description = try c.decodeIfPresent(String.self, forKey: .description)
+        priority = try c.decodeIfPresent(Int.self, forKey: .priority) ?? 0
+        showsCount = try c.decodeIfPresent(Int.self, forKey: .showsCount) ?? 0
+        tracksCount = try c.decodeIfPresent(Int.self, forKey: .tracksCount) ?? 0
+        group = try c.decodeIfPresent(String.self, forKey: .group)
     }
 }
 
@@ -305,12 +358,20 @@ struct PhishInVenuesPage: Decodable {
 
 struct TracksPage: Decodable {
     let tracks: [Track]
+    let currentPage: Int
+    let totalPages: Int
 
-    enum CodingKeys: String, CodingKey { case tracks }
+    enum CodingKeys: String, CodingKey {
+        case tracks
+        case currentPage = "current_page"
+        case totalPages = "total_pages"
+    }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         tracks = try c.decodeIfPresent([Track].self, forKey: .tracks) ?? []
+        currentPage = try c.decodeIfPresent(Int.self, forKey: .currentPage) ?? 1
+        totalPages = try c.decodeIfPresent(Int.self, forKey: .totalPages) ?? 1
     }
 }
 
@@ -460,6 +521,39 @@ public enum PhishInAPI {
             URLQueryItem(name: "per_page", value: "1000"),
         ]
         return try decoder.decode(ShowsPage.self, from: try await get(components.url!)).shows
+    }
+
+    /// phish.in's tag catalog, used for slug resolution and the Tags index (#988).
+    public static func tags() async throws -> [TagInfo] {
+        try decoder.decode([TagInfo].self, from: try await get(path("tags").url!))
+    }
+
+    /// Paged shows carrying a tag, newest first (#988).
+    public static func showsForTag(slug: String, page: Int = 1, perPage: Int = 50) async throws -> (shows: [Show], currentPage: Int, totalPages: Int) {
+        var components = path("shows")
+        components.queryItems = [
+            URLQueryItem(name: "tag_slug", value: slug),
+            URLQueryItem(name: "audio_status", value: "complete_or_partial"),
+            URLQueryItem(name: "sort", value: "date:desc"),
+            URLQueryItem(name: "page", value: String(page)),
+            URLQueryItem(name: "per_page", value: String(perPage)),
+        ]
+        let decoded = try decoder.decode(ShowsPage.self, from: try await get(components.url!))
+        return (decoded.shows, decoded.currentPage, decoded.totalPages)
+    }
+
+    /// Paged tracks carrying a tag, newest first (#988).
+    public static func tracksForTag(slug: String, page: Int = 1, perPage: Int = 50) async throws -> (tracks: [Track], currentPage: Int, totalPages: Int) {
+        var components = path("tracks")
+        components.queryItems = [
+            URLQueryItem(name: "tag_slug", value: slug),
+            URLQueryItem(name: "audio_status", value: "complete_or_partial"),
+            URLQueryItem(name: "sort", value: "date:desc"),
+            URLQueryItem(name: "page", value: String(page)),
+            URLQueryItem(name: "per_page", value: String(perPage)),
+        ]
+        let decoded = try decoder.decode(TracksPage.self, from: try await get(components.url!))
+        return (decoded.tracks, decoded.currentPage, decoded.totalPages)
     }
 
     /// The archive-wide top-by-likes list (Home's Discover shelf, #834), matching Android's
