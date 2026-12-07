@@ -6,6 +6,15 @@
         <description>Most recent changes with links to updates.</description>
         <language>en</language>
         <item>
+            <title>0.104</title>
+            <pubDate>Mon, 07 Dec 2026 20:12:26 +0000</pubDate>
+            <sparkle:version>59</sparkle:version>
+            <sparkle:shortVersionString>0.104</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <enclosure url="https://github.com/mkny13/couch-tour/releases/download/v0.104/CouchTour-v0.104.zip" length="9083517" type="application/octet-stream" sparkle:edSignature="EFj3uZE7HjVy4QdpZnXl/3TDD2su/MAUvKBH8txzv+ssFmlWcbqT+cyteSqRMZiG1VmXLV9HdW1WBTCC4B0CDg=="/>
+        </item>
+        <item>
             <title>0.102</title>
             <pubDate>Sun, 06 Dec 2026 13:40:27 +0000</pubDate>
             <sparkle:version>57</sparkle:version>
