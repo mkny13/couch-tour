@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.UUID
 
 data class PlayerState(
@@ -113,6 +114,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     private var activeShowSummary: ShowSummary? = null
     private var lastResolvedEndedShowDate: String? = null
+    private var placeholderState: PlayerState? = null
+    private var restoreJob: kotlinx.coroutines.Job? = null
 
     /**
      * The idle rule (D364): a sync pull may refresh Now Playing only when the local player is
@@ -152,6 +155,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     val externalReleaseDao = PhishInDb.get(app).externalReleaseDao()
     val taperPreferenceDao = PhishInDb.get(app).taperPreferenceDao()
     val sourceLoudnessDao = PhishInDb.get(app).sourceLoudnessDao()
+    internal val resumeCache = CouchTourApp.resumeCache(app)
+    internal val startupGate = CouchTourApp.startupGate
 
     init {
         val token = SessionToken(app, ComponentName(app, PlaybackService::class.java))
@@ -161,7 +166,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         future.addListener({
             runCatching { future.get() }
                 .onSuccess { attach(it) }
-                .onFailure { Log.w("PlayerViewModel", "MediaController failed to connect", it) }
+                .onFailure {
+                    Log.w("PlayerViewModel", "MediaController failed to connect", it)
+                    startupGate.complete()
+                }
         }, MoreExecutors.directExecutor())
 
         // Refresh Now Playing when a sync pull brings a newer in-progress row, but only when
@@ -177,19 +185,130 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     @VisibleForTesting
-    internal fun attach(player: Player) {
+    internal fun attachForTest(player: Player) {
         controller = player
         player.addListener(object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) = refresh()
         })
         refresh()
+    }
+
+    @VisibleForTesting
+    internal fun attach(player: Player) {
+        attachForTest(player)
+        if (player.mediaItemCount == 0) {
+            restoreIfEmpty()
+        } else {
+            startupGate.complete()
+        }
         // The launch sync can finish before the controller connects; the collector dropped that row.
         SyncSession.lastPulledProgress.value?.let { runCatching { applyRemoteProgressIfIdle(it) } }
+    }
+
+    /**
+     * Called on `ON_START`: if the controller is connected and has no queue, restore Now Playing
+     * from local state; if it already has a queue, do nothing.
+     */
+    fun onForeground() {
+        val c = controller ?: return
+        if (c.mediaItemCount > 0) return
+        restoreIfEmpty()
+    }
+
+    private fun restoreIfEmpty() {
+        val c = controller ?: return
+        if (c.mediaItemCount > 0) {
+            startupGate.complete()
+            return
+        }
+        if (restoreJob?.isActive == true) return
+        restoreJob = viewModelScope.launch {
+            runCatching {
+                StartupRestore.restoreNowPlaying(
+                    progressDao = progressDao,
+                    resumeCache = resumeCache,
+                    startupGate = startupGate,
+                    player = c,
+                    publishPlaceholder = ::publishPlaceholder,
+                    playCachedShow = { show, idx, pos ->
+                        playShow(show, idx, pos, isResume = true, autoplay = false, fromCache = true)
+                    },
+                    playCachedPlaylist = { playlist, idx, pos ->
+                        playPlaylist(playlist, idx, pos, isResume = true, autoplay = false, fromCache = true)
+                    },
+                    playCachedRecording = { cached, sourceId, idx, pos ->
+                        val artist = ArtistRef(
+                            backend = Backend.RELISTEN,
+                            id = cached.artistId,
+                            name = cached.artistName,
+                            hasSets = cached.hasSets,
+                            hasMultipleSources = cached.hasMultipleSources,
+                        )
+                        val detail = cached.show.toShowDetail(artist, sourceId)
+                        playRecording(detail, idx, pos, isResume = true, autoplay = false, fromCache = true)
+                    },
+                    playCachedLocalPlaylist = { playlistId, cached, idx, pos ->
+                        val filtered = filterPlaybackTracks(cached.tracks, idx, PlaybackSettings.skipFiller.value) { it.title }
+                        val items = localPlaylistTrackItems(playlistId, cached.name, filtered.items)
+                        start(items, filtered.startIndex, pos, isResume = true, autoplay = false)
+                    },
+                    loadFromNetwork = { progress, ref, idx, pos ->
+                        loadQueueForRestore(progress, ref, idx, pos)
+                    },
+                )
+            }.onFailure { e ->
+                Log.w("PlayerViewModel", "Startup restore failed: ${e.message}")
+            }
+        }
+    }
+
+    internal fun publishPlaceholder(progress: Progress) {
+        if ((controller?.mediaItemCount ?: 0) > 0) return
+        val ref = parseQueueKey(progress.queueKey)
+        val showDate = when (ref?.kind) {
+            QueueKind.SHOW -> ref.id
+            QueueKind.RECORDING -> parseRecordingId(ref.id)?.date.orEmpty()
+            else -> if (progress.title.matches(Regex("\\d{4}-\\d{2}-\\d{2}.*"))) progress.title.take(10) else ""
+        }
+        val artistName = progress.artist.ifBlank {
+            if (ref?.kind == QueueKind.SHOW || ref?.kind == QueueKind.PLAYLIST) "Phish" else ""
+        }
+        val placeholder = PlayerState(
+            connected = controller != null,
+            hasQueue = true,
+            isPlaying = false,
+            isBuffering = false,
+            trackTitle = progress.trackTitle,
+            artistName = artistName,
+            showDate = showDate,
+            venueName = progress.subtitle,
+            showTitle = if (progress.subtitle.startsWith(progress.title)) "" else progress.title,
+            queueTitle = progress.subtitle.ifBlank { progress.title },
+            queueKey = progress.queueKey,
+            artUrl = progress.artUrl,
+            positionMs = progress.positionMs.coerceAtLeast(0L),
+            trackIndex = progress.trackIndex.coerceAtLeast(0),
+            backend = when (ref?.kind) {
+                QueueKind.SHOW, QueueKind.PLAYLIST -> Backend.PHISHIN.id
+                QueueKind.RECORDING -> Backend.RELISTEN.id
+                else -> null
+            },
+        )
+        placeholderState = placeholder
+        _state.value = placeholder
     }
 
     /** Called on a UI tick so the scrubber advances between player events. */
     fun refresh() {
         val c = controller ?: return
+        if (c.mediaItemCount == 0) {
+            placeholderState?.let { placeholder ->
+                _state.value = placeholder.copy(connected = true)
+                return
+            }
+        } else {
+            placeholderState = null
+        }
         val item = c.currentMediaItem
         val meta = item?.mediaMetadata
         val queue = (meta?.subtitle ?: meta?.albumTitle)?.toString().orEmpty()
@@ -366,22 +485,30 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------------ play
 
-    fun playShow(show: Show, startIndex: Int = 0, startPositionMs: Long = 0, isResume: Boolean = false, autoplay: Boolean = true) {
+    fun playShow(show: Show, startIndex: Int = 0, startPositionMs: Long = 0, isResume: Boolean = false, autoplay: Boolean = true, fromCache: Boolean = false) {
         activeShowSummary = ShowSummary(artist = PHISH, date = show.date, venue = show.venueName, location = show.location, tourName = show.tourName)
         _postShowPrompt.value = null
         lastResolvedEndedShowDate = null
+        val queueKey = showQueueKey(show.date)
+        if (!fromCache) {
+            viewModelScope.launch(Dispatchers.IO) { resumeCache.putShow(queueKey, show) }
+        }
         val playable = show.tracks.filter { it.playable }
         val filtered = filterPlaybackTracks(playable, startIndex, PlaybackSettings.skipFiller.value) { it.title }
         val subtitle = listOfNotNull(show.venueName, show.location).joinToString(" · ")
         val art = show.albumCoverUrl ?: show.coverArtUrls?.medium
-        val info = QueueInfo(showQueueKey(show.date), show.date, subtitle, art)
+        val info = QueueInfo(queueKey, show.date, subtitle, art)
         start(filtered.items.map { mediaItem(it, info) }, filtered.startIndex, startPositionMs, isResume = isResume, autoplay = autoplay)
     }
 
-    fun playPlaylist(playlist: Playlist, startIndex: Int = 0, startPositionMs: Long = 0, isResume: Boolean = false, autoplay: Boolean = true) {
+    fun playPlaylist(playlist: Playlist, startIndex: Int = 0, startPositionMs: Long = 0, isResume: Boolean = false, autoplay: Boolean = true, fromCache: Boolean = false) {
         activeShowSummary = null
         _postShowPrompt.value = null
         lastResolvedEndedShowDate = null
+        val queueKey = playlistQueueKey(playlist.slug)
+        if (!fromCache) {
+            viewModelScope.launch(Dispatchers.IO) { resumeCache.putPlaylist(queueKey, playlist) }
+        }
         val playable = playlist.entries.filter { it.track.playable }
         val filtered = filterPlaybackTracks(playable, startIndex, PlaybackSettings.skipFiller.value) { it.track.title }
         val subtitle = listOfNotNull(
@@ -389,7 +516,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             "${playable.size} tracks",
         ).joinToString(" · ")
         val info = QueueInfo(
-            playlistQueueKey(playlist.slug),
+            queueKey,
             playlist.name,
             subtitle,
             playable.firstOrNull()?.track?.showAlbumCoverUrl,
@@ -413,7 +540,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Play one tape of a Relisten show. [detail] already picked the recording (P3). */
-    fun playRecording(detail: ShowDetail, startIndex: Int = 0, startPositionMs: Long = 0, isResume: Boolean = false, autoplay: Boolean = true) {
+    fun playRecording(detail: ShowDetail, startIndex: Int = 0, startPositionMs: Long = 0, isResume: Boolean = false, autoplay: Boolean = true, fromCache: Boolean = false) {
         activeShowSummary = detail.summary
         _postShowPrompt.value = null
         lastResolvedEndedShowDate = null
@@ -467,6 +594,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         // something in the meantime, and that must win (D364).
         if (!autoplay && isPlayerActive(c)) return
 
+        placeholderState = null
         val effectiveResume = isResume || startPositionMs > 0L
         val safeIndex = startIndex.coerceIn(0, items.lastIndex)
 
@@ -593,13 +721,28 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 val resolved = resolveLocalPlaylistTracks(localPlaylistDao.tracksOnce(playlistId))
                 val filtered = filterPlaybackTracks(resolved, startIndex, PlaybackSettings.skipFiller.value) { it.title }
                 val name = localPlaylistDao.playlist(playlistId)?.name.orEmpty()
+                viewModelScope.launch(Dispatchers.IO) {
+                    resumeCache.putLocalPlaylist(
+                        localPlaylistQueueKey(playlistId),
+                        ResumeCache.CachedLocalPlaylist(name, resolved),
+                    )
+                }
                 localPlaylistTrackItems(playlistId, name, filtered.items) to filtered.startIndex
             }.onSuccess { (items, index) -> start(items, index, startPositionMs, isResume = isResume) }
         }
     }
 
-    private suspend fun localPlaylistItems(playlistId: String): List<MediaItem> =
-        localPlaylistQueueItems(localPlaylistDao, playlistId)
+    private suspend fun localPlaylistItems(playlistId: String): List<MediaItem> {
+        val playlist = localPlaylistDao.playlist(playlistId) ?: return emptyList()
+        val resolved = resolveLocalPlaylistTracks(localPlaylistDao.tracksOnce(playlistId))
+        viewModelScope.launch(Dispatchers.IO) {
+            resumeCache.putLocalPlaylist(
+                localPlaylistQueueKey(playlistId),
+                ResumeCache.CachedLocalPlaylist(playlist.name, resolved),
+            )
+        }
+        return localPlaylistTrackItems(playlistId, playlist.name, resolved)
+    }
 
     /**
      * Resume a queue the user left earlier, re-fetching it from the API. Handles both
@@ -620,6 +763,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 Log.w("PlayerViewModel", "resume(${ref.kind}) failed after ${(System.nanoTime() - startNanos) / 1_000_000}ms: ${e.javaClass.simpleName}: ${e.message}")
             }
         }
+    }
+
+    internal suspend fun loadQueueForRestore(progress: Progress, ref: QueueRef, index: Int, position: Long) {
+        loadQueue(progress, ref, index, position, autoplay = false)
     }
 
     /**
@@ -645,7 +792,20 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                     ?: ArtistRef(Backend.RELISTEN, rec.artistSlug, progress.artist)
                 // The stored source id, not the current default tape — resuming
                 // must reopen the exact tape the position was recorded against.
-                playRecording(RelistenCatalogSource.show(artist, rec.date, rec.sourceId), index, position, isResume = true, autoplay = autoplay)
+                val rawShow = RelistenApi.show(artist.id, rec.date)
+                viewModelScope.launch(Dispatchers.IO) {
+                    resumeCache.putRecording(
+                        progress.queueKey,
+                        ResumeCache.CachedRelistenShow(
+                            show = rawShow,
+                            artistId = artist.id,
+                            artistName = artist.name,
+                            hasSets = artist.hasSets,
+                            hasMultipleSources = artist.hasMultipleSources,
+                        ),
+                    )
+                }
+                playRecording(rawShow.toShowDetail(artist, rec.sourceId), index, position, isResume = true, autoplay = autoplay, fromCache = true)
             }
             QueueKind.LOCAL_PLAYLIST -> start(localPlaylistItems(ref.id), index, position, isResume = true, autoplay = autoplay)
             QueueKind.ARCHIVE, QueueKind.M3U -> {
@@ -700,19 +860,24 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun dismiss(progress: Progress) {
         viewModelScope.launch {
             progressDao.dismiss(progress.queueKey)
+            withContext(Dispatchers.IO) { resumeCache.evict(progress.queueKey) }
             SyncSession.requestDebouncedPush(progressDao)
         }
     }
 
     /** Erase from history entirely. */
     fun forget(progress: Progress) {
-        viewModelScope.launch { progressDao.clear(progress.queueKey, System.currentTimeMillis()) }
+        viewModelScope.launch {
+            progressDao.clear(progress.queueKey, System.currentTimeMillis())
+            withContext(Dispatchers.IO) { resumeCache.evict(progress.queueKey) }
+        }
     }
 
     /** Mark as played through without actually playing to the end. */
     fun markCompleted(progress: Progress) {
         viewModelScope.launch {
             progressDao.markFinished(progress.queueKey)
+            withContext(Dispatchers.IO) { resumeCache.evict(progress.queueKey) }
             SyncSession.requestDebouncedPush(progressDao)
         }
     }

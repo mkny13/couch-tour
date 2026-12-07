@@ -520,6 +520,7 @@ class SyncTokenStore(context: Context) {
 object SyncSession {
 
     private lateinit var store: SyncTokenStore
+    private var resumeCache: ResumeCache? = null
 
     private val _paired = MutableStateFlow(false)
     val paired: StateFlow<Boolean> = _paired.asStateFlow()
@@ -570,6 +571,7 @@ object SyncSession {
 
     fun init(context: Context) {
         store = SyncTokenStore(context.applicationContext)
+        resumeCache = CouchTourApp.resumeCache(context.applicationContext)
         _paired.value = store.deviceToken != null
         _lastSyncedAt.value = store.lastSyncedAt
         if (store.recoveredFromReset) {
@@ -790,6 +792,7 @@ object SyncSession {
         // with In Progress (D364).
         if (response.changes.isNotEmpty()) {
             progressDao.mostRecentInProgress()?.let { _lastPulledProgress.value = it }
+            resumeCache?.prune(progressDao)
         }
         Favorites.applyFromSync(response.favoriteArtistChanges.map { it.toEntity() })
         FavoriteShows.applyFromSync(response.favoriteShowChanges.map { it.toEntity() })

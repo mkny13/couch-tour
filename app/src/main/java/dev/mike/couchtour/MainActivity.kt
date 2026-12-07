@@ -146,6 +146,7 @@ class MainActivity : ComponentActivity() {
             // captures) is cancelled if the Activity is destroyed before sync completes.
             lifecycleScope.launch(Dispatchers.IO) {
                 try {
+                    CouchTourApp.startupGate.await()
                     SyncSession.sync(PhishInDb.get(this@MainActivity).progressDao())
                 } catch (e: Exception) {
                     android.util.Log.w("Sync", "Launch sync failed; the periodic job will retry", e)
@@ -186,6 +187,17 @@ fun App(
 
     LaunchedEffect(Unit) {
         AppUpdater.checkOnLaunch()
+    }
+
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, vm) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_START) {
+                vm.onForeground()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     availableUpdate?.let { update ->

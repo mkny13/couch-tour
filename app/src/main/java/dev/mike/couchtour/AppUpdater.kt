@@ -79,6 +79,7 @@ internal class AppUpdaterClient(
     private val currentVersionName: String = BuildConfig.VERSION_NAME,
     private val clock: () -> Long = System::currentTimeMillis,
     private val downloader: ApkDownloader,
+    private val startupGate: StartupGate? = null,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -89,6 +90,7 @@ internal class AppUpdaterClient(
     val manualStatus: StateFlow<String?> = _manualStatus.asStateFlow()
 
     suspend fun checkOnLaunch() {
+        startupGate?.await()
         checkForUpdates(manual = false)
     }
 
@@ -289,6 +291,7 @@ object AppUpdater {
         client = AppUpdaterClient(
             prefs = prefs,
             downloader = SystemApkDownloader(appContext),
+            startupGate = CouchTourApp.startupGate,
         )
     }
 
