@@ -184,4 +184,18 @@ class LibrarySourcesTest {
         assertEquals("Removed show", historyDisplayTitle("", "garbage-key"))
         assertEquals("My Show Name", historyDisplayTitle("My Show Name", "show:1997-11-17"))
     }
+
+    @Test
+    fun `relistenLikedTrackItems lists external likes with source title and source target`() {
+        val archive = externalLikedTrackRef("archive:snp.flac16/t04.mp3", "Tweezer", 0, null, "St Nicks Picks", null)
+            .copy(likedAt = 2)
+        val m3u = externalLikedTrackRef("m3u:abc/3", "Fluffhead", 0, null, "My Mix", "https://x.test/a.m3u")
+            .copy(likedAt = 1)
+        val orphan = m3u.copy(id = "m3u:def/1", sourceUrl = null, likedAt = 0)
+        val items = relistenLikedTrackItems(listOf(archive, m3u, orphan))
+        assertEquals(listOf("St Nicks Picks", "My Mix", "My Mix"), items.map { it.subtitle })
+        assertEquals(LibraryTarget.External(ExternalSourceRef.Archive("snp.flac16")), items[0].target)
+        assertEquals(LibraryTarget.External(ExternalSourceRef.M3u("https://x.test/a.m3u")), items[1].target)
+        assertEquals(LibraryTarget.None, items[2].target)
+    }
 }

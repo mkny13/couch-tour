@@ -26,6 +26,16 @@ data class LikedTrackRef(
     val artUrl: String? = null,
     val likedAt: Long = 0,
     val backend: String = Backend.RELISTEN.id,
+    /** The stream URI the player is using for this track (archive.org download URL or M3U URL). */
+    val streamUrl: String? = null,
+    /** The playlist URL behind an `m3u:` like; null for archive. */
+    val sourceUrl: String? = null,
+    /** The queue/playlist title the track came from, shown as the Library row subtitle. */
+    val sourceTitle: String = "",
+    /** Last-write-wins push cursor; 0 means "not yet stamped, push at likedAt". */
+    val updatedAt: Long = 0,
+    /** Non-null when the like has been removed; [ids]/[entries] exclude tombstones. */
+    val deletedAt: Long? = null,
 )
 
 internal fun LikedTrackRef.toLocalPlaylistTrackRef(): LocalPlaylistTrackEntity = LocalPlaylistTrackEntity(
@@ -54,13 +64,15 @@ internal fun deriveRecordingId(queueKey: String?): String? {
 }
 
 /**
- * Liked Relisten tracks (#11, #372) — a local, account-free mirror of phish.in's built-in
- * likes, which are server-side and gated on [Session.username]. Relisten has no account
- * system, so there's nothing to route through `PhishInApi.like`/`.unlike`.
+ * Liked tracks (#11, #372, #973) — a local, account-free mirror of phish.in's built-in likes,
+ * which are server-side and gated on [Session.username]. Relisten has no account system, and
+ * archive.org/M3U tracks have no backend to route through, so likes live here and sync between
+ * devices via [LikedTracks.changedSince]/[LikedTracks.applyRemote] and the sync Worker (#972).
  *
- * Stores full display metadata ([LikedTrackRef]) keyed by track UUID, persisted as a JSON map
+ * Stores full display metadata ([LikedTrackRef]) keyed by track id, persisted as a JSON map
  * under `track_records` in `SharedPreferences`, with backwards-compatible upgrade from the legacy
- * flat `track_ids` set.
+ * flat `track_ids` set. Unlike deletes, it tombstones ([deletedAt] set, [updatedAt] refreshed) so
+ * a removal made on one device can be removed on the others; [ids]/[entries] exclude tombstones.
  *
  * Likes can be toggled from both setlist track rows ([RecordingTrackRow]) and the Now Playing
  * screen ([LikeTrackButton]). Now Playing derives tape recording identity from the active
@@ -73,8 +85,9 @@ object LikedTracks {
 
     private lateinit var prefs: android.content.SharedPreferences
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
-
-    private val _records = MutableStateFlow<Map<String, LikedTrackRef>>(emptyMap())
+    private val lock = Any()
+    private var initialized = false
+    private var records: MutableMap<String, LikedTrackRef> = mutableMapOf()
 
     private val _ids = MutableStateFlow<Set<String>>(emptySet())
     val ids: StateFlow<Set<String>> = _ids.asStateFlow()
@@ -103,39 +116,120 @@ object LikedTracks {
                 merged[id] = LikedTrackRef(id = id, likedAt = 0)
             }
         }
+        // Likes from before sync have no updatedAt; stamp them once so they upload once.
+        val now = System.currentTimeMillis()
+        var stamped = false
+        for ((id, ref) in merged.toMap()) {
+            if (ref.updatedAt == 0L) {
+                merged[id] = ref.copy(updatedAt = if (ref.likedAt > 0) ref.likedAt else now)
+                stamped = true
+            }
+        }
 
-        _records.value = merged
-        _ids.value = merged.keys.toSet()
-        _entries.value = merged.values.sortedByDescending { it.likedAt }
+        synchronized(lock) {
+            initialized = true
+            records = merged.toMutableMap()
+            if (stamped) persistLocked()
+            publishLocked()
+        }
+    }
+
+    private fun publishLocked() {
+        _ids.value = records.values.filter { it.deletedAt == null }.map { it.id }.toSet()
+        _entries.value = records.values.filter { it.deletedAt == null }.sortedByDescending { it.likedAt }
     }
 
     fun contains(id: String): Boolean = id in _ids.value
 
+    /** Likes it, or tombstones it if already liked. Timestamps on [ref] are ignored. */
     fun toggle(ref: LikedTrackRef) {
-        val id = ref.id
-        val on = id !in _records.value
-        val updated = if (on) {
-            val record = if (ref.likedAt != 0L) ref else ref.copy(likedAt = System.currentTimeMillis())
-            _records.value + (id to record)
-        } else {
-            _records.value - id
-        }
-        _records.value = updated
-        _ids.value = updated.keys.toSet()
-        _entries.value = updated.values.sortedByDescending { it.likedAt }
-
-        val legacy = prefs.getStringSet(KEY_TRACKS, null)
-        prefs.edit {
-            putString(KEY_RECORDS, json.encodeToString(updated))
-            if (legacy != null && id in legacy) {
-                putStringSet(KEY_TRACKS, legacy - id)
+        val on: Boolean
+        synchronized(lock) {
+            val existing = records[ref.id]
+            val now = maxOf(System.currentTimeMillis(), (existing?.updatedAt ?: 0L) + 1L)
+            on = existing == null || existing.deletedAt != null
+            records[ref.id] = if (on) {
+                ref.copy(likedAt = if (ref.likedAt != 0L) ref.likedAt else now, updatedAt = now, deletedAt = null)
+            } else {
+                existing!!.copy(updatedAt = now, deletedAt = now)
             }
+            persistLocked()
+            publishLocked()
         }
-
-        DiagnosticsLog.log("library.favorite", "kind" to "track", "id" to id, "on" to on)
+        DiagnosticsLog.log("library.favorite", "kind" to "track", "id" to ref.id, "on" to on)
     }
 
     fun toggle(id: String) {
         toggle(LikedTrackRef(id = id))
     }
+
+    /** Rows (tombstones included) touched after [since], oldest first, for the sync push. */
+    fun changedSince(since: Long): List<LikedTrackRef> = synchronized(lock) {
+        if (!initialized) return emptyList()
+        records.values.filter { it.updatedAt > since }.sortedBy { it.updatedAt }
+    }
+
+    /** Last-writer-wins merge of pulled rows; returns how many were accepted. */
+    fun applyRemote(changes: List<LikedTrackRef>): Int = synchronized(lock) {
+        if (!initialized) return 0
+        var accepted = 0
+        for (change in changes) {
+            val existing = records[change.id]
+            if (existing == null || change.updatedAt >= existing.updatedAt) {
+                records[change.id] = change
+                accepted++
+            }
+        }
+        if (accepted > 0) {
+            persistLocked()
+            publishLocked()
+        }
+        accepted
+    }
+
+    private fun persistLocked() {
+        prefs.edit {
+            putString(KEY_RECORDS, json.encodeToString(records.toMap()))
+            // The flat legacy set is folded into records on init; drop it once records are saved.
+            remove(KEY_TRACKS)
+        }
+    }
+}
+
+/** Which like control Now Playing shows for the current track (#973). */
+internal enum class LikeTarget { Relisten, External, PhishIn, None }
+
+/**
+ * Routes the Now Playing heart. External prefixes are checked before the backend because
+ * archive.org/M3U queues play with backend `phishin` and string ids.
+ */
+internal fun likeTargetFor(backend: String?, trackId: String?): LikeTarget = when {
+    trackId == null -> LikeTarget.None
+    trackId.startsWith("archive:") || trackId.startsWith("m3u:") -> LikeTarget.External
+    backend == Backend.RELISTEN.id -> LikeTarget.Relisten
+    trackId.toLongOrNull() != null -> LikeTarget.PhishIn
+    else -> LikeTarget.None
+}
+
+/** Builds the like record for an `archive:`/`m3u:` track; [sourceUrl] is the M3U playlist URL. */
+internal fun externalLikedTrackRef(
+    trackId: String,
+    title: String,
+    durationMs: Long,
+    streamUrl: String?,
+    sourceTitle: String,
+    sourceUrl: String?,
+    artUrl: String? = null,
+): LikedTrackRef {
+    val isM3u = trackId.startsWith("m3u:")
+    return LikedTrackRef(
+        id = trackId,
+        title = title,
+        durationMs = durationMs,
+        artUrl = artUrl,
+        backend = if (isM3u) "m3u" else "archive",
+        streamUrl = streamUrl,
+        sourceUrl = if (isM3u) sourceUrl else null,
+        sourceTitle = sourceTitle,
+    )
 }

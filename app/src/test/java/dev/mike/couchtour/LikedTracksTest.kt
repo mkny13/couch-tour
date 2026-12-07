@@ -63,7 +63,9 @@ class LikedTracksTest {
 
         LikedTracks.toggle(ref)
 
-        assertEquals(listOf(ref), LikedTracks.entries.value)
+        // updatedAt is the sync stamp toggle() adds; every other field must round-trip untouched.
+        assertTrue(LikedTracks.entries.value.single().updatedAt > 0)
+        assertEquals(listOf(ref), LikedTracks.entries.value.map { it.copy(updatedAt = 0) })
         assertEquals(setOf("track-uuid-1"), LikedTracks.ids.value)
         assertTrue(LikedTracks.contains("track-uuid-1"))
     }
@@ -236,5 +238,45 @@ class LikedTracksTest {
         assertEquals(240000L, entity.durationMs)
         assertEquals("Great American Music Hall", entity.venueName)
         assertEquals("https://example.com/dead.jpg", entity.artUrl)
+    }
+
+    private val archiveId = "archive:stnickspicks2024.flac16/stnickspicks2024s1t04.mp3"
+
+    @Test
+    fun `archive like survives re-init and unlike leaves a tombstone`() {
+        val ref = externalLikedTrackRef(archiveId, "Tweezer", 1000L, "https://archive.org/download/x.mp3", "St Nicks Picks", null)
+        LikedTracks.toggle(ref)
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        LikedTracks.init(context)
+        assertEquals(setOf(archiveId), LikedTracks.ids.value)
+        assertEquals("St Nicks Picks", LikedTracks.entries.value.single().sourceTitle)
+        assertEquals("archive", LikedTracks.entries.value.single().backend)
+
+        LikedTracks.toggle(archiveId)
+        assertEquals(emptySet<String>(), LikedTracks.ids.value)
+        val tomb = LikedTracks.changedSince(0).single { it.id == archiveId }
+        assertTrue(tomb.deletedAt != null)
+        LikedTracks.init(context)
+        assertEquals(emptySet<String>(), LikedTracks.ids.value)
+    }
+
+    @Test
+    fun `legacy JSON without sync fields decodes and is stamped for upload`() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        context.getSharedPreferences("liked_tracks", android.content.Context.MODE_PRIVATE).edit()
+            .putString("track_records", """{"t1":{"id":"t1","title":"Old","likedAt":5000}}""").commit()
+        LikedTracks.init(context)
+        assertEquals(setOf("t1"), LikedTracks.ids.value)
+        assertEquals(5000L, LikedTracks.changedSince(0).single().updatedAt)
+    }
+
+    @Test
+    fun `applyRemote is last-writer-wins`() {
+        LikedTracks.toggle(LikedTrackRef(id = archiveId, backend = "archive"))
+        val local = LikedTracks.changedSince(0).single()
+        assertEquals(0, LikedTracks.applyRemote(listOf(local.copy(updatedAt = local.updatedAt - 1, deletedAt = 1L))))
+        assertTrue(LikedTracks.contains(archiveId))
+        assertEquals(1, LikedTracks.applyRemote(listOf(local.copy(updatedAt = local.updatedAt + 1, deletedAt = local.updatedAt + 1))))
+        assertFalse(LikedTracks.contains(archiveId))
     }
 }
