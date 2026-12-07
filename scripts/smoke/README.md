@@ -177,8 +177,8 @@ verification comment on each `covered` issue.
 
 ## Two-client sync round trips (#406)
 
-`sync-roundtrip.sh` runs the four `sync` journeys in `JOURNEYS.md` (favorites and In Progress, each
-android→mac and mac→android). `run-smoke.sh --platform both` runs it after both platform runners; skip it
+`sync-roundtrip.sh` runs the five `sync` journeys in `JOURNEYS.md` (favorites and In Progress, each
+android→mac and mac→android, plus an M3U track like mac→android). `run-smoke.sh --platform both` runs it after both platform runners; skip it
 with `--no-sync`. Run it alone: `scripts/smoke/sync-roundtrip.sh --tag <tag> --out <file> [--timeout 30] [--no-reset] [--serial <id>] [--avd <name>]`.
 
 Prerequisites:
@@ -194,9 +194,13 @@ Prerequisites:
 - Control hooks for actions with no accessibility identifier yet (an unset or missing one makes that direction
   `SKIP`, never `PASS`): `CCTV_SMOKE_{MAC_PROGRESS_SEED_ID,ANDROID_PROGRESS_SEED_TAG}` (a track row to play) and
   `CCTV_SMOKE_{MAC_PROGRESS_CLEAR_ID,ANDROID_PROGRESS_CLEAR_TAG}` (a control that clears In Progress).
+- Track likes need no hooks: both runners open the public M3U fixture (`SMOKE_M3U_URL` in `lib.sh`, override
+  with `CCTV_SMOKE_M3U_URL`) through Library → Open URL and use the player heart; the Library row id carries
+  `sha256(url)`, so the runners look for that exact source. The same fixtures drive the
+  `open-url-plays-external` and `track-like-external` journeys (`CCTV_SMOKE_ARCHIVE_URL` for the archive.org item).
 
 Each runner exposes its half through `--sync-step favorite-add|favorite-remove|favorite-present|favorite-absent|
-progress-start|progress-clear|progress-present|progress-absent` (exit 0 satisfied, 3 timed out, 4 control or
+progress-start|progress-clear|progress-present|progress-absent|like-add|like-ensure-absent|like-present` (exit 0 satisfied, 3 timed out, 4 control or
 fixture unavailable, 2 preflight). Results are per direction under platform `sync`: a timeout is `FAIL` on the
 asserting direction, so `favorite-syncs-*` fails until #351 lands. The orchestration test needs no hardware or
 network: `bash scripts/smoke/test_sync_roundtrip.sh`.

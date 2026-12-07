@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # scripts/smoke/sync-roundtrip.sh
 # Two-client sync round trip against the isolated staging sync group (#359): an action on one
-# client, an assertion on the other, in both directions, for favorites and listening progress.
+# client, an assertion on the other, in both directions, for favorites and listening progress,
+# and mac->android for an M3U track like (#960).
 # Emits one result line per direction (platform "sync") in the lib.sh contract format.
 #
 # Usage: scripts/smoke/sync-roundtrip.sh [--tag <tag>] [--out <file>] [--timeout <s>] [--no-reset] [--serial <id>] [--avd <name>]
@@ -125,4 +126,6 @@ PRE="android:progress-ensure-absent mac:progress-ensure-absent"
 direction in-progress-syncs-android-to-mac android progress-start mac     progress-present
 PRE="android:progress-present mac:progress-present"
 direction in-progress-syncs-mac-to-android mac     progress-clear  android progress-absent in-progress-syncs-android-to-mac
+PRE="android:like-ensure-absent mac:like-ensure-absent"
+direction track-like-syncs-mac-to-android mac     like-add        android like-present
 exit 0

@@ -399,7 +399,7 @@ private fun RecordingHeader(
                     .clip(RoundedCornerShape(18.dp))
                     .border(1.dp, if (isSaved) ledger.accentIcon else ledger.controlOutline, RoundedCornerShape(18.dp))
                     .background(if (isSaved) Color(0x299184D9) else Color.Transparent)
-                    .testTag("show.favorite")
+                    .testTag(A11yTags.SHOW_FAVORITE)
                     .clickable(enabled = onSave != null) { onSave?.invoke() }
                     .padding(horizontal = 13.dp),
                 verticalAlignment = Alignment.CenterVertically,

@@ -25,6 +25,9 @@ func line(_ e: AXUIElement) -> String {
     let role = (attr(e, "AXRole") as? String) ?? ""
     var text = (attr(e, "AXTitle") as? String) ?? ""
     if text.isEmpty, let v = attr(e, "AXValue") { text = "\(v)" }
+    // SwiftUI puts a Button's accessibilityLabel in AXDescription; toggles such as show.favorite
+    // carry their on/off state there (#993).
+    if text.isEmpty, let d = attr(e, "AXDescription") as? String { text = d }
     text = text.components(separatedBy: CharacterSet(charactersIn: "\r\n\t"))
         .filter { !$0.isEmpty }.joined(separator: " ").trimmingCharacters(in: .whitespaces)
     return "\(identifier(e) ?? "")\t\(role)\t\(text)"

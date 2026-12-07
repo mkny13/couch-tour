@@ -288,7 +288,10 @@ private fun ExternalTrackList(ref: ExternalSourceRef, data: LoadedExternal, save
 @Composable
 fun OpenUrlDialog(onDismiss: () -> Unit, onOpen: (ExternalSourceRef) -> Unit) {
     Dialog(onDismissRequest = onDismiss) {
-        Surface(shape = MaterialTheme.shapes.extraLarge, tonalElevation = 6.dp) {
+        // A Dialog is its own window and composition, so the activity root's
+        // testTagsAsResourceIds() doesn't reach it; without this the smoke runner can't see
+        // open-url.field / open-url.confirm (#993).
+        Surface(shape = MaterialTheme.shapes.extraLarge, tonalElevation = 6.dp, modifier = Modifier.testTagsAsResourceIds()) {
             OpenUrlContent(onDismiss, onOpen)
         }
     }

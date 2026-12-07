@@ -885,8 +885,10 @@ mac_run_entity_links() {
 
   mac::close_auxiliary_windows
 
-  if [[ -z "$(mac::ax_query "playerbar.link.artist" "$DEEP")" ]]; then
-    # Nothing playing yet: open the first upcoming tour stop's show and press Play Show.
+  # An archive.org/M3U track (left by the external-source journeys, restored on relaunch) has
+  # no venue link, so treat it like nothing playing and start a show.
+  if [[ -z "$(mac::ax_query "playerbar.link.venue" "$DEEP")" ]]; then
+    # Nothing (show) playing yet: open the first upcoming tour stop's show and press Play Show.
     mac::click_retry "sidebar.nav.home" || true
     mac::wait_for_id "home.next_tour_stops" "$TIMEOUT" "$DEEP" >/dev/null || true
     local chip
@@ -1152,6 +1154,196 @@ mac_run_live_data_not_mockup() {
   fi
 }
 
+# -----------------------------------------------------------------------------
+# External sources, likes and favorite shows (#993)
+# -----------------------------------------------------------------------------
+mac::key_return() {
+  mac::focus
+  osascript -e 'tell application "System Events" to key code 36' >/dev/null 2>&1
+}
+
+# Library > Open URL… > paste <url> > Return, then wait for the source screen's Play button.
+# Sets MAC_STEP_ERR and returns 1 on the first step that fails.
+MAC_STEP_ERR=""
+mac::open_external() {
+  local url="$1" attempt value
+  MAC_STEP_ERR=""
+  mac::close_auxiliary_windows
+  mac::click_retry "sidebar.nav.library" || { MAC_STEP_ERR="could not click sidebar.nav.library"; return 1; }
+  mac::wait_for_id "library.screen" "$TIMEOUT" "$DEEP" >/dev/null || { MAC_STEP_ERR="library.screen not shown"; return 1; }
+  mac::click_retry "library.openurl" "$DEEP" || { MAC_STEP_ERR="could not click library.openurl"; return 1; }
+  mac::wait_for_id "openurl.field" "$TIMEOUT" "$DEEP" >/dev/null || { MAC_STEP_ERR="openurl.field not shown"; return 1; }
+  for ((attempt = 1; attempt <= 3; attempt++)); do
+    mac::click "openurl.field" "$DEEP" || true
+    sleep 0.3
+    mac::type "$url"
+    value="$(mac::ax_query "openurl.field" "$DEEP" "" first | cut -f3)"
+    [[ "$value" == "$url" ]] && break
+    smoke::log "openurl.field holds '$value' after typing (attempt $attempt/3)"
+    sleep 1
+  done
+  [[ "$value" == "$url" ]] || { MAC_STEP_ERR="fixture URL did not reach openurl.field"; return 1; }
+  mac::key_return
+  mac::wait_for_id "externalsource.play" "$TIMEOUT" "$DEEP" >/dev/null || { MAC_STEP_ERR="externalsource.play not shown after opening the fixture URL"; return 1; }
+}
+
+# Open <url> and press Play; succeed once the player rail has a current track (player.rail.like).
+mac::play_external() {
+  mac::open_external "$1" || return 1
+  local before_src
+  before_src="$(mac::ax_query "playerbar.link.artist" "$DEEP" "" first | cut -f3)"
+  mac::click "externalsource.play" "$DEEP" || { MAC_STEP_ERR="could not click externalsource.play"; return 1; }
+  mac::wait_for_id "player.rail.like" "$TIMEOUT" "$DEEP" >/dev/null || { MAC_STEP_ERR="player.rail.like (a current track) not present after externalsource.play"; return 1; }
+  # The rail keeps the previous source until the new queue loads; its artist link carries the
+  # source title, so wait for it to change (it won't when the fixture was already playing).
+  local t0; t0="$(date +%s)"
+  while [[ -n "$before_src" && "$(mac::ax_query "playerbar.link.artist" "$DEEP" "" first | cut -f3)" == "$before_src" ]] && (( $(date +%s) - t0 < 8 )); do
+    sleep 0.5
+  done
+}
+
+# ax-walk matches an id or its dot-children, and like keys end in "/<file>", so count by grepping
+# every Library row instead of querying the prefix itself.
+mac::count_rows() { mac::ax_query "library.row" "$DEEP" | cut -f1 | grep -cF "$1" || true; }
+mac::count_is() { [[ "$(mac::count_rows "$1")" -eq "$2" ]]; }
+mac::count_differs() { [[ "$(mac::count_rows "$1")" -ne "$2" ]]; }
+
+mac_run_open_url_plays_external() {
+  local id="open-url-plays-external"
+  smoke::require_journeys_file "$id"
+  smoke::log "Executing journey $id..."
+  [[ "$NO_INPUT" != "true" ]] || { smoke::result "mac" "$id" "SKIP" "input disabled"; return 0; }
+
+  if ! mac::open_external "$SMOKE_ARCHIVE_URL"; then
+    mac_screenshot "$id"; smoke::result "mac" "$id" "FAIL" "$MAC_STEP_ERR"; return 0
+  fi
+  if ! mac::wait_for_id "externalsource.setheader" "$TIMEOUT" "$DEEP" >/dev/null; then
+    mac_screenshot "$id"; smoke::result "mac" "$id" "FAIL" "archive.org fixture opened but no externalsource.setheader.* track sets listed"; return 0
+  fi
+  mac::click "externalsource.play" "$DEEP" || { mac_screenshot "$id"; smoke::result "mac" "$id" "FAIL" "could not click externalsource.play"; return 0; }
+  if ! mac::wait_for_id "player.rail.like" "$TIMEOUT" "$DEEP" >/dev/null; then
+    mac_screenshot "$id"; smoke::result "mac" "$id" "FAIL" "player.rail.like (a current track) not present after externalsource.play"; return 0
+  fi
+  smoke::result "mac" "$id" "PASS" "Open URL loaded the archive.org fixture (externalsource.setheader.*) and externalsource.play put a track in player.rail"
+}
+
+# Like the current M3U fixture track in the player rail, check the Library row appears, then
+# unlike it and check the row goes: the owner's real beta is left as found (#960).
+mac_run_track_like_external() {
+  local id="track-like-external"
+  smoke::require_journeys_file "$id"
+  smoke::log "Executing journey $id..."
+  [[ "$NO_INPUT" != "true" ]] || { smoke::result "mac" "$id" "SKIP" "input disabled"; return 0; }
+
+  if ! mac::play_external "$SMOKE_M3U_URL"; then
+    mac_screenshot "$id"; smoke::result "mac" "$id" "FAIL" "$MAC_STEP_ERR"; return 0
+  fi
+  mac::click_retry "sidebar.nav.library" || true
+  mac::wait_for_id "library.screen" "$TIMEOUT" "$DEEP" >/dev/null || { mac_screenshot "$id"; smoke::result "mac" "$id" "FAIL" "library.screen not shown"; return 0; }
+
+  local prefix="library.row.liked-m3u:${SMOKE_M3U_HASH}" before after
+  before="$(mac::count_rows "$prefix")"
+  mac::click "player.rail.like" "$DEEP" || { mac_screenshot "$id"; smoke::result "mac" "$id" "FAIL" "could not click player.rail.like"; return 0; }
+  # Either direction counts: the current track may already be liked from an earlier run.
+  if ! smoke::poll "$TIMEOUT" mac::count_differs "$prefix" "$before"; then
+    mac_screenshot "$id"
+    smoke::result "mac" "$id" "FAIL" "pressing player.rail.like on the M3U track did not change the $prefix/* rows (still $before)"
+    return 0
+  fi
+  after="$(mac::count_rows "$prefix")"
+  mac::click "player.rail.like" "$DEEP" || true
+  if ! smoke::poll "$TIMEOUT" mac::count_is "$prefix" "$before"; then
+    mac_screenshot "$id"
+    smoke::result "mac" "$id" "FAIL" "pressing player.rail.like again did not restore $prefix/* rows to $before"
+    return 0
+  fi
+  smoke::result "mac" "$id" "PASS" "player.rail.like toggled the M3U track's library.row.liked-m3u:<hash>/* row ($before -> $after -> $before)"
+}
+
+# #961: Now Playing comes back from local state after a relaunch, before any network load.
+mac_run_now_playing_restored_after_relaunch() {
+  local id="now-playing-restored-after-relaunch"
+  smoke::require_journeys_file "$id"
+  smoke::log "Executing journey $id..."
+  [[ "$NO_INPUT" != "true" ]] || { smoke::result "mac" "$id" "SKIP" "input disabled"; return 0; }
+
+  if [[ -z "$(mac::ax_query "player.rail.like" "$DEEP")" ]]; then
+    if ! mac::play_external "$SMOKE_ARCHIVE_URL"; then
+      mac_screenshot "$id"; smoke::result "mac" "$id" "SKIP" "fixture unavailable: nothing playing and the archive.org fixture would not start ($MAC_STEP_ERR)"; return 0
+    fi
+  fi
+  sleep 3   # let the progress write land before quitting
+  if ! mac::relaunch; then
+    mac_screenshot "$id"; smoke::result "mac" "$id" "FAIL" "relaunch did not reach sidebar.nav.home"; return 0
+  fi
+  if ! mac::wait_for_id "player.rail.like" "$TIMEOUT" "$DEEP" >/dev/null; then
+    mac_screenshot "$id"; smoke::result "mac" "$id" "FAIL" "player.rail.like (the restored current track) not present within ${TIMEOUT}s of relaunch"; return 0
+  fi
+  smoke::result "mac" "$id" "PASS" "player.rail.like present after relaunch: Now Playing restored the last track"
+}
+
+mac::show_favorite_label() { mac::ax_query "show.favorite" "$DEEP" "" first | cut -f3; }
+mac::show_favorite_is() { [[ "$(mac::show_favorite_label)" == "$1" ]]; }
+
+# Favorite a moe. (Relisten) show from its header heart, find its Library row, open the show from
+# that row and un-favorite it (#917). Starts from a show that isn't a favorite yet.
+mac_run_favorite_show_heart() {
+  local id="favorite-show-heart"
+  smoke::require_journeys_file "$id"
+  smoke::log "Executing journey $id..."
+  [[ "$NO_INPUT" != "true" ]] || { smoke::result "mac" "$id" "SKIP" "input disabled"; return 0; }
+  local on="Remove from favorite shows" off="Favorite this show" prefix="library.row.favorite-show-"
+
+  mac::close_auxiliary_windows
+  mac::click_retry "sidebar.nav.library" || true
+  mac::wait_for_id "library.screen" "$TIMEOUT" "$DEEP" >/dev/null || { mac_screenshot "$id"; smoke::result "mac" "$id" "FAIL" "library.screen not shown"; return 0; }
+  local before_rows
+  before_rows="$(mac::ax_query "library.row" "$DEEP" | cut -f1 | grep -F "$prefix" | sort || true)"
+
+  # A Relisten show: phish.in shows use the account Like instead of this local heart.
+  mac::click_retry "sidebar.nav.artists" || true
+  mac::wait_for_id "artists.list" "$TIMEOUT" "$DEEP" >/dev/null || { mac_screenshot "$id"; smoke::result "mac" "$id" "FAIL" "artists.list not shown"; return 0; }
+  mac::click_retry "artists.row.relisten.moe" "$DEEP" || { mac_screenshot "$id"; smoke::result "mac" "$id" "FAIL" "could not click artists.row.relisten.moe"; return 0; }
+  local period show
+  period="$(mac::wait_for_id "artist.period.row" "$TIMEOUT" "$DEEP" | head -n1 | cut -f1 || true)"
+  [[ -n "$period" ]] && mac::click "$period" "$DEEP" || { mac_screenshot "$id"; smoke::result "mac" "$id" "FAIL" "no clickable artist.period.row.* for moe."; return 0; }
+  show="$(mac::wait_for_id "shows.row" "$TIMEOUT" "$DEEP" | head -n1 | cut -f1 || true)"
+  [[ -n "$show" ]] && mac::click "$show" "$DEEP" || { mac_screenshot "$id"; smoke::result "mac" "$id" "FAIL" "no clickable shows.row.* for moe."; return 0; }
+  if ! mac::wait_for_id "show.favorite" "$TIMEOUT" "$DEEP" >/dev/null; then
+    mac_screenshot "$id"; smoke::result "mac" "$id" "FAIL" "show.favorite not present on $show's detail"; return 0
+  fi
+  if ! mac::show_favorite_is "$off"; then
+    smoke::result "mac" "$id" "SKIP" "fixture unavailable: $show is already a favorite (show.favorite reads '$(mac::show_favorite_label)')"; return 0
+  fi
+  mac::click "show.favorite" "$DEEP" || { mac_screenshot "$id"; smoke::result "mac" "$id" "FAIL" "could not click show.favorite"; return 0; }
+  if ! smoke::poll "$TIMEOUT" mac::show_favorite_is "$on"; then
+    mac_screenshot "$id"; smoke::result "mac" "$id" "FAIL" "show.favorite did not switch to '$on' after clicking"; return 0
+  fi
+
+  mac::click_retry "sidebar.nav.library" || true
+  mac::wait_for_id "library.screen" "$TIMEOUT" "$DEEP" >/dev/null || true
+  local new_row="" t0
+  t0="$(date +%s)"
+  while [[ -z "$new_row" ]] && (( $(date +%s) - t0 < TIMEOUT )); do
+    new_row="$(comm -13 <(echo "$before_rows") <(mac::ax_query "library.row" "$DEEP" | cut -f1 | grep -F "$prefix" | sort || true) | head -n1)"
+    [[ -n "$new_row" ]] || sleep 1
+  done
+  if [[ -z "$new_row" ]]; then
+    mac_screenshot "$id"; smoke::result "mac" "$id" "FAIL" "no new $prefix* row in Library after favoriting"; return 0
+  fi
+
+  # Undo through the Library row, which also proves the row opens its show.
+  mac::click "$new_row" "$DEEP" || true
+  if ! mac::wait_for_id "show.favorite" "$TIMEOUT" "$DEEP" >/dev/null || ! mac::show_favorite_is "$on"; then
+    mac_screenshot "$id"; smoke::result "mac" "$id" "FAIL" "opening $new_row did not show the favorited show (show.favorite '$on')"; return 0
+  fi
+  mac::click "show.favorite" "$DEEP" || true
+  if ! smoke::poll "$TIMEOUT" mac::show_favorite_is "$off"; then
+    mac_screenshot "$id"; smoke::result "mac" "$id" "FAIL" "show.favorite did not switch back to '$off'"; return 0
+  fi
+  smoke::result "mac" "$id" "PASS" "show.favorite added a library.row.favorite-show-* row that opens the show; un-favoriting from there restored state"
+}
+
 # Sync steps (--sync-step), driven by sync-roundtrip.sh. Each step is one half of a cross-client
 # round trip: an action on this client, or an assertion that the other client's change arrived.
 # Exit 0 satisfied, 3 assertion timed out, 4 needed control/fixture unavailable.
@@ -1175,6 +1367,19 @@ mac_clear_progress() {
   [[ -n "$clear" ]] || mac_unavailable "CCTV_SMOKE_MAC_PROGRESS_CLEAR_ID (a control that clears In Progress) not set"
   mac::click "sidebar.nav.home" >/dev/null 2>&1 || true
   mac::click "$clear" "$DEEP" || mac_unavailable "cannot click $clear"
+}
+
+# Like sync steps (#993): the M3U fixture's current track, read through its Library rows.
+mac_like_rows() {
+  mac::click_retry "sidebar.nav.library" >/dev/null 2>&1 || true
+  mac::wait_for_id "library.screen" "$TIMEOUT" "$DEEP" >/dev/null || mac_unavailable "library.screen not shown"
+  mac::count_rows "library.row.liked-m3u:${SMOKE_M3U_HASH}"
+}
+mac_like_toggle() {
+  mac::play_external "$SMOKE_M3U_URL" || mac_unavailable "$MAC_STEP_ERR"
+  mac::click "player.rail.like" "$DEEP" || mac_unavailable "cannot click player.rail.like"
+  # Back to the Library, where the rows the callers poll are on screen.
+  mac_like_rows >/dev/null
 }
 
 mac_sync_step() {
@@ -1209,6 +1414,16 @@ mac_sync_step() {
     progress-absent)
       mac::click "sidebar.nav.home" >/dev/null 2>&1 || true
       smoke::poll "$TIMEOUT" mac::row_absent "home.in_progress.card" || exit "$SMOKE_STEP_TIMEOUT" ;;
+    like-add)
+      [[ "$(mac_like_rows)" -eq 0 ]] || mac_unavailable "the M3U fixture already has a liked track (run like-ensure-absent first)"
+      mac_like_toggle
+      smoke::poll "$TIMEOUT" mac::count_differs "library.row.liked-m3u:${SMOKE_M3U_HASH}" 0 || exit "$SMOKE_STEP_TIMEOUT" ;;
+    like-ensure-absent)
+      if [[ "$(mac_like_rows)" -gt 0 ]]; then mac_like_toggle; fi
+      smoke::poll "$TIMEOUT" mac::count_is "library.row.liked-m3u:${SMOKE_M3U_HASH}" 0 || exit "$SMOKE_STEP_TIMEOUT" ;;
+    like-present)
+      mac_like_rows >/dev/null
+      smoke::poll "$TIMEOUT" mac::count_differs "library.row.liked-m3u:${SMOKE_M3U_HASH}" 0 || exit "$SMOKE_STEP_TIMEOUT" ;;
     *) smoke::die 1 "Unknown --sync-step: $step" ;;
   esac
   exit 0
@@ -1231,6 +1446,10 @@ ALL_JOURNEYS=(
   search-result-sections
   live-data-not-mockup
   entity-links
+  open-url-plays-external
+  track-like-external
+  now-playing-restored-after-relaunch
+  favorite-show-heart
 )
 
 if [[ -n "$SYNC_STEP" ]]; then
