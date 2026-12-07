@@ -51,6 +51,8 @@ class ExternalSourceUiTest {
     private fun tracksShown() = ui.compose.onAllNodes(hasTestTagStartingWith("external.track.")).fetchSemanticsNodes().size
 
     @Test
+    // Compilation rows are three lines tall (#966); all 63 have to be composed to be counted.
+    @Config(qualifiers = "w400dp-h16000dp")
     fun `archive item renders four set headers and 63 rows`() {
         ui.setScreen { ExternalSourceScreen(ExternalSourceRef.Archive(ExternalServers.ARCHIVE_ID), vm, it) }
         ui.waitFor { ui.compose.onAllNodesWithTag(A11yTags.externalSetHeader("Set 4")).fetchSemanticsNodes().isNotEmpty() }
@@ -59,6 +61,11 @@ class ExternalSourceUiTest {
         }
         assertEquals(63, tracksShown())
         ui.compose.onNodeWithText("Saint Nick's Picks - Christmas Compilation 2024").assertExists()
+        // #966: a compilation row splits song, artist and gig instead of showing one long title.
+        listOf("Last Christmas", "Pee Wee Ellis", "2013-12-xx · Germany").forEach {
+            assertTrue(it, ui.compose.onAllNodes(hasText(it)).fetchSemanticsNodes().isNotEmpty())
+        }
+        ui.compose.onNodeWithTag(A11yTags.EXTERNAL_SHOW_INFO).assertDoesNotExist()
     }
 
     @Test
