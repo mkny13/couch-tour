@@ -1,0 +1,51 @@
+name: Expand in-app report
+# Owner bug reports from the app arrive terse; this rewrites them into a full issue and hands
+# them to Mahler (D373, #967). Only `in-app:owner` issues run it: the sync Worker sets that
+# label solely for the owner's sync group, and outside contributors cannot set labels, so the
+# text the model reads and the queue it feeds both come from the owner.
+on:
+  issues:
+    types: [opened]
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: Issue number to (re)expand
+        required: true
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: expand-in-app-report-${{ github.event.issue.number || inputs.issue }}
+
+jobs:
+  expand:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.issue.labels.*.name, 'in-app:owner')
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ISSUE: ${{ github.event.issue.number || inputs.issue }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - run: pip install --quiet anthropic
+
+      - name: Rewrite the report and label it mahler
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: python3 scripts/expand_in_app_report.py "$ISSUE"
+
+      # A failed rewrite must not drop the report: the owner wrote it, so it still goes to
+      # Mahler as filed, with a note saying why it is short.
+      - name: Fall back to the report as filed
+        if: failure()
+        run: |
+          labels=$(gh issue view "$ISSUE" -R "$GITHUB_REPOSITORY" --json labels -q '[.labels[].name] | join(",")')
+          case ",$labels," in *,in-app:owner,*) ;; *) exit 0 ;; esac
+          gh issue edit "$ISSUE" -R "$GITHUB_REPOSITORY" --add-label mahler
+          gh issue comment "$ISSUE" -R "$GITHUB_REPOSITORY" --body "The automatic rewrite of this in-app report failed ([run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)), so it went to Mahler as filed. Re-run with \`gh workflow run expand-in-app-report.yml -f issue=$ISSUE\`."

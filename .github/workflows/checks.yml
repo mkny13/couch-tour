@@ -27,6 +27,13 @@ jobs:
         run: scripts/checks/test_check_workflow_permissions.sh
       - name: Check every workflow declares top-level permissions
         run: scripts/checks/check-workflow-permissions.sh
+  expand-in-app-report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Test the in-app report rewrite script (D373)
+        run: python3 scripts/test_expand_in_app_report.py
   workflow-injection:
     runs-on: ubuntu-latest
     timeout-minutes: 5
