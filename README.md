@@ -177,13 +177,13 @@ JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./gradle
 Or just `./gradlew testDebugUnitTest` if `JAVA_HOME` is already set. Full HTML report lands in
 `app/build/reports/tests/testDebugUnitTest/index.html`.
 
-675 macOS package tests under `macos/Packages/CouchTourKit`:
+680 macOS package tests under `macos/Packages/CouchTourKit`:
 
 ```bash
 cd macos/Packages/CouchTourKit && swift test
 ```
 
-And a deterministic macOS app-target XCUITest suite (22 tests):
+And a deterministic macOS app-target XCUITest suite (23 tests):
 
 ```bash
 cd macos && xcodegen generate && xcodebuild -project CouchTour.xcodeproj -scheme CouchTour -destination 'platform=macOS' test -only-testing:CouchTourUITests

@@ -92,4 +92,11 @@ final class NavigationTests: XCTestCase {
         XCTAssertEqual("Fillmore", route.crumbTitle)
         XCTAssertEqual(["Couch Tour", "Fillmore"], breadcrumbTrail(path: [route]))
     }
+
+    func testTagAndTagsIndexRoutesAndCrumbs() {
+        let tag = TagRef(slug: "jamcharts", name: "Jamcharts")
+        XCTAssertEqual("Jamcharts", Route.tag(tag).crumbTitle)
+        XCTAssertEqual("Tags", Route.tagsIndex.crumbTitle)
+        XCTAssertEqual(routes(for: .tag(tag)), [.artists, .artist(PHISH), .tag(tag)])
+    }
 }

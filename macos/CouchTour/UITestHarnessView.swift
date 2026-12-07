@@ -67,6 +67,8 @@ struct UITestHarnessView: View {
             IdleSyncHarnessView()
         } else if ProcessInfo.processInfo.environment["COUCHTOUR_UI_TEST_SCREEN"] == "external_rail" {
             ExternalRailHarnessView()
+        } else if ProcessInfo.processInfo.environment["COUCHTOUR_UI_TEST_SCREEN"] == "show_tag" {
+            ShowTagHarnessView()
         } else {
             showsHarness
         }
@@ -430,6 +432,64 @@ private struct IdleSyncHarnessView: View {
             }
         } catch {
             forwardedResult = "error:\(error)"
+        }
+    }
+}
+
+/// Deterministic phish.in show with resolvable tags and stubbed TagView loaders (#988).
+private struct ShowTagHarnessView: View {
+    @State private var path: [Route] = []
+
+    private let fixtureShow = ShowSummary(
+        artist: PHISH,
+        date: "1997-11-17",
+        venue: "McNichols Sports Arena",
+        location: "Denver, CO",
+        rating: 4.9,
+        tags: [Tag(name: "Lore", priority: 22)]
+    )
+
+    private var fixtureDetail: ShowDetail {
+        let track = PlayableTrack(
+            id: "uih-tag-track-1",
+            title: "Tweezer",
+            setName: "Set 1",
+            position: 1,
+            durationMs: 900_000,
+            url: "https://example.com/tweezer.mp3",
+            showDate: "1997-11-17",
+            venueName: "McNichols Sports Arena",
+            tags: [Tag(name: "Jamcharts", priority: 4)]
+        )
+        return ShowDetail(summary: fixtureShow, tracks: [track])
+    }
+
+    private let catalog = [
+        TagInfo(slug: "lore", name: "Lore", description: "Notable show lore", priority: 22, showsCount: 1, tracksCount: 0, group: "Lore"),
+        TagInfo(slug: "jamcharts", name: "Jamcharts", description: "Notable jams", priority: 4, showsCount: 0, tracksCount: 1, group: "Performance"),
+    ]
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            ShowDetailView(
+                show: fixtureShow,
+                initialDetail: fixtureDetail,
+                tagCatalogOverride: catalog,
+                onOpenTag: { path.append(.tag($0)) }
+            )
+            .navigationDestination(for: Route.self) { route in
+                if case .tag(let tag) = route {
+                    TagView(
+                        tag: tag,
+                        loadShows: { _, _ in
+                            TagShowsPage(shows: [fixtureShow], hasMore: false)
+                        },
+                        loadTracks: { _, _ in
+                            TagTracksPage(tracks: [], hasMore: false)
+                        }
+                    )
+                }
+            }
         }
     }
 }

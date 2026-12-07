@@ -156,6 +156,10 @@ struct ThreePaneRootView: View {
                 ExternalSourceView(ref: ref, initialTitle: title)
             case .venue(let venue):
                 VenueView(venue: venue)
+            case .tag(let tag):
+                TagView(tag: tag)
+            case .tagsIndex:
+                TagsIndexView()
             }
         }
         .navigationBarBackButtonHidden(true)
