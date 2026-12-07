@@ -20,18 +20,39 @@ struct TrackLikeButton: View {
     @State private var liked: Bool
     @State private var count: Int
 
-    init(backend: Backend, trackID: String, likesCount: Int, likedByUser: Bool, record: LikedTrackRecord? = nil) {
+    init(backend: Backend, trackID: String, likesCount: Int, likedByUser: Bool, record: LikedTrackRecord? = nil, queueKey: String? = nil) {
         self.backend = backend
         self.trackID = trackID
         self.likesCount = likesCount
         self.likedByUser = likedByUser
         self.record = record
+        self.queueKey = queueKey
         _liked = State(initialValue: likedByUser)
         _count = State(initialValue: likesCount)
     }
 
     var body: some View {
-        switch backend {
+        // If the queue key is an external source (archive:/m3u:), use local LikedTracks heart.
+        if let qKey = queueKey, CouchTourKit.isExternalSourceQueueKey(qKey) {
+            let likeKey = CouchTourKit.externalLikeKey(queueKey: qKey, track: playableTrack)
+            let isLiked = likeKey.map { likedTracks.ids.contains($0) } ?? false
+            Button {
+                if let key = likeKey {
+                    if var record {
+                        record.likedAt = Int64(Date().timeIntervalSince1970 * 1000)
+                        likedTracks.toggle(key, record: record)
+                    } else {
+                        likedTracks.toggle(key)
+                    }
+                }
+                liked = likedTracks.ids.contains(likeKey ?? trackID)
+            } label: {
+                Image(systemName: liked ? "heart.fill" : "heart")
+                    .foregroundStyle(liked ? .pink : .secondary)
+            }
+            .buttonStyle(.plain)
+        } else {
+            switch backend {
         case .relisten:
             let isLiked = likedTracks.ids.contains(trackID)
             Button {
