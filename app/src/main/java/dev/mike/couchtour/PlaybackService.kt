@@ -227,6 +227,7 @@ class PlaybackService : MediaLibraryService() {
                 decoder = MediaCodecSegmentDecoder(),
                 tempDir = cacheDir,
             ),
+            startupGate = CouchTourApp.startupGate,
         )
         scope.launch {
             PlaybackSettings.levelVolume.collect { enabled ->
@@ -556,7 +557,16 @@ class PlaybackService : MediaLibraryService() {
             // no second copy to keep in step.
             artist = item.mediaMetadata.artist?.toString().orEmpty(),
         )
-        scope.launch { PhishInDb.get(applicationContext).progressDao().put(progress) }
+        scope.launch {
+            val dao = PhishInDb.get(applicationContext).progressDao()
+            dao.put(progress)
+            val cache = CouchTourApp.resumeCache(applicationContext)
+            if (progress.finished) {
+                cache.evict(progress.queueKey)
+            } else {
+                cache.prune(dao)
+            }
+        }
         val trackId = extras.getString(Keys.TRACK_ID) ?: item.mediaId
         val duration = if (player.duration > 0) player.duration else extras.getLong(Keys.DURATION_MS, 0L)
         val pct = if (duration > 0) ((progress.positionMs * 100) / duration).toInt().coerceIn(0, 100) else 0

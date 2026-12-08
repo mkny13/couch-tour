@@ -145,7 +145,7 @@ class InProgressMenuUiTest {
         ui.compose.runOnUiThread { vm.attach(player) }
         openMenu()
         ui.compose.onNodeWithText("Resume playback").performClick()
-        ui.waitFor { player.items.isNotEmpty() }
+        ui.waitFor { player.items.isNotEmpty() && player.playWhenReady }
 
         assertEquals(listOf("Tweezer", "Black-Eyed Katy"), player.items.map { it.mediaMetadata.title.toString() })
         assertEquals(1, player.index)

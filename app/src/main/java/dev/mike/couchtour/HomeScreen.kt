@@ -72,7 +72,10 @@ internal fun HomeLoadingIndicator(loading: Boolean) {
 
 @Composable
 fun HomeScreen(vm: PlayerViewModel, nav: NavHostController) {
-    val rawArtists = loadOnce { loadArtistsByBackend() }
+    val rawArtists = loadOnce {
+        CouchTourApp.startupGate.await()
+        loadArtistsByBackend()
+    }
     val favoriteKeys by Favorites.keys.collectAsState()
     // A derived merge rather than part of loadOnce's cached fetch: it must re-run whenever
     // the user favorites/unfavorites an artist, not just once per screen load.
@@ -111,6 +114,7 @@ fun HomeScreen(vm: PlayerViewModel, nav: NavHostController) {
         val todayStr = remember(today) { today.toString() }
         var discoverRetry by remember { mutableIntStateOf(0) }
         val discoverCandidates = loadOnce(Triple(todayStr, favoritedArtists.map { it.key }, discoverRetry)) {
+            CouchTourApp.startupGate.await()
             Discover.load(favoritedArtists, todayStr)
         }
         val startedKeys by vm.progressDao.startedKeys().collectAsState(initial = emptyList())
@@ -122,6 +126,7 @@ fun HomeScreen(vm: PlayerViewModel, nav: NavHostController) {
             listOf(todayStr, favoritedArtists.map { it.key }, preferencesMap, nextStopRetry)
         }
         val nextStopShows = loadOnce(nextStopKey) {
+            CouchTourApp.startupGate.await()
             NextStop.load(favoritedArtists, todayStr, preferencesMap)
         }
         val finishedKeys by vm.progressDao.finishedKeys().collectAsState(initial = emptyList())

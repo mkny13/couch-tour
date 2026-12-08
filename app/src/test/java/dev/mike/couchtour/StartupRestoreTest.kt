@@ -1,0 +1,270 @@
+package dev.mike.couchtour
+
+import android.app.Application
+import android.content.Context
+import androidx.media3.common.Player
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+import java.util.concurrent.TimeUnit
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class StartupRestoreTest {
+
+    private lateinit var app: Application
+    private lateinit var db: PhishInDb
+    private lateinit var dao: ProgressDao
+    private lateinit var server: MockWebServer
+    private lateinit var cacheDir: File
+    private lateinit var resumeCache: ResumeCache
+    private lateinit var gate: StartupGate
+
+    @Before
+    fun setUp() {
+        app = ApplicationProvider.getApplicationContext()
+        db = Room.inMemoryDatabaseBuilder(app, PhishInDb::class.java)
+            .allowMainThreadQueries()
+            .build()
+        dao = db.progressDao()
+        server = MockWebServer()
+        server.start()
+        PhishInApi.baseUrl = server.url("/api/v2")
+        RelistenApi.baseUrl = server.url("/relisten/api")
+        SyncApi.baseUrl = server.url("/sync")
+        cacheDir = File(app.cacheDir, "startup-restore-test-${System.nanoTime()}").apply { mkdirs() }
+        resumeCache = ResumeCache(cacheDir)
+        gate = StartupGate(initiallyOpen = false)
+        DiagnosticsLog.init(app)
+        DiagnosticsLog.clear()
+    }
+
+    @After
+    fun tearDown() {
+        server.shutdown()
+        if (::db.isInitialized) db.close()
+        cacheDir.deleteRecursively()
+    }
+
+    private fun sampleShow(date: String = "1997-11-17") = Show(
+        date = date,
+        venueName = "McNichols Arena",
+        tourName = "Fall 1997",
+        audioStatus = "complete",
+        tracks = listOf(
+            Track(
+                id = 1L,
+                title = "Tweezer",
+                position = 1,
+                duration = 900_000L,
+                setName = "Set 2",
+                audioStatus = "complete",
+                mp3Url = "https://example.com/tweezer.mp3",
+            ),
+            Track(
+                id = 2L,
+                title = "Ghost",
+                position = 2,
+                duration = 600_000L,
+                setName = "Set 2",
+                audioStatus = "complete",
+                mp3Url = "https://example.com/ghost.mp3",
+            ),
+        ),
+    )
+
+    private fun sampleShowJson(date: String = "1997-11-17"): String = """
+        {
+          "date": "$date",
+          "venue_name": "McNichols Arena",
+          "tour_name": "Fall 1997",
+          "audio_status": "complete",
+          "tracks": [
+            {
+              "id": 1,
+              "title": "Tweezer",
+              "position": 1,
+              "duration": 900000,
+              "set_name": "Set 2",
+              "audio_status": "complete",
+              "mp3_url": "https://example.com/tweezer.mp3"
+            },
+            {
+              "id": 2,
+              "title": "Ghost",
+              "position": 2,
+              "duration": 600000,
+              "set_name": "Set 2",
+              "audio_status": "complete",
+              "mp3_url": "https://example.com/ghost.mp3"
+            }
+          ]
+        }
+    """.trimIndent()
+
+    @Test
+    fun `cache hit restores Now Playing prepared and paused with zero network requests`() = runBlocking {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = MockResponse().setResponseCode(500)
+        }
+        val key = showQueueKey("1997-11-17")
+        val saved = Progress(
+            queueKey = key,
+            title = "1997-11-17",
+            subtitle = "McNichols Arena · Denver, CO",
+            artUrl = null,
+            trackIndex = 1,
+            positionMs = 45_000L,
+            trackTitle = "Ghost",
+            updatedAt = 5_000L,
+            artist = "Phish",
+        )
+        dao.put(saved)
+        resumeCache.putShow(key, sampleShow())
+
+        val vm = PlayerViewModel(app)
+        val player = FakePlayer()
+        vm.attachForTest(player)
+
+        StartupRestore.restoreNowPlaying(
+            progressDao = dao,
+            resumeCache = resumeCache,
+            startupGate = gate,
+            player = player,
+            publishPlaceholder = { vm.publishPlaceholder(it) },
+            playCachedShow = { show, idx, pos ->
+                vm.playShow(show, idx, pos, isResume = true, autoplay = false, fromCache = true)
+            },
+            loadFromNetwork = { _, _, _, _ -> error("should not hit network on cache hit") },
+        )
+
+        assertTrue(gate.ready.value)
+        assertEquals(0, server.requestCount)
+        assertEquals(2, player.items.size)
+        assertEquals(1, player.index)
+        assertEquals(45_000L, player.requestedPositionMs)
+        assertFalse(player.playWhenReady)
+        assertEquals(Player.STATE_READY, player.playbackState)
+        DiagnosticsLog.flush()
+        assertTrue(DiagnosticsLog.tailLines(50).any { it.contains("startup: now-playing ready") && it.contains("cache=hit") })
+    }
+
+    @Test
+    fun `cache miss publishes placeholder and show fetch is first request ahead of gated loads`() = runBlocking {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                return when {
+                    request.path?.startsWith("/api/v2/shows/1997-11-17") == true ->
+                        MockResponse().setBody(sampleShowJson("1997-11-17"))
+                    request.path?.startsWith("/api/v2/years") == true ->
+                        MockResponse().setBody("[]")
+                    else -> MockResponse().setResponseCode(200).setBody("{}")
+                }
+            }
+        }
+
+        val key = showQueueKey("1997-11-17")
+        val saved = Progress(
+            queueKey = key,
+            title = "1997-11-17",
+            subtitle = "McNichols Arena · Denver, CO",
+            artUrl = null,
+            trackIndex = 1,
+            positionMs = 33_000L,
+            trackTitle = "Ghost",
+            updatedAt = 5_000L,
+            artist = "Phish",
+        )
+        dao.put(saved)
+
+        val vm = PlayerViewModel(app)
+        val player = FakePlayer()
+        vm.attachForTest(player)
+
+        var placeholderSeen = false
+        val gatedLoad = async(Dispatchers.IO) {
+            gate.await()
+            PhishInApi.years()
+        }
+
+        StartupRestore.restoreNowPlaying(
+            progressDao = dao,
+            resumeCache = resumeCache,
+            startupGate = gate,
+            player = player,
+            publishPlaceholder = { p ->
+                vm.publishPlaceholder(p)
+                val st = vm.state.value
+                placeholderSeen = st.hasQueue && st.trackTitle == "Ghost" && st.positionMs == 33_000L
+            },
+            playCachedShow = { _, _, _ -> error("cache should be empty") },
+            loadFromNetwork = { p, ref, idx, pos ->
+                vm.loadQueueForRestore(p, ref, idx, pos)
+            },
+        )
+
+        gatedLoad.await()
+
+        assertTrue(placeholderSeen)
+        assertTrue(gate.ready.value)
+        val firstReq = server.takeRequest(1, TimeUnit.SECONDS)
+        assertTrue("First request should be show fetch, was ${firstReq?.path}", firstReq?.path?.startsWith("/api/v2/shows/1997-11-17") == true)
+        assertEquals(2, player.items.size)
+        assertEquals(1, player.index)
+        assertEquals(33_000L, player.requestedPositionMs)
+        assertFalse(player.playWhenReady)
+        DiagnosticsLog.flush()
+        assertTrue(DiagnosticsLog.tailLines(50).any { it.contains("startup: now-playing ready") && it.contains("cache=miss") })
+    }
+
+    @Test
+    fun `if restore throws, startup gate still completes`() = runBlocking {
+        val key = showQueueKey("1997-11-17")
+        dao.put(
+            Progress(
+                queueKey = key,
+                title = "1997-11-17",
+                subtitle = "McNichols Arena",
+                artUrl = null,
+                trackIndex = 0,
+                positionMs = 1_000L,
+                trackTitle = "Tweezer",
+                updatedAt = 5_000L,
+                artist = "Phish",
+            )
+        )
+        val vm = PlayerViewModel(app)
+        val player = FakePlayer()
+        vm.attachForTest(player)
+
+        runCatching {
+            StartupRestore.restoreNowPlaying(
+                progressDao = dao,
+                resumeCache = resumeCache,
+                startupGate = gate,
+                player = player,
+                publishPlaceholder = { vm.publishPlaceholder(it) },
+                playCachedShow = { _, _, _ -> },
+                loadFromNetwork = { _, _, _, _ -> throw RuntimeException("boom") },
+            )
+        }
+
+        assertTrue(gate.ready.value)
+    }
+}
