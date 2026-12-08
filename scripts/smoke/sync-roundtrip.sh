@@ -7,9 +7,9 @@
 #
 # Usage: scripts/smoke/sync-roundtrip.sh [--tag <tag>] [--out <file>] [--timeout <s>] [--no-reset] [--serial <id>] [--avd <name>]
 #
-# Assumes both betas are already installed and paired to the staging group (pairing is not
-# automated). Teardown always runs scripts/smoke-sync-reset.sh --yes, even when a step fails,
-# so the group is left as found. Reset wipes the staging group's pairings too: re-pair afterwards.
+# Pairs both betas automatically against the staging group before running directions.
+# Teardown always runs scripts/smoke-sync-reset.sh --yes, even when a step fails,
+# so the group is left clean (which wipes pairings; the next run re-pairs automatically).
 #
 # Exit codes: 0 = ran (the result lines decide pass/fail), 1 = usage error,
 # 2 = a platform could not be driven or the staging reset failed.
@@ -41,7 +41,8 @@ while [[ $# -gt 0 ]]; do
 done
 [[ -z "$OUT_FILE" ]] || : > "$OUT_FILE"
 
-ABORT=""   # set to a reason when a platform can't be driven (exit 2 after teardown)
+ABORT=""      # set to a reason when a platform can't be driven (exit 2 after teardown)
+PAIR_FAIL=""  # set to a reason when automatic pairing fails (directions SKIP, exit 0)
 
 teardown() {
   local rc=$?
@@ -58,6 +59,16 @@ teardown() {
 }
 trap teardown EXIT
 
+step_status() {
+  case "$1" in
+    0) echo OK ;;
+    "$SMOKE_STEP_TIMEOUT") echo TIMEOUT ;;
+    "$SMOKE_STEP_UNAVAILABLE") echo UNAVAILABLE ;;
+    2) echo ABORT ;;
+    *) echo ERROR ;;
+  esac
+}
+
 # step <mac|android> <step> -> echoes OK | TIMEOUT | UNAVAILABLE | ABORT (runner exit 2) | ERROR.
 # Runs in a subshell, so the caller (not step) records the abort.
 step() {
@@ -69,13 +80,50 @@ step() {
     [[ -z "$AVD" ]] || extra+=(--avd "$AVD")
   fi
   "$runner" --tag "${TAG:-dev}" --timeout "$TIMEOUT" --sync-step "$name" ${extra[@]+"${extra[@]}"} >/dev/null 2>&1 || rc=$?
-  case "$rc" in
-    0) echo OK ;;
-    "$SMOKE_STEP_TIMEOUT") echo TIMEOUT ;;
-    "$SMOKE_STEP_UNAVAILABLE") echo UNAVAILABLE ;;
-    2) echo ABORT ;;
-    *) echo ERROR ;;
-  esac
+  step_status "$rc"
+}
+
+# pair_clients -> pairs Mac (pair-start) and Android (pair-join) and confirms both (pair-confirm).
+# Sets ABORT on runner exit 2, or PAIR_FAIL on any other failure so all directions SKIP.
+pair_clients() {
+  local code rc=0 r plat
+  code="$("$RUN_MAC" --tag "${TAG:-dev}" --timeout "$TIMEOUT" --sync-step pair-start 2>/dev/null)" || rc=$?
+  r="$(step_status "$rc")"
+  if [[ "$r" == ABORT ]]; then
+    ABORT="mac runner failed preflight during sync step 'pair-start'"
+    return 0
+  fi
+  if [[ "$r" != OK ]]; then
+    PAIR_FAIL="pairing failed: mac pair-start ($r)"
+    return 0
+  fi
+  code="$(printf '%s' "$code" | tr -d '[:space:]')"
+  if [[ -z "$code" ]]; then
+    PAIR_FAIL="pairing failed: mac pair-start returned empty code"
+    return 0
+  fi
+
+  r="$(CCTV_SMOKE_PAIR_CODE="$code" step android pair-join)"
+  if [[ "$r" == ABORT ]]; then
+    ABORT="android runner failed preflight during sync step 'pair-join'"
+    return 0
+  fi
+  if [[ "$r" != OK ]]; then
+    PAIR_FAIL="pairing failed: android pair-join ($r)"
+    return 0
+  fi
+
+  for plat in mac android; do
+    r="$(step "$plat" pair-confirm)"
+    if [[ "$r" == ABORT ]]; then
+      ABORT="$plat runner failed preflight during sync step 'pair-confirm'"
+      return 0
+    fi
+    if [[ "$r" != OK ]]; then
+      PAIR_FAIL="pairing failed: $plat pair-confirm ($r)"
+      return 0
+    fi
+  done
 }
 
 # direction <id> <action-plat> <action-step> <assert-plat> <assert-step> [depends-on-id]
@@ -89,6 +137,7 @@ PRE=""
 direction() {
   local id="$1" ap="$2" as="$3" bp="$4" bs="$5" dep="${6:-}" r pre pp ps
   [[ -z "$ABORT" ]] || { smoke::result sync "$id" SKIP "not run: $ABORT"; return 0; }
+  [[ -z "$PAIR_FAIL" ]] || { smoke::result sync "$id" SKIP "$PAIR_FAIL"; return 0; }
   if [[ -n "$dep" ]] && printf '%s\n' ${FAILED_IDS[@]+"${FAILED_IDS[@]}"} | grep -qx "$dep"; then
     smoke::result sync "$id" SKIP "needs state from $dep, which failed"; return 0
   fi
@@ -116,6 +165,8 @@ direction() {
     *) FAILED_IDS+=("$id"); smoke::result sync "$id" FAIL "$bp '$bs' errored ($r)" ;;
   esac
 }
+
+pair_clients
 
 PRE="android:favorite-ensure-absent mac:favorite-ensure-absent"
 direction favorite-syncs-android-to-mac android favorite-add    mac     favorite-present

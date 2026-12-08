@@ -13,6 +13,8 @@ check() { local name="$1"; shift; if "$@"; then ok "$name"; else bad "$name"; fi
 
 # Stub runner: exit code for "<platform> <step>" comes from $STUB_RC_<platform>_<step> (default 0,
 # with '-' as '_'); exit 2 for every step when $STUB_PREFLIGHT_<platform> is set.
+# On mac pair-start, prints ${STUB_PAIR_CODE-PAIR1234} to stdout.
+# On android pair-join, records CCTV_SMOKE_PAIR_CODE to $TMP/calls.pair.
 for plat in mac android; do
   cat > "$TMP/run-$plat.sh" << STUB
 #!/usr/bin/env bash
@@ -21,7 +23,15 @@ step=""; while [[ \$# -gt 0 ]]; do [[ "\$1" == --sync-step ]] && step="\$2"; shi
 [[ -z "\${STUB_PREFLIGHT_$plat:-}" ]] || { echo "ERROR: $plat not ready" >&2; exit 2; }
 echo "$plat \$step" >> "$TMP/calls"
 echo "$plat \$raw_args" >> "$TMP/calls.args"
-v="STUB_RC_${plat}_\${step//-/_}"; exit "\${!v:-0}"
+if [[ "$plat" == android && "\$step" == pair-join ]]; then
+  echo "\${CCTV_SMOKE_PAIR_CODE:-}" >> "$TMP/calls.pair"
+fi
+v="STUB_RC_${plat}_\${step//-/_}"
+rc="\${!v:-0}"
+if [[ "$plat" == mac && "\$step" == pair-start && "\$rc" -eq 0 ]]; then
+  printf '%s\n' "\${STUB_PAIR_CODE-PAIR1234}"
+fi
+exit "\$rc"
 STUB
   chmod +x "$TMP/run-$plat.sh"
 done
@@ -39,6 +49,7 @@ run() {
     shift
   done
   : > "$TMP/calls"
+  : > "$TMP/calls.pair"
   env CCTV_SMOKE_RUN_MAC="$TMP/run-mac.sh" CCTV_SMOKE_RUN_ANDROID="$TMP/run-android.sh" \
       CCTV_SMOKE_SYNC_RESET="$TMP/reset.sh" ${envs[@]+"${envs[@]}"} \
       "$DIR/sync-roundtrip.sh" --tag t --out "$TMP/$name.tsv" --timeout 5 ${args[@]+"${args[@]}"} >/dev/null 2>"$TMP/$name.err"
@@ -56,6 +67,15 @@ done
 check "happy: all lines use platform 'sync'" test "$(cut -f1 "$TMP/happy.tsv" | sort -u)" = sync
 check "happy: staging reset ran with --yes" reset_called
 check "happy: reset ran last" test "$(tail -1 "$TMP/calls")" = "reset --yes"
+check "happy: pair-start -> pair-join -> pair-confirm ran before first direction" bash -c '
+  expected="mac pair-start
+android pair-join
+mac pair-confirm
+android pair-confirm"
+  actual="$(head -n 4 "$1")"
+  [[ "$actual" == "$expected" ]]
+' _ "$TMP/calls"
+check "happy: CCTV_SMOKE_PAIR_CODE passed to pair-join" test "$(cat "$TMP/calls.pair")" = "PAIR1234"
 
 # 2. Android->Mac favorite never arrives (the #351 shape): that direction FAILs, the dependent
 #    Mac->Android removal SKIPs, progress directions are unaffected, and the reset still runs.
@@ -124,5 +144,39 @@ check "flags: android gets --serial" grep -q -- '--serial dev-123' "$TMP/calls.a
 check "flags: android gets --avd" grep -q -- '--avd avd-test' "$TMP/calls.args"
 check "flags: mac does not get --serial" bash -c "! grep '^mac ' '$TMP/calls.args' | grep -q -- '--serial'"
 check "flags: mac does not get --avd" bash -c "! grep '^mac ' '$TMP/calls.args' | grep -q -- '--avd'"
+
+# 11. Pairing failures: every direction SKIPs with reason, zero PASS lines, reset still runs.
+all_directions_skipped() {
+  local name="$1"
+  test "$(grep -c "	PASS	" "$TMP/$name.tsv")" = 0 &&
+  test "$(grep -c "	SKIP	" "$TMP/$name.tsv")" = 5
+}
+
+run pair-start-unavail STUB_RC_mac_pair_start=4
+check "pair-start-unavail: exit 0" test "$RC" = 0
+check "pair-start-unavail: all directions SKIP" all_directions_skipped pair-start-unavail
+check "pair-start-unavail: reason mentions pair-start" grep -q "pairing failed: mac pair-start" "$TMP/pair-start-unavail.tsv"
+check "pair-start-unavail: pair-join never called" bash -c "! grep -qx 'android pair-join' '$TMP/calls'"
+check "pair-start-unavail: reset still ran" reset_called
+
+run pair-empty-code STUB_PAIR_CODE=""
+check "pair-empty-code: exit 0" test "$RC" = 0
+check "pair-empty-code: all directions SKIP" all_directions_skipped pair-empty-code
+check "pair-empty-code: reason mentions empty code" grep -q "empty code" "$TMP/pair-empty-code.tsv"
+check "pair-empty-code: pair-join never called" bash -c "! grep -qx 'android pair-join' '$TMP/calls'"
+check "pair-empty-code: reset still ran" reset_called
+
+run pair-join-fail STUB_RC_android_pair_join=3
+check "pair-join-fail: exit 0" test "$RC" = 0
+check "pair-join-fail: all directions SKIP" all_directions_skipped pair-join-fail
+check "pair-join-fail: reason mentions pair-join" grep -q "pairing failed: android pair-join" "$TMP/pair-join-fail.tsv"
+check "pair-join-fail: pair-confirm never called" bash -c "! grep -q 'pair-confirm' '$TMP/calls'"
+check "pair-join-fail: reset still ran" reset_called
+
+run pair-confirm-fail STUB_RC_android_pair_confirm=3
+check "pair-confirm-fail: exit 0" test "$RC" = 0
+check "pair-confirm-fail: all directions SKIP" all_directions_skipped pair-confirm-fail
+check "pair-confirm-fail: reason mentions pair-confirm" grep -q "pairing failed: android pair-confirm" "$TMP/pair-confirm-fail.tsv"
+check "pair-confirm-fail: reset still ran" reset_called
 
 if [[ $failures -eq 0 ]]; then echo "All sync-roundtrip tests passed."; else echo "$failures failure(s)."; exit 1; fi
