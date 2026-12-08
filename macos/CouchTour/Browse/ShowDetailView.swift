@@ -21,6 +21,7 @@ struct ShowDetailView: View {
     @State private var showSourcePicker = false
     @State private var savedProgress: PlaybackProgress?
     @State private var tagCatalog: [TagInfo] = []
+    @State private var setsContainerWidth: CGFloat = 0
     @EnvironmentObject private var player: Player
     @EnvironmentObject private var appModel: AppModel
     @Environment(\.ledgerColors) private var colors
@@ -86,6 +87,15 @@ struct ShowDetailView: View {
 
                 // Track Sets Multi-Column Grid
                 trackSetsSection(detail, groups: groups)
+                    .background(
+                        GeometryReader { proxy in
+                            Color.clear
+                                .preference(key: SetsContainerWidthKey.self, value: proxy.size.width)
+                        }
+                    )
+                    .onPreferenceChange(SetsContainerWidthKey.self) { width in
+                        setsContainerWidth = width
+                    }
                     .padding(.horizontal, 24)
                     .padding(.top, 14)
                     .padding(.bottom, 32)
@@ -374,6 +384,17 @@ struct ShowDetailView: View {
 
     // MARK: - Track Sets Section
 
+    private static let minSetColumnWidth: CGFloat = 280
+    private static let setColumnSpacing: CGFloat = 28
+    private static let stackedSetSpacing: CGFloat = 24
+
+    private func useSideBySideSets(count: Int) -> Bool {
+        guard count > 1 else { return false }
+        let required = CGFloat(count) * Self.minSetColumnWidth
+            + CGFloat(count - 1) * Self.setColumnSpacing
+        return setsContainerWidth >= required
+    }
+
     @ViewBuilder
     private func trackSetsSection(_ detail: ShowDetail, groups: [TrackGroup]) -> some View {
         if groups.count <= 1 {
@@ -381,12 +402,19 @@ struct ShowDetailView: View {
             ForEach(groups, id: \.setName) { group in
                 setColumn(detail: detail, group: group, setIndex: 0)
             }
-        } else {
-            // Multi-set columns side by side
-            HStack(alignment: .top, spacing: 28) {
+        } else if useSideBySideSets(count: groups.count) {
+            // Multi-set columns side by side when each column has at least 280 pt
+            HStack(alignment: .top, spacing: Self.setColumnSpacing) {
                 ForEach(Array(groups.enumerated()), id: \.element.setName) { index, group in
                     setColumn(detail: detail, group: group, setIndex: index)
                         .frame(maxWidth: .infinity)
+                }
+            }
+        } else {
+            // Stack vertically when narrow so titles and badges stay readable
+            VStack(alignment: .leading, spacing: Self.stackedSetSpacing) {
+                ForEach(Array(groups.enumerated()), id: \.element.setName) { index, group in
+                    setColumn(detail: detail, group: group, setIndex: index)
                 }
             }
         }
@@ -399,17 +427,21 @@ struct ShowDetailView: View {
 
         VStack(alignment: .leading, spacing: 0) {
             // Set Header
-            HStack {
+            HStack(spacing: 8) {
                 Text(setName)
                     .font(.system(size: 11, weight: .semibold))
                     .tracking(1.3)
                     .foregroundStyle(colors.textMuted)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
 
-                Spacer()
+                Spacer(minLength: 8)
 
                 Text(formatCompactDuration(ms: setMs))
                     .font(.system(size: 12))
                     .foregroundStyle(colors.textMuted)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             }
             .padding(.bottom, 8)
 
@@ -728,12 +760,16 @@ private struct TrackTableRow: View {
                 .font(.system(size: 15, weight: isPlaying ? .medium : .regular))
                 .foregroundStyle(isPlaying ? colors.accent : colors.textPrimary)
                 .lineLimit(1)
+                .truncationMode(.tail)
+                .layoutPriority(1)
 
             if isJamChart {
                 Text("JAM CHART")
                     .font(.system(size: 9, weight: .semibold))
                     .tracking(0.9)
                     .foregroundStyle(colors.accentTintText)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
                     .padding(.horizontal, 5)
                     .padding(.vertical, 1)
                     .overlay(
@@ -759,6 +795,8 @@ private struct TrackTableRow: View {
                     .font(.system(size: 9, weight: .semibold))
                     .tracking(1.1)
                     .foregroundStyle(Color(red: 0xF2 / 255.0, green: 0xA9 / 255.0, blue: 0x3B / 255.0))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             }
         }
     }
@@ -798,8 +836,9 @@ private struct TrackTableRow: View {
                 .frame(width: 26, alignment: .trailing)
 
             titleAndBadges
+                .layoutPriority(1)
 
-            Spacer()
+            Spacer(minLength: 0)
 
             // Duration
             Text(fmt(track.durationMs))
@@ -833,5 +872,12 @@ private struct TrackTableRow: View {
             }
         )
         .clickableRow(action: onTap)
+    }
+}
+
+private struct SetsContainerWidthKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = nextValue()
     }
 }

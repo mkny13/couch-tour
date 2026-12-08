@@ -13,6 +13,8 @@ struct TagBadge: View {
     var body: some View {
         let content = Text(tag.name)
             .font(.caption2.bold())
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
             .background(Color.secondary.opacity(0.18), in: RoundedRectangle(cornerRadius: 4))

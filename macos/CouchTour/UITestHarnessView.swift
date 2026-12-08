@@ -69,6 +69,8 @@ struct UITestHarnessView: View {
             ExternalRailHarnessView()
         } else if ProcessInfo.processInfo.environment["COUCHTOUR_UI_TEST_SCREEN"] == "show_tag" {
             ShowTagHarnessView()
+        } else if ProcessInfo.processInfo.environment["COUCHTOUR_UI_TEST_SCREEN"] == "show_detail_layout" {
+            ShowDetailLayoutHarnessView()
         } else {
             showsHarness
         }
@@ -491,5 +493,102 @@ private struct ShowTagHarnessView: View {
                 }
             }
         }
+    }
+}
+
+/// Deterministic multi-set show for narrow vs wide layout XCUITests (#990).
+private struct ShowDetailLayoutHarnessView: View {
+    @State private var isNarrow = true
+
+    private let fixtureShow = ShowSummary(
+        artist: PHISH,
+        date: "1995-12-31",
+        venue: "Madison Square Garden",
+        location: "New York, NY",
+        rating: 4.9,
+        tags: [Tag(name: "Lore", priority: 22)]
+    )
+
+    private var fixtureDetail: ShowDetail {
+        let tracks = [
+            PlayableTrack(
+                id: "uih-layout-1",
+                title: "You Enjoy Myself",
+                setName: "Set 1",
+                position: 1,
+                durationMs: 1_200_000,
+                url: "https://example.com/yem.mp3",
+                showDate: "1995-12-31",
+                venueName: "Madison Square Garden",
+                tags: [Tag(name: "Jamcharts", priority: 4)]
+            ),
+            PlayableTrack(
+                id: "uih-layout-2",
+                title: "Fluffhead -> Who Do? We Do! -> Clod -> Bundle of Joy",
+                setName: "Set 1",
+                position: 2,
+                durationMs: 930_000,
+                url: "https://example.com/fluffhead.mp3",
+                showDate: "1995-12-31",
+                venueName: "Madison Square Garden",
+                tags: []
+            ),
+            PlayableTrack(
+                id: "uih-layout-3",
+                title: "Tweezer",
+                setName: "Set 2",
+                position: 3,
+                durationMs: 1_040_000,
+                url: "https://example.com/tweezer.mp3",
+                showDate: "1995-12-31",
+                venueName: "Madison Square Garden",
+                tags: [Tag(name: "Jam", priority: 10)]
+            ),
+            PlayableTrack(
+                id: "uih-layout-4",
+                title: "Mike's Song -> I Am Hydrogen -> Weekapaug Groove",
+                setName: "Set 2",
+                position: 4,
+                durationMs: 1_110_000,
+                url: "https://example.com/mikes.mp3",
+                showDate: "1995-12-31",
+                venueName: "Madison Square Garden",
+                tags: []
+            ),
+            PlayableTrack(
+                id: "uih-layout-5",
+                title: "Slave to the Traffic Light",
+                setName: "Encore",
+                position: 5,
+                durationMs: 790_000,
+                url: "https://example.com/slave.mp3",
+                showDate: "1995-12-31",
+                venueName: "Madison Square Garden",
+                tags: [Tag(name: "Jam", priority: 8)]
+            ),
+        ]
+        return ShowDetail(summary: fixtureShow, tracks: tracks)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Button(isNarrow ? "Switch to Wide" : "Switch to Narrow") {
+                    isNarrow.toggle()
+                }
+                .accessibilityIdentifier("uih.show_detail_layout.toggle_width")
+                Spacer()
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 8)
+
+            ShowDetailView(
+                show: fixtureShow,
+                initialDetail: fixtureDetail,
+                tagCatalogOverride: []
+            )
+            .frame(width: isNarrow ? 550 : 1000, height: 760)
+        }
+        .frame(width: 1020, height: 820, alignment: .topLeading)
     }
 }
