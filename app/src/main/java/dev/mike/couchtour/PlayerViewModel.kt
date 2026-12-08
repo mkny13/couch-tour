@@ -83,6 +83,13 @@ data class PlayerState(
 internal fun PlayerState.isCurrentTrack(backend: Backend, trackId: String): Boolean =
     this.trackId == trackId && this.backend == backend.id
 
+/**
+ * Whether the player's current item is this M3U / archive.org entry (#971). External items carry
+ * no backend, so the queue key scopes the match; ids are per-source (`m3u:<hash>/<index>`).
+ */
+internal fun PlayerState.isCurrentExternalTrack(queueKey: String, trackId: String): Boolean =
+    this.queueKey == queueKey && this.trackId == trackId
+
 internal fun playerIsJamChart(extras: Bundle?): Boolean = extras?.getBoolean(Keys.IS_JAM_CHART, false) == true
 
 internal fun playerAudioFormat(isFlac: Boolean, youTubeMode: YouTubePlaybackMode?): String = when {
