@@ -45,9 +45,11 @@ smoke::die() {
   exit "$code"
 }
 
-# Verify that Couch Tour Beta is running and that the invoking process has Accessibility access.
-# Exits 2 with the exact remedy when either preflight check fails.
+# Verify that Couch Tour Beta is running, that the invoking process has Accessibility access,
+# and (when an expected release tag is provided) that the installed app's CFBundleShortVersionString
+# matches that tag's beta version. Exits 2 with the exact remedy when any preflight check fails.
 smoke::preflight_macos_beta() {
+  local expected_tag="${1:-}"
   local bundle_id="dev.mike.couchtour.mac.beta"
   local running=""
 
@@ -72,6 +74,34 @@ smoke::preflight_macos_beta() {
       smoke::die 2 "no Accessibility permission for $who. Grant it in System Settings -> Privacy & Security -> Accessibility (unattended runs: the process that runs /bin/bash ~/.couch-tour-smoke/run.sh)."
     fi
     smoke::die 2 "System Events probe of Couch Tour Beta failed (rc=$probe_rc): $probe_out"
+  fi
+
+  if [[ -n "$expected_tag" && "$expected_tag" != "dev" && ! "$expected_tag" =~ ^v[0-9]+(\.[0-9]+)*-[0-9]+-g[0-9a-f]+$ ]]; then
+    local clean_ver="${expected_tag#v}"
+    clean_ver="${clean_ver%-beta}"
+    local expected_version="${clean_ver}-beta"
+    local app_dir="${CCTV_SMOKE_MAC_APP_DIR:-/Applications/Couch Tour Beta.app}"
+    local plist_path="${app_dir}/Contents/Info.plist"
+
+    if [[ ! -r "$plist_path" ]]; then
+      smoke::die 2 "Couch Tour Beta Info.plist not found or unreadable at $plist_path (expected version $expected_version for tag $expected_tag)."
+    fi
+
+    local installed_version=""
+    installed_version="$(python3 -c '
+import plistlib, sys
+with open(sys.argv[1], "rb") as f:
+    data = plistlib.load(f)
+print(data.get("CFBundleShortVersionString", ""))
+' "$plist_path" 2>/dev/null)" || smoke::die 2 "Failed to read CFBundleShortVersionString from $plist_path (expected version $expected_version for tag $expected_tag)."
+
+    if [[ -z "$installed_version" ]]; then
+      smoke::die 2 "CFBundleShortVersionString is missing in $plist_path (expected version $expected_version for tag $expected_tag)."
+    fi
+
+    if [[ "$installed_version" != "$expected_version" ]]; then
+      smoke::die 2 "Couch Tour Beta version mismatch: installed $installed_version in $plist_path, expected $expected_version for tag $expected_tag. Install CouchTourBeta-${expected_tag}.zip or pass --allow-focus."
+    fi
   fi
 }
 
