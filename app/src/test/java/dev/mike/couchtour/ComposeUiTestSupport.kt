@@ -106,6 +106,8 @@ class ComposeUiRule {
             EXTERNAL_ROUTE,
             VENUE_ROUTE,
             "sync",
+            TAG_ROUTE,
+            TAGS_ROUTE,
         )
     }
 }
@@ -187,6 +189,7 @@ class CatalogServers(
     private fun resetCaches() {
         PhishInSource.resetCache()
         RelistenCatalogSource.resetCache()
+        TagCatalog.resetCache()
     }
 
     private fun byPath(prefix: String, bodies: Map<String, String>) = object : Dispatcher() {

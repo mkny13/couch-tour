@@ -357,6 +357,12 @@ fun App(
                     nav = nav,
                 )
             }
+            composable(TAG_ROUTE) { entry ->
+                TagScreen(entry.arguments?.getString("slug").orEmpty(), nav)
+            }
+            composable(TAGS_ROUTE) {
+                TagsIndexScreen(nav)
+            }
             composable("sync") { SyncScreen(vm, nav) }
             composable("scan") { ScanScreen(nav) }
         }

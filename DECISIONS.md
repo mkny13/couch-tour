@@ -842,3 +842,11 @@ Supersedes D8's "no offline downloads" only as far as this: an invisible cache w
 - Android sibling: the audio-cache sub-issue of #961 shares the D8 supersession; the Android specifics live in its own entry.
 
 **Tests:** `AudioCacheTests` (top 3 + current/next, quality choice, 14-day purge of an in-progress show, purge on finish / drop-out / track advance, no re-download of complete entries, sync-pulled row yields entries, `localURL` miss for missing/incomplete files).
+
+**D378 — Tag destination (`tag/{slug}`), tappable show/track tags, and Phish Tags index (#987, part of #986).**
+Tags on a phish.in show's header (`ShowHeader` / `RecordingHeader`) and track rows (`TrackRow` / `RecordingTrackRow`) open `TagScreen(slug)` instead of only filtering lists (D206).
+- **Two lists, not one:** phish.in tags are mostly track-level (only 7 of 22 have `shows_count > 0`), so `TagScreen` has Shows (`GET /api/v2/shows?tag_slug=&sort=date:desc&page=&per_page=50`) and Tracks (`GET /api/v2/tracks?tag_slug=&sort=date:desc&page=&per_page=50`) sections, hiding any empty section and opening on Shows when `shows_count > 0`, otherwise Tracks, with lazy paging on scroll. Row taps open the show without starting playback.
+- **Slug resolution:** Nested tag objects carry `name` without `slug`, so `TagCatalog` fetches `GET /api/v2/tags` once per session, caches it in memory, and resolves `name` case-insensitively to `slug`. Unresolvable tags (Relisten shows, client-side `deriveSyntheticTags` badges, or a failed `/tags` fetch) remain plain non-tappable badges.
+- **phish.in only & D206 preserved:** The "Tags" index entry on `ArtistScreen` and tappable show/track tag links appear only for phish.in Phish content (`TagsIndexScreen` carries the caption "Tags from phish.in" and groups tags by `group`). Filter badges in search results and show-list rows (`MainActivity.kt`'s `RowItem`) keep their D206 behavior.
+
+**Tests:** `TagShowsTest` (3 MockWebServer tests), `TagScreenUiTest` (8 Robolectric Compose UI tests).

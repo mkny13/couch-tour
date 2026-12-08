@@ -69,6 +69,9 @@ fun ShowScreen(date: String, vm: PlayerViewModel, nav: NavHostController) {
     val saved = loadOnce(date) { vm.progressFor(showQueueKey(date)) }
     val localRelease = loadOnce(date) { vm.externalReleaseDao.get(PHISH.key, date) }
     var addingToPlaylist by remember { mutableStateOf(false) }
+    // Ensure tag catalog is loaded so resolvable tags become tappable; observed via StateFlow.
+    val catalogTags by TagCatalog.tags.collectAsState()
+    LaunchedEffect(Unit) { TagCatalog.ensureLoaded() }
 
     Column(Modifier.fillMaxSize()) {
         Header(date, nav)
@@ -103,6 +106,8 @@ fun ShowScreen(date: String, vm: PlayerViewModel, nav: NavHostController) {
                     ShowHeader(
                         show = s,
                         trackCount = playable.size,
+                        nav = nav,
+                        catalogTags = catalogTags,
                         hasProgress = progress != null,
                         onResume = {
                             if (progress != null) {
@@ -122,7 +127,7 @@ fun ShowScreen(date: String, vm: PlayerViewModel, nav: NavHostController) {
                     }
                 }
                 tracksGroupedBySet(playable) { index, track ->
-                    TrackRow(track, index + 1, date, artUrl, vm) { vm.playShow(s, index, 0) }
+                    TrackRow(track, index + 1, date, artUrl, vm, nav, catalogTags) { vm.playShow(s, index, 0) }
                 }
             }
         }
@@ -148,6 +153,10 @@ fun RecordingScreen(
     nav: NavHostController,
 ) {
     val backend = Backend.from(backendId)
+    val catalogTags by TagCatalog.tags.collectAsState()
+    if (backend == Backend.PHISHIN) {
+        LaunchedEffect(Unit) { TagCatalog.ensureLoaded() }
+    }
     val loaded = loadOnce(Triple(artistId, date, recordingId)) {
         val source = sourceFor(backend ?: error("Unknown backend $backendId"))
         val artist = source.artists().firstOrNull { it.id == artistId } ?: error("Unknown artist $artistId")
@@ -209,6 +218,7 @@ fun RecordingScreen(
                         date = date,
                         vm = vm,
                         nav = nav,
+                        catalogTags = catalogTags,
                         hasProgress = progress != null,
                         isSaved = isSaved,
                         onResume = {
@@ -235,7 +245,7 @@ fun RecordingScreen(
                     }
                 }
                 groupedBySet(detail.tracks, { it.setName }, { it.id }, { it.durationMs }) { index, track ->
-                    RecordingTrackRow(track, index + 1, detail.summary.artist, date, detail.recording?.id, vm) { vm.playRecording(detail, index, 0) }
+                    RecordingTrackRow(track, index + 1, detail.summary.artist, date, detail.recording?.id, vm, nav, catalogTags) { vm.playRecording(detail, index, 0) }
                 }
             }
         }
@@ -250,6 +260,7 @@ private fun RecordingHeader(
     date: String,
     vm: PlayerViewModel,
     nav: NavHostController,
+    catalogTags: List<TagInfo> = emptyList(),
     hasProgress: Boolean = false,
     isSaved: Boolean = false,
     onResume: (() -> Unit)? = null,
@@ -459,7 +470,12 @@ private fun RecordingHeader(
                 modifier = Modifier.padding(bottom = 8.dp),
             ) {
                 items(headerTags.sortedByDescending { it.priority }) { tag ->
-                    TagBadge(tag)
+                    val slug = if (backendId == Backend.PHISHIN.id) TagCatalog.resolveTagSlug(tag.name, catalogTags) else null
+                    TagBadge(
+                        tag = tag,
+                        modifier = if (slug != null) Modifier.testTag(A11yTags.SHOW_LINK_TAG) else Modifier,
+                        onClick = slug?.let { s -> { nav.navigate(tagRoute(s)) } },
+                    )
                 }
             }
         }
@@ -674,6 +690,8 @@ private fun RecordingTrackRow(
     date: String,
     recordingId: String?,
     vm: PlayerViewModel,
+    nav: NavHostController,
+    catalogTags: List<TagInfo>,
     onClick: () -> Unit,
 ) {
     Row(
@@ -689,7 +707,12 @@ private fun RecordingTrackRow(
                     modifier = Modifier.padding(top = 2.dp),
                 ) {
                     track.tags.sortedByDescending { it.priority }.take(3).forEach { tag ->
-                        TagBadge(tag)
+                        val slug = if (artist.backend == Backend.PHISHIN) TagCatalog.resolveTagSlug(tag.name, catalogTags) else null
+                        TagBadge(
+                            tag = tag,
+                            modifier = if (slug != null) Modifier.testTag(A11yTags.SHOW_LINK_TAG) else Modifier,
+                            onClick = slug?.let { s -> { nav.navigate(tagRoute(s)) } },
+                        )
                     }
                 }
             }
@@ -726,6 +749,8 @@ private fun RecordingTrackRow(
 private fun ShowHeader(
     show: Show,
     trackCount: Int,
+    nav: NavHostController,
+    catalogTags: List<TagInfo>,
     hasProgress: Boolean = false,
     onResume: (() -> Unit)? = null,
     onAdd: (() -> Unit)? = null
@@ -917,7 +942,12 @@ private fun ShowHeader(
                 modifier = Modifier.padding(bottom = 8.dp),
             ) {
                 items(show.tags.sortedByDescending { it.priority }) { tag ->
-                    TagBadge(tag.toTagRef())
+                    val slug = TagCatalog.resolveTagSlug(tag.name, catalogTags)
+                    TagBadge(
+                        tag = tag.toTagRef(),
+                        modifier = if (slug != null) Modifier.testTag(A11yTags.SHOW_LINK_TAG) else Modifier,
+                        onClick = slug?.let { s -> { nav.navigate(tagRoute(s)) } },
+                    )
                 }
             }
         }
@@ -925,7 +955,16 @@ private fun ShowHeader(
 }
 
 @Composable
-private fun TrackRow(track: Track, number: Int, date: String, artUrl: String?, vm: PlayerViewModel, onClick: () -> Unit) {
+private fun TrackRow(
+    track: Track,
+    number: Int,
+    date: String,
+    artUrl: String?,
+    vm: PlayerViewModel,
+    nav: NavHostController,
+    catalogTags: List<TagInfo>,
+    onClick: () -> Unit,
+) {
     val ledger = LocalLedgerColors.current
     val playerState by vm.state.collectAsState()
     val isPlaying = playerState.isPlaying && playerState.showDate == date && playerState.trackIndex == number - 1
@@ -956,41 +995,57 @@ private fun TrackRow(track: Track, number: Int, date: String, artUrl: String?, v
                 modifier = Modifier.width(22.dp)
             )
             Spacer(modifier = Modifier.width(12.dp))
-            Row(
-                modifier = Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    track.title,
-                    fontSize = 15.sp,
-                    fontWeight = if (isCurrent) FontWeight.Medium else FontWeight.Normal,
-                    color = if (isCurrent) ledger.textHeadline else ledger.textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (isPlaying) {
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Text(
-                        "PLAYING",
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 0.8.sp,
-                        color = ledger.accentIcon
+                        track.title,
+                        fontSize = 15.sp,
+                        fontWeight = if (isCurrent) FontWeight.Medium else FontWeight.Normal,
+                        color = if (isCurrent) ledger.textHeadline else ledger.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-                }
-                if (track.tags.any { it.name.contains("jam", ignoreCase = true) }) {
-                    Box(
-                        modifier = Modifier
-                            .border(1.dp, Color(0x73B5ABFC), RoundedCornerShape(4.dp))
-                            .padding(horizontal = 5.dp, vertical = 1.dp)
-                    ) {
+                    if (isPlaying) {
                         Text(
-                            "JAM CHART",
+                            "PLAYING",
                             fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold,
                             letterSpacing = 0.8.sp,
-                            color = ledger.accentTintText
+                            color = ledger.accentIcon
                         )
+                    }
+                    if (track.tags.any { it.name.contains("jam", ignoreCase = true) }) {
+                        Box(
+                            modifier = Modifier
+                                .border(1.dp, Color(0x73B5ABFC), RoundedCornerShape(4.dp))
+                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                        ) {
+                            Text(
+                                "JAM CHART",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 0.8.sp,
+                                color = ledger.accentTintText
+                            )
+                        }
+                    }
+                }
+                if (track.tags.isNotEmpty()) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(top = 2.dp),
+                    ) {
+                        track.tags.sortedByDescending { it.priority }.take(3).forEach { tag ->
+                            val slug = TagCatalog.resolveTagSlug(tag.name, catalogTags)
+                            TagBadge(
+                                tag = tag.toTagRef(),
+                                modifier = if (slug != null) Modifier.testTag(A11yTags.SHOW_LINK_TAG) else Modifier,
+                                onClick = slug?.let { s -> { nav.navigate(tagRoute(s)) } },
+                            )
+                        }
                     }
                 }
             }
