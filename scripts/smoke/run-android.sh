@@ -1295,6 +1295,23 @@ android_clear_progress() {
   android::tap "$clear" || android_unavailable "cannot tap $clear"
 }
 
+android_sync_paired() {
+  android::dump >/dev/null || true
+  [[ "$(android::count "sync.now")" -gt 0 || "$(android::count "sync.unlink")" -gt 0 ]]
+}
+
+android_on_sync_screen() {
+  android::dump >/dev/null || true
+  [[ "$(android::count "sync.code_input")" -gt 0 || "$(android::count "sync.unlink")" -gt 0 ]]
+}
+
+android_open_sync_screen() {
+  android::tap "nav.settings" || android_unavailable "cannot tap nav.settings"
+  android::wait_for_tag "settings.sync.status" "$TIMEOUT" || android_unavailable "settings.sync.status not shown"
+  android::tap "settings.sync.status" || android_unavailable "cannot tap settings.sync.status"
+  smoke::poll "$TIMEOUT" android_on_sync_screen || android_unavailable "SyncScreen not shown"
+}
+
 android_sync_step() {
   local step="$1" key="${CCTV_SMOKE_SYNC_ARTIST_ANDROID:-}"
   # An installed-but-closed beta shows the launcher, so bring the app to the foreground first
@@ -1347,6 +1364,24 @@ android_sync_step() {
         android::to_library || true
       fi
       smoke::poll "$TIMEOUT" android::row_absent "$row" || exit "$SMOKE_STEP_TIMEOUT" ;;
+    pair-join)
+      local pair_code="${CCTV_SMOKE_PAIR_CODE:-}"
+      [[ -n "$pair_code" ]] || android_unavailable "CCTV_SMOKE_PAIR_CODE not set"
+      android_open_sync_screen
+      if [[ "$(android::count "sync.unlink")" -gt 0 ]]; then
+        android::tap "sync.unlink" || android_unavailable "cannot tap sync.unlink"
+        android::wait_for_tag "sync.code_input" "$TIMEOUT" || android_unavailable "sync.code_input not shown after unlink"
+      fi
+      android::tap "sync.code_input" || android_unavailable "cannot tap sync.code_input"
+      sleep 0.5
+      android::text "$pair_code"
+      sleep 0.5
+      android::dump >/dev/null || true
+      android::tap "sync.join" || android_unavailable "cannot tap sync.join"
+      smoke::poll "$TIMEOUT" android_sync_paired || exit "$SMOKE_STEP_TIMEOUT" ;;
+    pair-confirm)
+      android_open_sync_screen
+      smoke::poll "$TIMEOUT" android_sync_paired || exit "$SMOKE_STEP_TIMEOUT" ;;
     *) smoke::die 1 "Unknown --sync-step: $step" ;;
   esac
   exit 0

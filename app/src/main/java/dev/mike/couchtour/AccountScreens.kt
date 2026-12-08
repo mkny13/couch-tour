@@ -269,7 +269,7 @@ fun SyncScreen(vm: PlayerViewModel, nav: NavHostController) {
         }
 
         if (paired) {
-            RowItem("This device is paired", "Tap to unlink", null) {
+            RowItem("This device is paired", "Tap to unlink", null, modifier = Modifier.testTag(A11yTags.SYNC_UNLINK)) {
                 SyncSession.unlink()
                 SyncSession.clearError()
                 pairingResult = null
@@ -289,7 +289,8 @@ fun SyncScreen(vm: PlayerViewModel, nav: NavHostController) {
                 )
                 TextButton(
                     enabled = !syncing,
-                    onClick = { scope.launch { runCatching { SyncSession.sync(vm.progressDao) } } }
+                    onClick = { scope.launch { runCatching { SyncSession.sync(vm.progressDao) } } },
+                    modifier = Modifier.testTag(A11yTags.SYNC_NOW)
                 ) { Text(if (syncing) "Syncing…" else "Sync now") }
             }
         }
@@ -327,7 +328,7 @@ fun SyncScreen(vm: PlayerViewModel, nav: NavHostController) {
                 onValueChange = { claimCode = it.uppercase(); error = null },
                 label = { Text("Code") },
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag(A11yTags.SYNC_CODE_INPUT)
             )
             TextButton(
                 onClick = { nav.navigate("scan") },
@@ -351,7 +352,7 @@ fun SyncScreen(vm: PlayerViewModel, nav: NavHostController) {
                         busy = false
                     }
                 },
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag(A11yTags.SYNC_JOIN)
             ) { Text(if (busy) "Joining…" else "Join") }
         }
 

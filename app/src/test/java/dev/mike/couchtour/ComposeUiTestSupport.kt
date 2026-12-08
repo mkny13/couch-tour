@@ -105,6 +105,7 @@ class ComposeUiRule {
             "local-playlist/{id}",
             EXTERNAL_ROUTE,
             VENUE_ROUTE,
+            "sync",
         )
     }
 }

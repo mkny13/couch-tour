@@ -89,6 +89,14 @@ object A11yTags {
     // Mirror macOS's artist.period.row.<id> / shows.row.<date> so both runners walk Artists -> show.
     fun artistPeriodRow(periodId: String) = "artist.period.row.$periodId"
     fun showsRow(date: String) = "shows.row.$date"
+
+    // Sync pairing (#998).
+    const val SETTINGS_SYNC_ACTION = "settings.sync.action"
+    const val SETTINGS_SYNC_STATUS = "settings.sync.status"
+    const val SYNC_UNLINK = "sync.unlink"
+    const val SYNC_NOW = "sync.now"
+    const val SYNC_CODE_INPUT = "sync.code_input"
+    const val SYNC_JOIN = "sync.join"
 }
 
 /**

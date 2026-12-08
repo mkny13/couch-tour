@@ -96,4 +96,14 @@ class A11yTagsTest {
         assertEquals("home.section.discover.row.test3", A11yTags.homeDiscoverRow("test3"))
         assertEquals("favorites.row.test4", A11yTags.favoritesRow("test4"))
     }
+
+    @Test
+    fun `sync pairing tags match the expected identifiers`() {
+        assertEquals("settings.sync.action", A11yTags.SETTINGS_SYNC_ACTION)
+        assertEquals("settings.sync.status", A11yTags.SETTINGS_SYNC_STATUS)
+        assertEquals("sync.unlink", A11yTags.SYNC_UNLINK)
+        assertEquals("sync.now", A11yTags.SYNC_NOW)
+        assertEquals("sync.code_input", A11yTags.SYNC_CODE_INPUT)
+        assertEquals("sync.join", A11yTags.SYNC_JOIN)
+    }
 }
