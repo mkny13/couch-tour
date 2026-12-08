@@ -36,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.text.font.FontWeight
@@ -188,6 +189,7 @@ fun SettingsScreen(vm: PlayerViewModel, nav: NavHostController) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .clickable { nav.navigate("sync") }
                 .padding(horizontal = 20.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -208,7 +210,9 @@ fun SettingsScreen(vm: PlayerViewModel, nav: NavHostController) {
                     text = if (lastSyncedAt > 0) relativeTime(lastSyncedAt) else if (isPaired) "Ready" else "Unpaired",
                     fontSize = 12.sp,
                     color = ledger.textSubtle,
-                    modifier = Modifier.padding(top = 1.dp)
+                    modifier = Modifier
+                        .padding(top = 1.dp)
+                        .testTag(A11yTags.SETTINGS_SYNC_STATUS)
                 )
             }
             Text(
@@ -217,6 +221,7 @@ fun SettingsScreen(vm: PlayerViewModel, nav: NavHostController) {
                 fontWeight = FontWeight.Medium,
                 color = ledger.accentIcon,
                 modifier = Modifier
+                    .testTag(A11yTags.SETTINGS_SYNC_ACTION)
                     .clickable {
                         if (isPaired) {
                             scope.launch { SyncSession.sync(vm.progressDao) }
