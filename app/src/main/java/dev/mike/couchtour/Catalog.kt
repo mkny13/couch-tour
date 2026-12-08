@@ -181,6 +181,7 @@ fun List<PlaylistEntry>.filterByTitleIndexed(query: String): List<IndexedValue<P
 fun List<LocalPlaylistTrackEntity>.filterByTitleIndexed(query: String): List<IndexedValue<LocalPlaylistTrackEntity>> =
     withIndex().filter { query.isBlank() || it.value.title.contains(query.trim(), ignoreCase = true) }
 
+@Serializable
 enum class Backend(val id: String) {
     PHISHIN("phishin"),
     RELISTEN("relisten"),
@@ -195,6 +196,7 @@ enum class Backend(val id: String) {
     }
 }
 
+@Serializable
 data class ArtistRef(
     val backend: Backend,
     /** phish.in has one artist; on Relisten this is the artist's slug, e.g. "grateful-dead". */
@@ -242,6 +244,7 @@ data class ExternalRelease(
     val isHeuristic: Boolean = false,
 )
 
+@Serializable
 data class ShowSummary(
     val artist: ArtistRef,
     val date: String,
@@ -286,6 +289,7 @@ data class ShowSummary(
  * audience provenance — and each splits the music into its own tracks. That last part is why
  * a recording is part of a queue key and not a display detail.
  */
+@Serializable
 data class RecordingRef(
     val id: String,
     val label: String,
@@ -308,6 +312,7 @@ data class RecordingRef(
         get() = listOfNotNull(taper, lineage).any { it.contains("matrix", ignoreCase = true) }
 }
 
+@Serializable
 data class PlayableTrack(
     val id: String,
     val title: String,
@@ -329,6 +334,7 @@ data class PlayableTrack(
     val slug: String? = null,
 )
 
+@Serializable
 data class ShowDetail(
     val summary: ShowSummary,
     val recording: RecordingRef? = null,
