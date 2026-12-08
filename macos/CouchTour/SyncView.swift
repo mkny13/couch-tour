@@ -48,6 +48,7 @@ struct SyncView: View {
                     startPairing()
                 }
                 .disabled(busy)
+                .accessibilityIdentifier(AXIdentifiers.syncPair)
             }
 
             if !syncSession.paired {
@@ -95,6 +96,7 @@ struct SyncView: View {
             syncSession.clearError()
             pairingResult = nil
         }
+        .accessibilityIdentifier(AXIdentifiers.syncUnlink)
     }
     Section {
         HStack {
@@ -103,6 +105,7 @@ struct SyncView: View {
             Spacer()
             Button(syncSession.isSyncing ? "Syncing…" : "Sync now") { sync() }
                 .disabled(syncSession.isSyncing)
+                .accessibilityIdentifier(AXIdentifiers.syncSyncNow)
         }
     }
     }
@@ -114,6 +117,7 @@ struct SyncView: View {
             Text(result.code)
                 .font(.system(.largeTitle, design: .monospaced))
                 .bold()
+                .accessibilityIdentifier(AXIdentifiers.syncCode)
             Text("Expires in 10 minutes").foregroundStyle(.secondary)
             if let cgImage = qrCodeImage(result.code) {
                 Image(decorative: cgImage, scale: 1.0)
