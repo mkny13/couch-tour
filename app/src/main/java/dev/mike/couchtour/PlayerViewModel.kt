@@ -863,6 +863,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             progressDao.dismiss(progress.queueKey)
             withContext(Dispatchers.IO) { resumeCache.evict(progress.queueKey) }
+            AudioPrefetchWorker.enqueue(getApplication())
             SyncSession.requestDebouncedPush(progressDao)
         }
     }
@@ -872,6 +873,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             progressDao.clear(progress.queueKey, System.currentTimeMillis())
             withContext(Dispatchers.IO) { resumeCache.evict(progress.queueKey) }
+            AudioPrefetchWorker.enqueue(getApplication())
         }
     }
 
@@ -880,6 +882,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             progressDao.markFinished(progress.queueKey)
             withContext(Dispatchers.IO) { resumeCache.evict(progress.queueKey) }
+            AudioPrefetchWorker.enqueue(getApplication())
             SyncSession.requestDebouncedPush(progressDao)
         }
     }

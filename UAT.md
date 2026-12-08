@@ -310,3 +310,7 @@ Long-standing items that predate this sprint.
 ## Android restores Now Playing before the network (#962)
 
 - [ ] `uat-093` **Cold launch with Wi-Fi/airplane off restores Now Playing** (Android) — Play a show for a minute, pause, and force-stop the app. Turn Wi-Fi off / enable Airplane mode and cold-launch the app. Confirm Now Playing shows the last in-progress show at its saved track and position; tap Play and confirm audio starts (once the Android audio cache (issue 964) lands). Turn Wi-Fi back on, wait for sync, and confirm the position is not reset; check Settings → Diagnostics for `startup: now-playing ready in …ms (cache=hit)`.
+
+## Android bounded resume audio cache (#964)
+
+- [ ] `uat-094` **Resume plays from cache with airplane mode on** (Android) — Play a show on Wi-Fi, pause, force-stop, turn on airplane mode, relaunch, tap play → audio starts from cache. On cellular, confirm no prefetch traffic happens while streaming still works.
