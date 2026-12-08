@@ -41,6 +41,7 @@ All smoke test scripts and runners adhere to the following exit-code convention:
 | `track-like-external` | mac, android | none | liking an M3U fixture track in the player adds its Library row; unliking removes it (#960) |
 | `now-playing-restored-after-relaunch` | mac | none | after a relaunch the player rail still has the last track (#961) |
 | `favorite-show-heart` | mac, android | none | the show heart adds a Library favorite-show row; un-favoriting removes it (#917) |
+| `tag-browse` | mac, android | none | Phish show header tag (`show.link.tag`) opens `tag.screen` with at least one `tag.row.show` |
 | `track-like-syncs-mac-to-android` | sync (mac→android) | staging-group | an M3U track liked on the Mac appears in the Android Library (#960) |
 
 ---
@@ -241,6 +242,14 @@ round trip: an action on one client (`--sync-step <action>`), then an assertion 
 - **fixture**: `none` (needs the chosen Relisten show not to be a favorite already, else `SKIP`)
 - **steps**: Note the Library's favorite-show rows. Open a Relisten show (Artists → `moe.` → first `artist.period.row.*` → first `shows.row.*`), press `show.favorite`, go to Library, then undo: macOS opens the show from its new Library row and presses `show.favorite` again; Android goes Back to the show and taps it again.
 - **pass condition**: `show.favorite` switches state (macOS label `Favorite this show` ↔ `Remove from favorite shows`; Android text `Favorite` ↔ `Favorited`), a new `library.row.favorite-show-*` (macOS) / `library.row.fav_*` (Android) row appears, and the second press restores the original state.
+
+### `tag-browse`
+
+- **id**: `tag-browse`
+- **platforms**: `mac, android`
+- **fixture**: `none`
+- **steps**: Open a Phish show with a show-level tag: on Android, Artists → Phish → `Tags` (`tags.index`) → `SBD` (`tags.row`) → first `tag.row.show`; on macOS, Search `2024-08-14` → Shows tab (`search.tab.shows`) → `search.link.date` → `show.detail`. Tap/click the header tag (`show.link.tag`).
+- **pass condition**: Both `tag.screen` and at least one `tag.row.show` (`tag.row.show.*` on macOS) are present after the tap/click (#989).
 
 ### `track-like-syncs-mac-to-android`
 

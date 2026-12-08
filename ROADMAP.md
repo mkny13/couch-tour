@@ -129,7 +129,7 @@ flowchart LR
     subgraph NearTerm ["Phase 2 Remaining"]
         direction TB
         M1["macOS Audio Quality Control — shipped (#429, D318)"]
-        M2["Tag Browse UI: Show List — unbuilt, untracked (#67 closed)"]
+        M2["Tag Browse UI: Show & Track Lists — shipped (#986, #987, #988; D378)"]
     end
 
     subgraph LongTerm ["Phase 3: New Surfaces & Extended Ecosystem"]
@@ -174,7 +174,7 @@ Working prompts for this phase's batches: [docs/plans/phase-2-batch-prompts.md](
 |---|---|---|---|---|
 | **#141** | **Audio Quality Preference** | Turn the Settings "Audio quality" row into a real, persisted preference driving FLAC/MP3 selection. The capability already ships (D187, D189 — FLAC preferred, MP3 rewritten at Cast time); only the user-facing control is missing. | Android, macOS | Android shipped (D228: quality preference, gapless preload wiring, Crossfade row and DOWNLOADS & STORAGE section removed); #141 is closed (it was the Android issue) — macOS shipped in #429 (D318) |
 | **#65** | ~~Offline Downloads~~ | **Not planned** — closed 2026-09-05. Downloads are deliberately out of scope. The Settings "DOWNLOADS & STORAGE" section (dead "Downloaded shows" row and "Wi-Fi only downloads" toggle) is removed as part of #141. | — | Not planned |
-| **#67** | **Browse & Filter by Tag** | Expose browse views for tags returned by the search API (e.g. soundboard, guest appearances, bustouts). | Android, macOS | Search filter shipped (D206, verified `uat-004`); #67 is closed — the show-list interaction is unbuilt and **no open issue tracks it** |
+| **#67** | **Browse & Filter by Tag** | Expose browse views for tags returned by the search API (e.g. soundboard, guest appearances, bustouts). | Android, macOS | Shipped — search filter (D206, verified `uat-004`) plus tag destination, Phish Tags index, and tappable show/track tags (#986, #987, #988; D378) |
 | **#21** | **Trending & Momentum Browse** | Add recency-weighted sorting using Relisten's `momentum_score`, `trend_ratio`, and `hot_score` (48h / 7d / 30d windows). | Android, macOS | Shipped (D206, verified in UAT `uat-001`, `uat-002`) |
 | **#91** | **Sortable Search Results** | Sort Universal Search results by date or phish.in community like count instead of default API order. | Android, macOS | Shipped (D205, D210, verified in UAT `uat-011`) |
 | **#61** | **Multi-Level Catalog Cache** | Implement structured caching for years, shows, and venue metadata beyond the single in-memory artist list. | Android, macOS | Shipped (D207, verified in UAT `uat-014`, `uat-015`) |

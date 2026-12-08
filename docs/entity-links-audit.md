@@ -23,6 +23,8 @@ Every place a show date, artist or venue is rendered as `Text`, and whether it i
 | Show detail header | `ShowScreens.kt:~279` | artist | no | yes `show.link.artist` | |
 | Show detail header | `ShowScreens.kt:~300` | venue | no | yes `show.link.venue` | |
 | Show detail header | `ShowScreens.kt:~290` | date | no | no | It is the page the user is already on |
+| Show detail header | `ShowScreens.kt:~476,948` | tag | no | yes `show.link.tag` | Opens `TagScreen` for phish.in tags; search and show-list tag badges stay D206 filters |
+| Show detail track rows | `ShowScreens.kt:~713,1045` | tag | no | yes `show.link.tag` | Opens `TagScreen` for phish.in track tags (#987) |
 | History | `LibraryScreens.kt:462` | date, artist, venue | row-level tap | no | Rows are the shared string-based `RowItem`; needs structured link params. Follow-up |
 | Library: My Shows | `LibraryScreens.kt:~393` | date, venue | row-level tap | no | Same shared `RowItem`. Follow-up |
 | Library: My Tracks | `LibraryScreen.kt` | date, artist | row-level tap | no | Same shared `RowItem`. Follow-up |
@@ -56,6 +58,8 @@ the artist; the venue destination is `PlayerBarDestination.venue` → `Route.ven
 | Show detail header | `ShowDetailView.swift:~154` | artist | no | yes `show.link.artist` | |
 | Show detail header | `ShowDetailView.swift:~166` | venue | no | yes `show.link.venue` | |
 | Show detail header | `ShowDetailView.swift:~159` | date | no | no | It is the page the user is already on |
+| Show detail header | `ShowDetailView.swift:~591` | tag | no | yes `show.link.tag.<slug>` | Opens `TagView` for phish.in tags; search and show-list tag badges stay D206 filters |
+| Show detail track rows | `ShowDetailView.swift:~787` | tag | no | yes `show.link.tag.<slug>` | Opens `TagView` for phish.in track tags (#988) |
 | Show detail header | `ShowDetailView.swift:~205` | tour | no | no | No tour → period mapping in `ShowSummary`; follow-up |
 | Show detail breadcrumb bar | `ShowDetailView.swift:107-123` | artist, year, date | no | no | Duplicates the header directly below it; the toolbar breadcrumb (`Breadcrumb.swift`) already navigates |
 | Player bar | `PlayerRailView.swift:~128` | artist | no (identity block opened Now Playing) | yes `playerbar.link.artist` | |
