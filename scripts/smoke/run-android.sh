@@ -1269,6 +1269,100 @@ android_run_favorite_show_heart() {
   smoke::result "android" "$id" "PASS" "show.favorite on $show added a library.row.fav_* row that opens the show; un-favoriting from there restored state"
 }
 
+android_run_tag_browse() {
+  local id="tag-browse"
+  smoke::require_journeys_file "$id"
+  smoke::log "Executing journey $id..."
+
+  if [[ "$NO_INPUT" == "true" ]]; then
+    smoke::result "android" "$id" "SKIP" "--no-input active"
+    return 0
+  fi
+
+  android::tap "nav.home" 2>/dev/null || true
+  android::wait_for_tag "nav.home" "$TIMEOUT" || true
+
+  if ! android_scroll_to "home.browse-artists" "" up || ! android::tap "home.browse-artists"; then
+    android_screenshot "$id"
+    smoke::result "android" "$id" "FAIL" "home.browse-artists not found on Home"
+    return 0
+  fi
+
+  if ! android::wait_for_tag "artists.list" "$TIMEOUT"; then
+    if android::row_present "artists.retry"; then
+      android::tap "artists.retry"
+      android::wait_for_tag "artists.list" "$TIMEOUT" || true
+    fi
+  fi
+
+  if ! android::wait_for_tag "artists.list" 3; then
+    android_screenshot "$id"
+    smoke::result "android" "$id" "FAIL" "artists.list not present within ${TIMEOUT}s"
+    return 0
+  fi
+
+  if ! android_scroll_to "artists.row.phishin.phish" "artists.list" || ! android::tap "artists.row.phishin.phish"; then
+    android_screenshot "$id"
+    smoke::result "android" "$id" "FAIL" "artists.row.phishin.phish not found in artists.list"
+    return 0
+  fi
+
+  if ! android::wait_for_tag "artist.screen" "$TIMEOUT"; then
+    android_screenshot "$id"
+    smoke::result "android" "$id" "FAIL" "artist.screen not present after selecting Phish"
+    return 0
+  fi
+
+  if ! android_scroll_to "Tags" "" up || ! android::tap "Tags"; then
+    android_screenshot "$id"
+    smoke::result "android" "$id" "FAIL" "Tags entry not found on Phish artist.screen"
+    return 0
+  fi
+
+  if ! android::wait_for_tag "tags.index" "$TIMEOUT" || ! android::wait_for_tag "tags.row" "$TIMEOUT"; then
+    android_screenshot "$id"
+    smoke::result "android" "$id" "FAIL" "tags.index / tags.row not present"
+    return 0
+  fi
+
+  if ! android_scroll_to "SBD" || ! android::tap "SBD"; then
+    android_screenshot "$id"
+    smoke::result "android" "$id" "FAIL" "SBD row not found in tags.index"
+    return 0
+  fi
+
+  if ! android::wait_for_tag "tag.screen" "$TIMEOUT" || ! android::wait_for_tag "tag.row.show" "$TIMEOUT"; then
+    android_screenshot "$id"
+    smoke::result "android" "$id" "FAIL" "tag.screen / tag.row.show not present for SBD"
+    return 0
+  fi
+
+  if ! android::tap "tag.row.show"; then
+    android_screenshot "$id"
+    smoke::result "android" "$id" "FAIL" "could not tap first tag.row.show"
+    return 0
+  fi
+
+  if ! android::wait_for_tag "show.link.tag" "$TIMEOUT"; then
+    android_screenshot "$id"
+    smoke::result "android" "$id" "FAIL" "show.link.tag not present on show screen"
+    return 0
+  fi
+
+  if ! android::tap "show.link.tag"; then
+    android_screenshot "$id"
+    smoke::result "android" "$id" "FAIL" "could not tap show.link.tag"
+    return 0
+  fi
+
+  if android::wait_for_tag "tag.screen" "$TIMEOUT" && android::wait_for_tag "tag.row.show" "$TIMEOUT"; then
+    smoke::result "android" "$id" "PASS" "show.link.tag opened tag.screen with tag.row.show"
+  else
+    android_screenshot "$id"
+    smoke::result "android" "$id" "FAIL" "tag.screen or tag.row.show missing after tapping show.link.tag"
+  fi
+}
+
 # Sync steps (--sync-step), driven by sync-roundtrip.sh. Each step is one half of a cross-client
 # round trip: an action on this client, or an assertion that the other client's change arrived.
 # Exit 0 satisfied, 3 assertion timed out, 4 needed control/fixture unavailable.
@@ -1408,6 +1502,7 @@ ALL_JOURNEYS=(
   open-url-plays-external
   track-like-external
   favorite-show-heart
+  tag-browse
 )
 
 if [[ -n "$SYNC_STEP" ]]; then

@@ -1351,6 +1351,68 @@ mac_run_favorite_show_heart() {
   smoke::result "mac" "$id" "PASS" "show.favorite added a library.row.favorite-show-* row that opens the show; un-favoriting from there restored state"
 }
 
+mac_run_tag_browse() {
+  local id="tag-browse"
+  smoke::require_journeys_file "$id"
+  smoke::log "Executing journey $id..."
+
+  if [[ "$NO_INPUT" == "true" ]]; then
+    smoke::result "mac" "$id" "SKIP" "input disabled"
+    return 0
+  fi
+
+  mac::close_auxiliary_windows
+
+  if ! mac::click_retry "sidebar.nav.search"; then
+    mac_screenshot "$id"
+    smoke::result "mac" "$id" "FAIL" "could not click sidebar.nav.search"
+    return 0
+  fi
+
+  if ! mac::search_for "2024-08-14"; then
+    mac_screenshot "$id"
+    smoke::result "mac" "$id" "FAIL" "could not type 2024-08-14 into search.field"
+    return 0
+  fi
+
+  if ! mac::wait_for_id "search.tab.shows" "$TIMEOUT" "$DEEP" >/dev/null; then
+    mac_screenshot "$id"
+    smoke::result "mac" "$id" "FAIL" "search.tab.shows not present for 2024-08-14"
+    return 0
+  fi
+  mac::click "search.tab.shows" "$DEEP" || true
+
+  local date_link
+  date_link="$(mac::wait_for_id "search.link.date" "$TIMEOUT" "$DEEP" | head -n1 | cut -f1 || true)"
+  if [[ -z "$date_link" ]] || ! mac::click "$date_link" "$DEEP"; then
+    mac_screenshot "$id"
+    smoke::result "mac" "$id" "FAIL" "search.link.date not clickable for 2024-08-14"
+    return 0
+  fi
+
+  if ! mac::wait_for_id "show.detail" "$TIMEOUT" "$DEEP" >/dev/null; then
+    mac_screenshot "$id"
+    smoke::result "mac" "$id" "FAIL" "show.detail not present for 2024-08-14"
+    return 0
+  fi
+
+  local tag_link
+  tag_link="$(mac::wait_for_id "show.link.tag" "$TIMEOUT" "$DEEP" | head -n1 | cut -f1 || true)"
+  if [[ -z "$tag_link" ]] || ! mac::click "$tag_link" "$DEEP"; then
+    mac_screenshot "$id"
+    smoke::result "mac" "$id" "FAIL" "show.link.tag not clickable on 2024-08-14 show.detail"
+    return 0
+  fi
+
+  if mac::wait_for_id "tag.screen" "$TIMEOUT" "$DEEP" >/dev/null && \
+     mac::wait_for_id "tag.row.show" "$TIMEOUT" "$DEEP" >/dev/null; then
+    smoke::result "mac" "$id" "PASS" "$tag_link opened tag.screen with tag.row.show"
+  else
+    mac_screenshot "$id"
+    smoke::result "mac" "$id" "FAIL" "tag.screen or tag.row.show missing after clicking $tag_link"
+  fi
+}
+
 # Sync steps (--sync-step), driven by sync-roundtrip.sh. Each step is one half of a cross-client
 # round trip: an action on this client, or an assertion that the other client's change arrived.
 # Exit 0 satisfied, 3 assertion timed out, 4 needed control/fixture unavailable.
@@ -1535,6 +1597,7 @@ ALL_JOURNEYS=(
   track-like-external
   now-playing-restored-after-relaunch
   favorite-show-heart
+  tag-browse
 )
 
 if [[ -n "$SYNC_STEP" ]]; then
