@@ -1,15 +1,54 @@
 package dev.mike.couchtour
 
 import android.app.Application
-import android.util.Log
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
+/**
+ * Coordinates startup network ordering: non-essential startup loads (AppUpdater, Home
+ * discovery, launch sync pull, and VolumeLeveler measurement) await this gate until
+ * Now Playing restore finishes (or fails).
+ */
+class StartupGate(initiallyOpen: Boolean = false) {
+    private val _ready = MutableStateFlow(initiallyOpen)
+    val ready: StateFlow<Boolean> = _ready.asStateFlow()
+
+    @Volatile
+    private var deferred = CompletableDeferred<Unit>().apply {
+        if (initiallyOpen) complete(Unit)
+    }
+
+    suspend fun await() {
+        deferred.await()
+    }
+
+    fun complete() {
+        deferred.complete(Unit)
+        _ready.value = true
+    }
+
+    fun reset() {
+        deferred = CompletableDeferred()
+        _ready.value = false
+    }
+}
+
 class CouchTourApp : Application() {
+    val startupGate = StartupGate(initiallyOpen = false)
+    lateinit var resumeCache: ResumeCache
+        private set
+
     override fun onCreate() {
         super.onCreate()
+        instance = this
+        startupGate.reset()
+        resumeCache = ResumeCache(this)
         CrashCapture.install(this)
         DiagnosticsLog.init(this)
         detectPreviousCrash()
@@ -38,5 +77,19 @@ class CouchTourApp : Application() {
         return scope.launch(Dispatchers.IO) {
             CrashCapture.detectPreviousCrash()
         }
+    }
+
+    companion object {
+        @Volatile
+        internal var instance: CouchTourApp? = null
+            private set
+
+        private val openGate = StartupGate(initiallyOpen = true)
+
+        internal val startupGate: StartupGate
+            get() = instance?.startupGate ?: openGate
+
+        internal fun resumeCache(context: android.content.Context): ResumeCache =
+            instance?.resumeCache ?: ResumeCache(context.applicationContext)
     }
 }

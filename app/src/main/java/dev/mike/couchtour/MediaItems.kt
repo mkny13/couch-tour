@@ -18,6 +18,8 @@ import androidx.media3.common.MimeTypes
  * repeat it; [recordingTrackItems] is the one place that passes the real artist name in —
  * left at the default, every Dead show would scrobble as Phish.
  */
+import kotlinx.serialization.Serializable
+
 internal data class QueueInfo(
     val key: String?,
     val title: String,
@@ -359,6 +361,7 @@ internal fun recordingTrackItems(detail: ShowDetail): List<MediaItem> {
  * [PlayerViewModel]'s refetch (#12, D161), which is the only place that knows how to turn a
  * stored reference back into a URL for either backend.
  */
+@Serializable
 internal data class ResolvedLocalTrack(
     val id: String,
     val title: String,

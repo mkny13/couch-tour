@@ -22,6 +22,7 @@ class VolumeLeveler(
     private val scope: CoroutineScope,
     private val db: PhishInDb,
     private val measurer: LoudnessMeasurer,
+    private val startupGate: StartupGate? = null,
 ) {
     private var activeKey: String? = null
     private var measurement: Job? = null
@@ -55,6 +56,7 @@ class VolumeLeveler(
                 onGain(levelingGainDb(cached.lufs, cached.peakDb))
                 return@launch
             }
+            startupGate?.await()
             val result = measurer.measure(samples) ?: return@launch // stays at 0 dB, no cache write
             if (!isActive) return@launch
             runCatching {
