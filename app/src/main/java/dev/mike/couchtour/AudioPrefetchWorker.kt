@@ -105,16 +105,7 @@ class AudioPrefetchWorker(
                     val artist = RelistenCatalogSource.artists().firstOrNull { it.id == rec.artistSlug }
                         ?: ArtistRef(Backend.RELISTEN, rec.artistSlug, row.artist)
                     val rawShow = RelistenApi.show(artist.id, rec.date)
-                    resumeCache.putRecording(
-                        row.queueKey,
-                        ResumeCache.CachedRelistenShow(
-                            show = rawShow,
-                            artistId = artist.id,
-                            artistName = artist.name,
-                            hasSets = artist.hasSets,
-                            hasMultipleSources = artist.hasMultipleSources,
-                        ),
-                    )
+                    resumeCache.putRecording(row.queueKey, rawShow.toShowDetail(artist, rec.sourceId))
                 }
                 QueueKind.LOCAL_PLAYLIST, QueueKind.ARCHIVE, QueueKind.M3U, QueueKind.YOUTUBE -> Unit
             }

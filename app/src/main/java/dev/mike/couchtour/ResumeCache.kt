@@ -38,15 +38,6 @@ class ResumeCache(
     )
 
     @Serializable
-    data class CachedRelistenShow(
-        val show: RelistenShowWithSources,
-        val artistId: String,
-        val artistName: String,
-        val hasSets: Boolean = true,
-        val hasMultipleSources: Boolean = false,
-    )
-
-    @Serializable
     internal data class CachedLocalPlaylist(
         val name: String,
         val tracks: List<ResolvedLocalTrack>,
@@ -66,8 +57,8 @@ class ResumeCache(
         putPayload(queueKey, QueueKind.PLAYLIST) { json.encodeToString(playlist) }
     }
 
-    fun putRecording(queueKey: String, payload: CachedRelistenShow) {
-        putPayload(queueKey, QueueKind.RECORDING) { json.encodeToString(payload) }
+    fun putRecording(queueKey: String, detail: ShowDetail) {
+        putPayload(queueKey, QueueKind.RECORDING) { json.encodeToString(detail) }
     }
 
     internal fun putLocalPlaylist(queueKey: String, payload: CachedLocalPlaylist) {
@@ -80,8 +71,8 @@ class ResumeCache(
     fun getPlaylist(queueKey: String): Playlist? =
         getPayload(queueKey, QueueKind.PLAYLIST) { json.decodeFromString<Playlist>(it) }
 
-    fun getRecording(queueKey: String): CachedRelistenShow? =
-        getPayload(queueKey, QueueKind.RECORDING) { json.decodeFromString<CachedRelistenShow>(it) }
+    fun getRecording(queueKey: String): ShowDetail? =
+        getPayload(queueKey, QueueKind.RECORDING) { json.decodeFromString<ShowDetail>(it) }
 
     internal fun getLocalPlaylist(queueKey: String): CachedLocalPlaylist? =
         getPayload(queueKey, QueueKind.LOCAL_PLAYLIST) { json.decodeFromString<CachedLocalPlaylist>(it) }

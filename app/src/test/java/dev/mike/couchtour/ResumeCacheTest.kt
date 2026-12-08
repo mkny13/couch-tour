@@ -162,4 +162,56 @@ class ResumeCacheTest {
         assertNull(cache.getShow(archiveKey))
         assertNull(cache.getShow(m3uKey))
     }
+
+    @Test
+    fun `Relisten ShowDetail round-trips via putRecording and getRecording and skips non-recording keys`() {
+        val cache = ResumeCache(cacheDir, clock = { nowMs })
+        val artist = ArtistRef(
+            backend = Backend.RELISTEN,
+            id = "grateful-dead",
+            name = "Grateful Dead",
+            hasSets = true,
+            hasMultipleSources = true,
+        )
+        val recId = RecordingId("grateful-dead", "1977-05-08", "src-1")
+        val detail = ShowDetail(
+            summary = ShowSummary(
+                artist = artist,
+                date = "1977-05-08",
+                venue = "Barton Hall",
+                location = "Ithaca, NY",
+            ),
+            recording = RecordingRef(
+                id = "src-1",
+                label = "SBD",
+                isSoundboard = true,
+                hasFlac = true,
+            ),
+            tracks = listOf(
+                PlayableTrack(
+                    id = "t-1",
+                    title = "Scarlet Begonias",
+                    setName = "Set 2",
+                    position = 1,
+                    durationMs = 600_000L,
+                    url = "https://example.com/scarlet.mp3",
+                    flacUrl = "https://example.com/scarlet.flac",
+                    showDate = "1977-05-08",
+                    venueName = "Barton Hall",
+                    recordingId = recId,
+                ),
+            ),
+        )
+        val recKey = requireNotNull(detail.queueKey)
+
+        cache.putRecording(recKey, detail)
+        assertEquals(detail, cache.getRecording(recKey))
+
+        val showKey = showQueueKey("1997-11-17")
+        val ytKey = youtubeProgressKey("dQw4w9WgXcQ")
+        cache.putRecording(showKey, detail)
+        cache.putRecording(ytKey, detail)
+        assertNull(cache.getRecording(showKey))
+        assertNull(cache.getRecording(ytKey))
+    }
 }

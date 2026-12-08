@@ -1,5 +1,7 @@
 package dev.mike.couchtour
 
+import kotlinx.serialization.Serializable
+
 enum class QueueKind { SHOW, PLAYLIST, RECORDING, LOCAL_PLAYLIST, YOUTUBE, ARCHIVE, M3U }
 
 /**
@@ -31,6 +33,7 @@ data class QueueRef(val kind: QueueKind, val id: String) {
  * Grateful Dead show, and two tapes of one date split the music into different tracks. A key
  * without its source would resume a stored index against the wrong track list.
  */
+@Serializable
 data class RecordingId(val artistSlug: String, val date: String, val sourceId: String) {
     val id: String get() = "$artistSlug/$date/$sourceId"
 }

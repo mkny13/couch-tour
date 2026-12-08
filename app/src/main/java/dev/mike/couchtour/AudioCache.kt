@@ -306,20 +306,9 @@ class AudioCache internal constructor(
                     filterPlaybackTracks(playable, 0, skipFiller) { it.track.title }.items
                         .map { TrackUrls(it.track.mp3Url.orEmpty()) }
                 }
-                QueueKind.RECORDING -> {
-                    val rec = parseRecordingId(ref.id) ?: return null
-                    resumeCache.getRecording(queueKey)?.let { cached ->
-                        val artist = ArtistRef(
-                            backend = Backend.RELISTEN,
-                            id = cached.artistId,
-                            name = cached.artistName,
-                            hasSets = cached.hasSets,
-                            hasMultipleSources = cached.hasMultipleSources,
-                        )
-                        val playable = cached.show.toShowDetail(artist, rec.sourceId).tracks
-                        filterPlaybackTracks(playable, 0, skipFiller) { it.title }.items
-                            .map { TrackUrls(it.url, it.flacUrl) }
-                    }
+                QueueKind.RECORDING -> resumeCache.getRecording(queueKey)?.let { detail ->
+                    filterPlaybackTracks(detail.tracks, 0, skipFiller) { it.title }.items
+                        .map { TrackUrls(it.url, it.flacUrl) }
                 }
                 QueueKind.LOCAL_PLAYLIST -> resumeCache.getLocalPlaylist(queueKey)?.let { cached ->
                     filterPlaybackTracks(cached.tracks, 0, skipFiller) { it.title }.items

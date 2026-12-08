@@ -236,15 +236,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                     playCachedPlaylist = { playlist, idx, pos ->
                         playPlaylist(playlist, idx, pos, isResume = true, autoplay = false, fromCache = true)
                     },
-                    playCachedRecording = { cached, sourceId, idx, pos ->
-                        val artist = ArtistRef(
-                            backend = Backend.RELISTEN,
-                            id = cached.artistId,
-                            name = cached.artistName,
-                            hasSets = cached.hasSets,
-                            hasMultipleSources = cached.hasMultipleSources,
-                        )
-                        val detail = cached.show.toShowDetail(artist, sourceId)
+                    playCachedRecording = { detail, idx, pos ->
                         playRecording(detail, idx, pos, isResume = true, autoplay = false, fromCache = true)
                     },
                     playCachedLocalPlaylist = { playlistId, cached, idx, pos ->
@@ -544,6 +536,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         activeShowSummary = detail.summary
         _postShowPrompt.value = null
         lastResolvedEndedShowDate = null
+        if (!fromCache) {
+            detail.queueKey?.let { key ->
+                viewModelScope.launch(Dispatchers.IO) { resumeCache.putRecording(key, detail) }
+            }
+        }
         val filtered = filterPlaybackTracks(detail.tracks, startIndex, PlaybackSettings.skipFiller.value) { it.title }
         val summary = detail.summary
         val info = QueueInfo(
@@ -795,19 +792,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 // The stored source id, not the current default tape — resuming
                 // must reopen the exact tape the position was recorded against.
                 val rawShow = RelistenApi.show(artist.id, rec.date)
-                viewModelScope.launch(Dispatchers.IO) {
-                    resumeCache.putRecording(
-                        progress.queueKey,
-                        ResumeCache.CachedRelistenShow(
-                            show = rawShow,
-                            artistId = artist.id,
-                            artistName = artist.name,
-                            hasSets = artist.hasSets,
-                            hasMultipleSources = artist.hasMultipleSources,
-                        ),
-                    )
-                }
-                playRecording(rawShow.toShowDetail(artist, rec.sourceId), index, position, isResume = true, autoplay = autoplay, fromCache = true)
+                playRecording(rawShow.toShowDetail(artist, rec.sourceId), index, position, isResume = true, autoplay = autoplay)
             }
             QueueKind.LOCAL_PLAYLIST -> start(localPlaylistItems(ref.id), index, position, isResume = true, autoplay = autoplay)
             QueueKind.ARCHIVE, QueueKind.M3U -> {

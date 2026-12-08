@@ -21,7 +21,7 @@ object StartupRestore {
         publishPlaceholder: (Progress) -> Unit,
         playCachedShow: (Show, Int, Long) -> Unit,
         playCachedPlaylist: (Playlist, Int, Long) -> Unit = { _, _, _ -> },
-        playCachedRecording: (ResumeCache.CachedRelistenShow, String, Int, Long) -> Unit = { _, _, _, _ -> },
+        playCachedRecording: (ShowDetail, Int, Long) -> Unit = { _, _, _ -> },
         playCachedLocalPlaylist: (String, ResumeCache.CachedLocalPlaylist, Int, Long) -> Unit = { _, _, _, _ -> },
         loadFromNetwork: suspend (Progress, QueueRef, Int, Long) -> Unit,
         uptimeMs: () -> Long = { SystemClock.uptimeMillis() },
@@ -48,11 +48,8 @@ object StartupRestore {
                     QueueKind.PLAYLIST -> resumeCache.getPlaylist(progress.queueKey)?.let { playlist ->
                         { playCachedPlaylist(playlist, index, positionMs) }
                     }
-                    QueueKind.RECORDING -> resumeCache.getRecording(progress.queueKey)?.let { cached ->
-                        val rec = parseRecordingId(ref.id)
-                        if (rec != null) {
-                            { playCachedRecording(cached, rec.sourceId, index, positionMs) }
-                        } else null
+                    QueueKind.RECORDING -> resumeCache.getRecording(progress.queueKey)?.let { detail ->
+                        { playCachedRecording(detail, index, positionMs) }
                     }
                     QueueKind.LOCAL_PLAYLIST -> resumeCache.getLocalPlaylist(progress.queueKey)?.let { cached ->
                         { playCachedLocalPlaylist(ref.id, cached, index, positionMs) }

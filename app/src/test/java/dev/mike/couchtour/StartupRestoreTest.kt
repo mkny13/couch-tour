@@ -267,4 +267,111 @@ class StartupRestoreTest {
 
         assertTrue(gate.ready.value)
     }
+
+    private fun sampleRelistenDetail(): ShowDetail {
+        val artist = ArtistRef(
+            backend = Backend.RELISTEN,
+            id = "grateful-dead",
+            name = "Grateful Dead",
+            hasSets = true,
+            hasMultipleSources = true,
+        )
+        val recId = RecordingId("grateful-dead", "1977-05-08", "src-1")
+        return ShowDetail(
+            summary = ShowSummary(
+                artist = artist,
+                date = "1977-05-08",
+                venue = "Barton Hall",
+                location = "Ithaca, NY",
+            ),
+            recording = RecordingRef(
+                id = "src-1",
+                label = "SBD",
+                isSoundboard = true,
+            ),
+            tracks = listOf(
+                PlayableTrack(
+                    id = "t-1",
+                    title = "Scarlet Begonias",
+                    setName = "Set 2",
+                    position = 1,
+                    durationMs = 600_000L,
+                    url = "https://example.com/scarlet.mp3",
+                    showDate = "1977-05-08",
+                    venueName = "Barton Hall",
+                    recordingId = recId,
+                ),
+                PlayableTrack(
+                    id = "t-2",
+                    title = "Fire on the Mountain",
+                    setName = "Set 2",
+                    position = 2,
+                    durationMs = 700_000L,
+                    url = "https://example.com/fire.mp3",
+                    showDate = "1977-05-08",
+                    venueName = "Barton Hall",
+                    recordingId = recId,
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun `playRecording caches ShowDetail and StartupRestore restores with zero network requests`() = runBlocking {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = MockResponse().setResponseCode(500)
+        }
+        val detail = sampleRelistenDetail()
+        val key = requireNotNull(detail.queueKey)
+
+        val playVm = PlayerViewModel(app)
+        val playPlayer = FakePlayer()
+        playVm.attachForTest(playPlayer)
+        playVm.playRecording(detail, startIndex = 0, startPositionMs = 0L)
+
+        // Allow Dispatchers.IO cache write to finish
+        val deadline = System.currentTimeMillis() + 3_000L
+        while (playVm.resumeCache.getRecording(key) == null && System.currentTimeMillis() < deadline) {
+            kotlinx.coroutines.delay(25L)
+        }
+
+        val saved = Progress(
+            queueKey = key,
+            title = "1977-05-08",
+            subtitle = "Barton Hall · Ithaca, NY",
+            artUrl = null,
+            trackIndex = 1,
+            positionMs = 45_000L,
+            trackTitle = "Fire on the Mountain",
+            updatedAt = 5_000L,
+            artist = "Grateful Dead",
+        )
+        dao.put(saved)
+
+        val restoreVm = PlayerViewModel(app)
+        val restorePlayer = FakePlayer()
+        restoreVm.attachForTest(restorePlayer)
+
+        StartupRestore.restoreNowPlaying(
+            progressDao = dao,
+            resumeCache = playVm.resumeCache,
+            startupGate = gate,
+            player = restorePlayer,
+            publishPlaceholder = { restoreVm.publishPlaceholder(it) },
+            playCachedShow = { _, _, _ -> error("unexpected show") },
+            playCachedRecording = { cachedDetail, idx, pos ->
+                restoreVm.playRecording(cachedDetail, idx, pos, isResume = true, autoplay = false, fromCache = true)
+            },
+            loadFromNetwork = { _, _, _, _ -> error("should not hit network on cache hit") },
+        )
+
+        assertTrue(gate.ready.value)
+        assertEquals(0, server.requestCount)
+        assertEquals(2, restorePlayer.items.size)
+        assertEquals(1, restorePlayer.index)
+        assertEquals(45_000L, restorePlayer.requestedPositionMs)
+        assertFalse(restorePlayer.playWhenReady)
+        DiagnosticsLog.flush()
+        assertTrue(DiagnosticsLog.tailLines(50).any { it.contains("startup: now-playing ready") && it.contains("cache=hit") })
+    }
 }
