@@ -21,6 +21,7 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaLibraryService.LibraryParams
@@ -287,7 +288,10 @@ class PlaybackService : MediaLibraryService() {
                 .setAudioProcessors(arrayOf<AudioProcessor>(levelingProcessor))
                 .build()
         }
+        val mediaSourceFactory = DefaultMediaSourceFactory(this)
+            .setDataSourceFactory(AudioCache.get(this).dataSourceFactory(this))
         return ExoPlayer.Builder(this, renderersFactory)
+            .setMediaSourceFactory(mediaSourceFactory)
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -316,7 +320,7 @@ class PlaybackService : MediaLibraryService() {
     private fun startProgressSaver() {
         // ...and on a slow tick while playing, so a crash or swipe-away loses at most 5s.
         scope.launch {
-            runWhilePlaying(playingFlag, 5_000) { saveNow() }
+            runWhilePlaying(playingFlag, 5_000) { saveNow(enqueuePrefetch = false) }
         }
     }
 
@@ -327,7 +331,7 @@ class PlaybackService : MediaLibraryService() {
         private var justChangedTracks = false
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            saveNow()
+            saveNow(enqueuePrefetch = !isPlaying)
             updatePlayingFlag()
             SyncSession.requestDebouncedPush(progressDao())
             if (wasPlaying && !isPlaying) {
@@ -359,7 +363,7 @@ class PlaybackService : MediaLibraryService() {
                 }
             }
 
-            saveNow()
+            saveNow(enqueuePrefetch = true)
             SyncSession.requestDebouncedPush(progressDao())
             updateLeveling(item)
         }
@@ -382,7 +386,7 @@ class PlaybackService : MediaLibraryService() {
                 "playWhenReady" to session?.player?.playWhenReady
             )
             if (state == Player.STATE_READY || state == Player.STATE_ENDED) {
-                saveNow()
+                saveNow(enqueuePrefetch = state == Player.STATE_ENDED)
                 SyncSession.requestDebouncedPush(progressDao())
             }
         }
@@ -506,7 +510,8 @@ class PlaybackService : MediaLibraryService() {
         )
     }
 
-    private fun saveNow() {
+    @androidx.annotation.VisibleForTesting
+    internal fun saveNow(enqueuePrefetch: Boolean = false) {
         val player = session?.player ?: return
         snapshot(player)?.let { handoff = it }
         val item = player.currentMediaItem ?: return
@@ -565,6 +570,9 @@ class PlaybackService : MediaLibraryService() {
                 cache.evict(progress.queueKey)
             } else {
                 cache.prune(dao)
+            }
+            if (enqueuePrefetch) {
+                AudioPrefetchWorker.enqueue(applicationContext)
             }
         }
         val trackId = extras.getString(Keys.TRACK_ID) ?: item.mediaId
@@ -845,7 +853,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
-        saveNow()
+        saveNow(enqueuePrefetch = true)
         abandonAudioFocus()
         castPlayer?.run {
             setSessionAvailabilityListener(null)

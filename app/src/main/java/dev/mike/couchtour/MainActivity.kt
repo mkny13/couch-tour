@@ -147,6 +147,7 @@ class MainActivity : ComponentActivity() {
             lifecycleScope.launch(Dispatchers.IO) {
                 try {
                     CouchTourApp.startupGate.await()
+                    AudioPrefetchWorker.enqueue(this@MainActivity)
                     SyncSession.sync(PhishInDb.get(this@MainActivity).progressDao())
                 } catch (e: Exception) {
                     android.util.Log.w("Sync", "Launch sync failed; the periodic job will retry", e)
@@ -190,10 +191,17 @@ fun App(
     }
 
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
     DisposableEffect(lifecycleOwner, vm) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-            if (event == androidx.lifecycle.Lifecycle.Event.ON_START) {
-                vm.onForeground()
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_START -> vm.onForeground()
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> {
+                    if (CouchTourApp.startupGate.ready.value) {
+                        AudioPrefetchWorker.enqueue(appContext)
+                    }
+                }
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
