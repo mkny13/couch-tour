@@ -22,6 +22,7 @@ APP_NAME="Couch Tour Beta"
 RUN_JOURNEYS=()
 SYNC_STEP=""
 TAG=""
+TAG_EXPLICIT="false"
 OUT_FILE=""
 NO_INPUT="false"
 TIMEOUT=20
@@ -62,6 +63,7 @@ while [[ $# -gt 0 ]]; do
         smoke::die 1 "--tag requires a tag argument"
       fi
       TAG="$2"
+      TAG_EXPLICIT="true"
       shift 2
       ;;
     --out)
@@ -110,9 +112,14 @@ fi
 # -----------------------------------------------------------------------------
 # Preflight
 # -----------------------------------------------------------------------------
-# Verify that Couch Tour Beta is running and that Accessibility access is granted.
-# Exits 2 if the beta app is not running or if permissions are missing.
-smoke::preflight_macos_beta
+# Verify that Couch Tour Beta is running, that Accessibility access is granted,
+# and that the installed beta version matches the tag under test.
+# Exits 2 if any preflight check fails.
+PREFLIGHT_TAG=""
+if [[ "$TAG_EXPLICIT" == "true" || "$TAG" =~ ^v[0-9]+(\.[0-9]+)*(-beta)?$ ]]; then
+  PREFLIGHT_TAG="$TAG"
+fi
+smoke::preflight_macos_beta "$PREFLIGHT_TAG"
 
 # Rows nested in List/ScrollView content sit deeper than the default walk depth.
 DEEP=14
