@@ -68,6 +68,14 @@ object A11yTags {
     const val VENUE_PARTIAL_NOTE = "venue.partial-note"
     fun venueRow(artistKey: String, date: String) = "venue.row.$artistKey.$date"
 
+    // Tag destination & index (#987).
+    const val TAG_SCREEN = "tag.screen"
+    const val TAG_ROW_SHOW = "tag.row.show"
+    const val TAG_ROW_TRACK = "tag.row.track"
+    const val TAGS_INDEX = "tags.index"
+    const val TAGS_ROW = "tags.row"
+    const val SHOW_LINK_TAG = "show.link.tag"
+
     // archive.org / M3U sources (#881).
     const val LIBRARY_OPEN_URL = "library.open-url"
     const val OPEN_URL_FIELD = "open-url.field"

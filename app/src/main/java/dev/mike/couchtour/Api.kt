@@ -45,6 +45,18 @@ data class Tag(
     val notes: String? = null,
 )
 
+/** One entry of phish.in's `/tags` catalog; [slug] is what `/shows?tag_slug=` and `/tracks?tag_slug=` filter on. */
+@Serializable
+data class TagInfo(
+    val slug: String,
+    val name: String,
+    val description: String? = null,
+    val priority: Int = 0,
+    @SerialName("shows_count") val showsCount: Int = 0,
+    @SerialName("tracks_count") val tracksCount: Int = 0,
+    val group: String? = null,
+)
+
 @Serializable
 data class Show(
     val date: String,
@@ -165,12 +177,24 @@ data class SearchResults(
 internal data class ShowsPage(
     val shows: List<Show> = emptyList(),
     @SerialName("total_entries") val totalEntries: Int = 0,
+    @SerialName("total_pages") val totalPages: Int = 1,
+    @SerialName("current_page") val currentPage: Int = 1,
 )
 
 @Serializable
-private data class TracksPage(
+internal data class TracksPage(
     val tracks: List<Track> = emptyList(),
     @SerialName("total_entries") val totalEntries: Int = 0,
+    @SerialName("total_pages") val totalPages: Int = 1,
+    @SerialName("current_page") val currentPage: Int = 1,
+)
+
+@Serializable
+internal data class TagsPage(
+    val tags: List<TagInfo> = emptyList(),
+    @SerialName("total_entries") val totalEntries: Int = 0,
+    @SerialName("total_pages") val totalPages: Int = 1,
+    @SerialName("current_page") val currentPage: Int = 1,
 )
 
 @Serializable
@@ -279,6 +303,35 @@ object PhishInApi {
             .addQueryParameter("per_page", "1000")
             .build()
         return json.decodeFromString<ShowsPage>(get(url)).shows
+    }
+
+    internal suspend fun tags(page: Int = 1, perPage: Int = 100): TagsPage {
+        val url = path("tags")
+            .addQueryParameter("page", page.toString())
+            .addQueryParameter("per_page", perPage.toString())
+            .build()
+        return json.decodeFromString<TagsPage>(get(url))
+    }
+
+    internal suspend fun showsForTag(tagSlug: String, page: Int = 1, perPage: Int = 50): ShowsPage {
+        val url = path("shows")
+            .addQueryParameter("tag_slug", tagSlug)
+            .addQueryParameter("audio_status", "complete_or_partial")
+            .addQueryParameter("sort", "date:desc")
+            .addQueryParameter("page", page.toString())
+            .addQueryParameter("per_page", perPage.toString())
+            .build()
+        return json.decodeFromString<ShowsPage>(get(url))
+    }
+
+    internal suspend fun tracksForTag(tagSlug: String, page: Int = 1, perPage: Int = 50): TracksPage {
+        val url = path("tracks")
+            .addQueryParameter("tag_slug", tagSlug)
+            .addQueryParameter("sort", "date:desc")
+            .addQueryParameter("page", page.toString())
+            .addQueryParameter("per_page", perPage.toString())
+            .build()
+        return json.decodeFromString<TracksPage>(get(url))
     }
 
     suspend fun show(date: String): Show =
