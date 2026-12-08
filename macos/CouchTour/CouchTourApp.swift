@@ -175,6 +175,7 @@ struct CouchTourApp: App {
                 SyncView(syncSession: appModel.syncSession, sync: { appModel.syncNow() })
                     .tabItem { Label("Sync", systemImage: "arrow.triangle.2.circlepath") }
                     .tag(SettingsTab.sync)
+                    .accessibilityIdentifier(AXIdentifiers.settingsTabSync)
             }
             .frame(width: 450)
             .accessibilityIdentifier(AXIdentifiers.settingsScreen)

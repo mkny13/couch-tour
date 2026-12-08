@@ -114,12 +114,19 @@ public enum AXIdentifiers {
     public static let searchTabPlaylists = "search.tab.playlists"
 
     // Settings diagnostics viewer
+    public static let settingsTabSync = "settings.tab.sync"
     public static let settingsDiagnosticsOpen = "settings.diagnostics.open"
     public static let settingsDiagnosticsSummary = "settings.diagnostics.summary"
     public static let settingsDiagnosticsLog = "settings.diagnostics.log"
     public static let settingsDiagnosticsCopy = "settings.diagnostics.copy"
     public static let settingsDiagnosticsClear = "settings.diagnostics.clear"
     public static let settingsDiagnosticsDone = "settings.diagnostics.done"
+
+    // Sync (#997)
+    public static let syncPair = "sync.pair"
+    public static let syncCode = "sync.code"
+    public static let syncUnlink = "sync.unlink"
+    public static let syncSyncNow = "sync.sync_now"
 
     // Jam Chart
     public static let jamChartNote = "jam_chart.note"

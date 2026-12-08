@@ -1360,6 +1360,69 @@ mac::row_absent() { [[ -z "$(mac::ax_query "$1" "$DEEP")" ]]; }
 
 mac_unavailable() { smoke::log "sync step unavailable: $*"; exit "$SMOKE_STEP_UNAVAILABLE"; }
 
+mac::select_settings_sync_tab() {
+  mac::focus
+  osascript -l JavaScript - "$BUNDLE_ID" "$APP_NAME" << 'JXA' >/dev/null 2>&1 || true
+function run(argv) {
+    var bundleId = argv[0], appName = argv[1];
+    var se = Application("System Events");
+    var procs = se.applicationProcesses();
+    var proc = null;
+    for (var i = 0; i < procs.length; i++) {
+        try {
+            if (procs[i].bundleIdentifier() === bundleId || procs[i].name() === appName) { proc = procs[i]; break; }
+        } catch (e) {}
+    }
+    if (!proc) return;
+    var wins = proc.windows();
+    function clickSync(list) {
+        for (var j = 0; j < list.length; j++) {
+            try {
+                var t = ""; try { t = list[j].title(); } catch (e) {}
+                var n = ""; try { n = list[j].name(); } catch (e) {}
+                var d = ""; try { d = list[j].description(); } catch (e) {}
+                if (t === "Sync" || n === "Sync" || d === "Sync") { list[j].click(); return true; }
+            } catch (e) {}
+        }
+        return false;
+    }
+    for (var i = 0; i < wins.length; i++) {
+        var w = wins[i];
+        try {
+            var tbs = w.toolbars();
+            for (var k = 0; k < tbs.length; k++) {
+                if (clickSync(tbs[k].buttons()) || clickSync(tbs[k].radioButtons())) return;
+                var gs = tbs[k].groups();
+                for (var g = 0; g < gs.length; g++) {
+                    if (clickSync(gs[g].buttons()) || clickSync(gs[g].radioButtons())) return;
+                }
+            }
+            var tgs = w.tabGroups();
+            for (var k = 0; k < tgs.length; k++) {
+                if (clickSync(tgs[k].radioButtons()) || clickSync(tgs[k].buttons())) return;
+            }
+            if (clickSync(w.radioButtons()) || clickSync(w.buttons())) return;
+        } catch (e) {}
+    }
+}
+JXA
+}
+
+mac_open_settings_sync() {
+  if [[ -z "$(mac::ax_query "settings.tab.sync" "$DEEP" "" first)" ]]; then
+    mac::click_retry "sidebar.nav.settings" || mac_unavailable "cannot click sidebar.nav.settings"
+    mac::wait_for_id "settings.screen" "$TIMEOUT" "$DEEP" >/dev/null || mac_unavailable "settings.screen not shown"
+    if [[ -z "$(mac::ax_query "settings.tab.sync" "$DEEP" "" first)" ]]; then
+      mac::select_settings_sync_tab
+    fi
+    mac::wait_for_id "settings.tab.sync" "$TIMEOUT" "$DEEP" >/dev/null || mac_unavailable "settings.tab.sync not shown"
+  fi
+}
+
+mac_sync_paired() {
+  [[ -n "$(mac::ax_query "sync.unlink" "$DEEP" "" first)" || -n "$(mac::ax_query "sync.sync_now" "$DEEP" "" first)" ]]
+}
+
 # The only Mac favorite toggle is the star on the artist's row in the Artists list
 # (artists.favorite.<backend>.<id>); the artist screen and sidebar rows have none.
 mac_toggle_favorite() {
@@ -1431,6 +1494,21 @@ mac_sync_step() {
     like-present)
       mac_like_rows >/dev/null
       smoke::poll "$TIMEOUT" mac::count_differs "library.row.liked-m3u:${SMOKE_M3U_HASH}" 0 || exit "$SMOKE_STEP_TIMEOUT" ;;
+    pair-start)
+      mac_open_settings_sync
+      if [[ -n "$(mac::ax_query "sync.unlink" "$DEEP" "" first)" ]]; then
+        mac::click "sync.unlink" "$DEEP" || mac_unavailable "cannot click sync.unlink"
+        smoke::poll "$TIMEOUT" mac::row_absent "sync.unlink" || mac_unavailable "sync.unlink did not clear"
+      fi
+      mac::click "sync.pair" "$DEEP" || mac_unavailable "cannot click sync.pair"
+      mac::wait_for_id "sync.code" "$TIMEOUT" "$DEEP" >/dev/null || mac_unavailable "sync.code not shown"
+      local code
+      code="$(mac::ax_query "sync.code" "$DEEP" "" first | cut -f3)"
+      [[ -n "$code" ]] || mac_unavailable "sync.code is empty"
+      printf '%s\n' "$code" ;;
+    pair-confirm)
+      mac_open_settings_sync
+      smoke::poll "$TIMEOUT" mac_sync_paired || exit "$SMOKE_STEP_TIMEOUT" ;;
     *) smoke::die 1 "Unknown --sync-step: $step" ;;
   esac
   exit 0
