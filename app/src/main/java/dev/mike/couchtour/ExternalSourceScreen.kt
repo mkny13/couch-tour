@@ -1,6 +1,7 @@
 package dev.mike.couchtour
 
 import android.net.Uri
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -30,6 +31,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -187,6 +189,8 @@ fun ExternalSourceScreen(ref: ExternalSourceRef, vm: PlayerViewModel, nav: NavHo
 private fun ExternalTrackList(ref: ExternalSourceRef, data: LoadedExternal, saved: Boolean, key: String, vm: PlayerViewModel) {
     // A Listening row routes here, so resuming has to happen on this screen.
     val progress = loadOnce(key) { vm.progressFor(key) }.value?.getOrNull()?.takeIf { !it.finished }
+    val playerState by vm.state.collectAsState()
+    val ledger = LocalLedgerColors.current
     val layout = remember(data.tracks) { classifyExternalTitles(data.tracks.map { it.title }) }
     LazyColumn(Modifier.fillMaxSize()) {
         item {
@@ -247,10 +251,14 @@ private fun ExternalTrackList(ref: ExternalSourceRef, data: LoadedExternal, save
                             .testTag(A11yTags.externalSetHeader(t.setName)),
                     )
                 }
+                val isCurrent = playerState.isCurrentExternalTrack(key, t.id)
+                val isPlaying = isCurrent && playerState.isPlaying
                 Row(
                     Modifier
                         .fillMaxWidth()
                         .testTag(A11yTags.externalTrack(i))
+                        // Same tint as the show views' current-track row (#968).
+                        .then(if (isCurrent) Modifier.background(Color(0x249184D9)) else Modifier)
                         .clickable { vm.playExternal(ref, data.title, data.tracks, i) }
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = if (layout is ExternalLayout.Plain) Alignment.CenterVertically else Alignment.Top,
@@ -262,7 +270,11 @@ private fun ExternalTrackList(ref: ExternalSourceRef, data: LoadedExternal, save
                     }
                     when {
                         parts != null && layout is ExternalLayout.Compilation -> Column(Modifier.weight(1f)) {
-                            Text(parts.song, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                parts.song,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (isCurrent) ledger.textHeadline else Color.Unspecified,
+                            )
                             Text(parts.artist, fontSize = 14.sp)
                             Text(
                                 listOf(parts.date, parts.venue).filter { it.isNotEmpty() }.joinToString(" · "),
@@ -270,10 +282,36 @@ private fun ExternalTrackList(ref: ExternalSourceRef, data: LoadedExternal, save
                                 fontSize = 13.sp,
                             )
                         }
-                        parts != null -> Text(parts.song, modifier = Modifier.weight(1f))
+                        parts != null -> Text(
+                            parts.song,
+                            modifier = Modifier.weight(1f),
+                            fontWeight = if (isCurrent) FontWeight.Medium else FontWeight.Normal,
+                            color = if (isCurrent) ledger.textHeadline else Color.Unspecified,
+                        )
                         // In a structured list a title that didn't parse is shown whole, so nothing is cut off.
-                        layout !is ExternalLayout.Plain -> Text(t.title, modifier = Modifier.weight(1f))
-                        else -> Text(t.title, modifier = Modifier.weight(1f), maxLines = 2)
+                        layout !is ExternalLayout.Plain -> Text(
+                            t.title,
+                            modifier = Modifier.weight(1f),
+                            fontWeight = if (isCurrent) FontWeight.Medium else FontWeight.Normal,
+                            color = if (isCurrent) ledger.textHeadline else Color.Unspecified,
+                        )
+                        else -> Text(
+                            t.title,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 2,
+                            fontWeight = if (isCurrent) FontWeight.Medium else FontWeight.Normal,
+                            color = if (isCurrent) ledger.textHeadline else Color.Unspecified,
+                        )
+                    }
+                    if (isPlaying) {
+                        Text(
+                            "PLAYING",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.8.sp,
+                            color = ledger.accentIcon,
+                            modifier = Modifier.padding(horizontal = 8.dp),
+                        )
                     }
                     if (t.durationMs > 0) {
                         Text(fmt(t.durationMs), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
