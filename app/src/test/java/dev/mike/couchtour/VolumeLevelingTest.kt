@@ -600,4 +600,40 @@ class VolumeLevelerTest {
         assertNull(dao.getCurrent("show:1999-12-31", LEVELING_ALGORITHM_VERSION))
         assertEquals(0.0, gains.last(), 0.001)
     }
+
+    @Test
+    fun `per-track keys are each measured once with exactly their own sample`() = runBlocking {
+        val seen = mutableListOf<List<LevelingSample>>()
+        val measurer = object : TestMeasurer(LoudnessMeasurement(lufs = -24.0, peakDb = -10.0, sampledTracks = 1)) {
+            override suspend fun measure(tracks: List<LevelingSample>): LoudnessMeasurement? {
+                seen.add(tracks)
+                return super.measure(tracks)
+            }
+        }
+        val leveler = VolumeLeveler(scope, db, measurer)
+        val timeline = listOf(sample("https://x/0.mp3"), sample("https://x/1.mp3"))
+
+        val gains = mutableListOf<Double>()
+        for ((i, key) in listOf("m3u:abc/0", "m3u:abc/1").withIndex()) {
+            leveler.onQueueChanged(key, levelingSamplesFor(key, i, timeline)) { gains.add(it) }?.join()
+        }
+
+        assertEquals(listOf(listOf(timeline[0]), listOf(timeline[1])), seen)
+        assertEquals(listOf(0.0, 6.0, 0.0, 6.0), gains)
+        assertEquals(1, db.sourceLoudnessDao().getCurrent("m3u:abc/0", LEVELING_ALGORITHM_VERSION)?.sampledTracks)
+        assertNotNull(db.sourceLoudnessDao().getCurrent("m3u:abc/1", LEVELING_ALGORITHM_VERSION))
+
+        // Replaying the first track hits the cache.
+        gains.clear()
+        leveler.onQueueChanged("m3u:abc/0", levelingSamplesFor("m3u:abc/0", 0, timeline)) { gains.add(it) }?.join()
+        assertEquals(2, measurer.measureCallCount)
+        assertEquals(listOf(0.0, 6.0), gains)
+    }
+
+    @Test
+    fun `per-source keys still sample the whole timeline`() {
+        val timeline = listOf(sample("https://x/0.mp3"), sample("https://x/1.mp3"))
+        assertEquals(timeline, levelingSamplesFor("show:1997-11-22", 1, timeline))
+        assertEquals(listOf(timeline[1]), levelingSamplesFor("archive:id/f", 1, timeline))
+    }
 }

@@ -99,3 +99,12 @@ class VolumeLeveler(
         db.sourceLoudnessDao().clearAll()
     }
 }
+
+/**
+ * The samples to measure for the playing item. A per-track key ([isPerTrackLevelingKey])
+ * measures only that track; a per-source key samples across the whole [timeline].
+ * [timeline] holds null for items with no URL, keeping indices aligned with the player.
+ */
+fun levelingSamplesFor(key: String, currentIndex: Int, timeline: List<LevelingSample?>): List<LevelingSample> =
+    if (isPerTrackLevelingKey(key)) listOfNotNull(timeline.getOrNull(currentIndex))
+    else timeline.filterNotNull()

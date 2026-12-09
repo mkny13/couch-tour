@@ -222,4 +222,13 @@ class LoudnessTest {
         )
         assertEquals("relisten:phish/2023-07-14/12345", track.levelingKey)
     }
+
+    @Test
+    fun `isPerTrackLevelingKey is true only for m3u and archive keys`() {
+        assertTrue(isPerTrackLevelingKey("m3u:abc123/0"))
+        assertTrue(isPerTrackLevelingKey("archive:gd1977-05-08/d1t01.mp3"))
+        assertFalse(isPerTrackLevelingKey("show:1997-11-22"))
+        assertFalse(isPerTrackLevelingKey("relisten:phish/2023-07-14/12345"))
+        assertFalse(isPerTrackLevelingKey(""))
+    }
 }
