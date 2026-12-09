@@ -1,7 +1,10 @@
 package dev.mike.couchtour
 
 import android.content.Context
+import android.os.Bundle
 import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.audio.AudioProcessor
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -635,5 +638,53 @@ class VolumeLevelerTest {
         val timeline = listOf(sample("https://x/0.mp3"), sample("https://x/1.mp3"))
         assertEquals(timeline, levelingSamplesFor("show:1997-11-22", 1, timeline))
         assertEquals(listOf(timeline[1]), levelingSamplesFor("archive:id/f", 1, timeline))
+    }
+
+    private fun mediaItem(url: String, levelingKey: String?, durationMs: Long = 300_000L): MediaItem {
+        val extras = Bundle().apply {
+            if (levelingKey != null) putString(Keys.LEVELING_KEY, levelingKey)
+            putLong(Keys.DURATION_MS, durationMs)
+        }
+        return MediaItem.Builder()
+            .setUri(url)
+            .setMediaMetadata(MediaMetadata.Builder().setExtras(extras).build())
+            .build()
+    }
+
+    @Test
+    fun `two-show queue samples only tracks matching the current leveling key`() = runBlocking {
+        val items = listOf(
+            mediaItem("https://example.com/1997-a.mp3", "show:1997-11-22"),
+            mediaItem("https://example.com/1997-b.mp3", "show:1997-11-22"),
+            mediaItem("https://example.com/2023-a.mp3", "show:2023-07-14"),
+            mediaItem("https://example.com/unkeyed.mp3", null),
+        )
+
+        val show1997Samples = levelingSamplesForKey("show:1997-11-22", items)
+        assertEquals(
+            listOf(
+                LevelingSample("https://example.com/1997-a.mp3", 300_000L),
+                LevelingSample("https://example.com/1997-b.mp3", 300_000L),
+            ),
+            show1997Samples,
+        )
+        assertEquals(
+            listOf(LevelingSample("https://example.com/2023-a.mp3", 300_000L)),
+            levelingSamplesForKey("show:2023-07-14", items),
+        )
+        assertEquals(emptyList<LevelingSample>(), levelingSamplesForKey(null, items))
+
+        val seen = mutableListOf<List<LevelingSample>>()
+        val measurer = object : TestMeasurer(LoudnessMeasurement(lufs = -24.0, peakDb = -10.0, sampledTracks = 2)) {
+            override suspend fun measure(tracks: List<LevelingSample>): LoudnessMeasurement? {
+                seen.add(tracks)
+                return super.measure(tracks)
+            }
+        }
+        val leveler = VolumeLeveler(scope, db, measurer)
+        leveler.onQueueChanged("show:1997-11-22", show1997Samples) {}?.join()
+
+        assertEquals(listOf(show1997Samples), seen)
+        assertEquals(2, db.sourceLoudnessDao().getCurrent("show:1997-11-22", LEVELING_ALGORITHM_VERSION)?.sampledTracks)
     }
 }

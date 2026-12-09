@@ -16,7 +16,7 @@ public struct SourceLoudness: Codable, Equatable, Hashable, Sendable, FetchableR
 
     /// Version of the meter that produced the current rows. Bump whenever the measurement
     /// changes meaningfully; rows written by an older meter are treated as absent.
-    public static let currentAlgorithmVersion = 1
+    public static let currentAlgorithmVersion = 2
 
     public var key: String
     /// ITU-R BS.1770-4 integrated loudness of the source, in LUFS.

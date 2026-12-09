@@ -21,6 +21,7 @@ final class LoudnessMeasurerTests: XCTestCase {
         nonisolated(unsafe) static var lock = NSLock()
         nonisolated(unsafe) static var routes: [String: Route] = [:]
         nonisolated(unsafe) static var rangeHeaders: [String] = []
+        nonisolated(unsafe) static var requestedURLs: [String] = []
         nonisolated(unsafe) static var requestCount = 0
         /// Signalled on every request; lets a test wait for the measurer to be mid-fetch
         /// instead of sleeping and hoping.
@@ -30,6 +31,7 @@ final class LoudnessMeasurerTests: XCTestCase {
             lock.lock(); defer { lock.unlock() }
             routes = [:]
             rangeHeaders = []
+            requestedURLs = []
             requestCount = 0
             requestSeen = DispatchSemaphore(value: 0)
         }
@@ -42,6 +44,7 @@ final class LoudnessMeasurerTests: XCTestCase {
             Self.requestCount += 1
             defer { Self.requestSeen.signal() }
             let url = request.url!
+            Self.requestedURLs.append(url.absoluteString)
             let route = Self.routes[url.absoluteString] ?? Route()
 
             let headers = route.contentLength.map { ["Content-Length": String($0)] }
@@ -102,10 +105,17 @@ final class LoudnessMeasurerTests: XCTestCase {
         return DecodedPCM(sampleRate: sampleRate, channels: 2, samples: samples)
     }
 
-    private func track(_ id: String, title: String = "Song", durationMs: Int64 = 200_000, url: String? = nil) -> PlayableTrack {
+    private func track(
+        _ id: String,
+        title: String = "Song",
+        durationMs: Int64 = 200_000,
+        url: String? = nil,
+        showDate: String? = "1997-02-13"
+    ) -> PlayableTrack {
         PlayableTrack(
             id: id, title: title, position: 0, durationMs: durationMs,
-            url: url ?? "https://example.com/\(id).mp3"
+            url: url ?? "https://example.com/\(id).mp3",
+            showDate: showDate
         )
     }
 
@@ -349,7 +359,7 @@ final class LoudnessMeasurerTests: XCTestCase {
 
         for i in 1...3 { stub(track: "t\(i)") }
         let measurer = makeMeasurer(decoder: FixtureDecoder(pcm: fixturePCM()))
-        let tracks = (1...3).map { track("t\($0)") }
+        let tracks = (1...3).map { track("t\($0)", showDate: "1999-12-31") }
 
         let task = Task {
             await measurer.measure(key: "show:1999-12-31", tracks: tracks)
@@ -366,6 +376,36 @@ final class LoudnessMeasurerTests: XCTestCase {
         XCTAssertNil(try cache.current(key: "show:1997-11-22"))
         XCTAssertNil(try cache.current(key: "show:1998-07-15"))
         XCTAssertNil(try cache.current(key: "show:1999-12-31"))
+    }
+
+    // MARK: - Key filtering (#1024)
+
+    func testMixedShowQueueMeasuresOnlyTracksMatchingKey() async {
+        for id in ["a1", "a2", "b1", "b2", "u1"] { stub(track: id) }
+        let measurer = makeMeasurer(decoder: FixtureDecoder(pcm: fixturePCM()))
+        let mixed = [
+            track("a1", showDate: "1997-11-22"),
+            track("a2", showDate: "1997-11-22"),
+            track("b1", showDate: "2023-07-14"),
+            track("b2", showDate: "2023-07-14"),
+            track("u1", showDate: nil),
+        ]
+
+        let result = await measurer.measure(key: "show:1997-11-22", tracks: mixed)
+
+        XCTAssertEqual(result?.sampledTracks, 2, "Only the two tracks matching show:1997-11-22 should be sampled")
+        let urls = Set(RangeStubURLProtocol.requestedURLs)
+        XCTAssertEqual(urls, ["https://example.com/a1.mp3", "https://example.com/a2.mp3"])
+    }
+
+    func testPerTrackExternalKeyStillMeasuresNilLevelingKeyTrack() async {
+        stub(track: "ext1")
+        let measurer = makeMeasurer(decoder: FixtureDecoder(pcm: fixturePCM()))
+
+        let result = await measurer.measure(key: "m3u:abc/0", tracks: [track("ext1", showDate: nil)])
+
+        XCTAssertEqual(result?.sampledTracks, 1)
+        XCTAssertNotNil(cache.rows["m3u:abc/0"])
     }
 }
 

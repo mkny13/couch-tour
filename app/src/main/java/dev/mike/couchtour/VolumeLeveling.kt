@@ -26,7 +26,7 @@ import kotlin.math.roundToInt
  * whenever the measurement changes meaningfully — a stale row is a cache miss, not a wrong
  * answer ([SourceLoudnessDao.getCurrent]).
  */
-const val LEVELING_ALGORITHM_VERSION = 1
+const val LEVELING_ALGORITHM_VERSION = 2
 
 // ---------------------------------------------------------------------------
 // LevelingAudioProcessor — the playback gain (#267)

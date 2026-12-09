@@ -411,30 +411,20 @@ class PlaybackService : MediaLibraryService() {
 
     /**
      * Feed the current queue to the leveler (#267): one measurement per source, keyed by
-     * the queue's leveling identity. Called on every transition and on the toggle.
+     * the playing item's [Keys.LEVELING_KEY]. Called on every transition and on the toggle.
      *
-     * The samples are read from the whole timeline, not just the playing item — the
-     * measurement samples up to three tracks spread across the source, so it needs the
-     * full track list, except for per-track keys (M3U, archive.org; D384) where only the
-     * playing item is sampled. An item without a [Keys.LEVELING_KEY] (a shuffled queue, or a Relisten row of a local playlist) cancels any in-flight
-     * measurement and resets [levelingProcessor] gain to `0.0` dB (ramped by
-     * [LevelingAudioProcessor.setGainDb]).
+     * Samples only timeline items whose [Keys.LEVELING_KEY] matches [key] so mixed-show queues
+     * (phish.in public playlists, local playlists, liked tracks) never pool tracks from other
+     * shows under one show's cache key. An item without a [Keys.LEVELING_KEY] (a shuffled queue,
+     * or a Relisten row of a local playlist) cancels any in-flight measurement and resets
+     * [levelingProcessor] gain to `0.0` dB (ramped by [LevelingAudioProcessor.setGainDb]).
      */
     private fun updateLeveling(item: MediaItem?) {
         if (!PlaybackSettings.levelVolume.value) return
         val player = session?.player ?: return
         val key = item?.mediaMetadata?.extras?.getString(Keys.LEVELING_KEY)
-        val timeline = (0 until player.mediaItemCount).map { i ->
-            val it = player.getMediaItemAt(i)
-            val extras = it.mediaMetadata.extras
-            val url = it.localConfiguration?.uri?.toString() ?: return@map null
-            LevelingSample(
-                url = url,
-                durationMs = extras?.getLong(Keys.DURATION_MS) ?: 0L,
-            )
-        }
-        val samples = if (key == null) emptyList()
-        else levelingSamplesFor(key, player.currentMediaItemIndex, timeline)
+        val timelineItems = (0 until player.mediaItemCount).map { player.getMediaItemAt(it) }
+        val samples = levelingSamplesForKey(key, timelineItems)
         volumeLeveler.onQueueChanged(key, samples) { gainDb ->
             // Main thread (scope is Main): the documented caller side of setGainDb.
             levelingProcessor.setGainDb(gainDb)
@@ -871,6 +861,19 @@ class PlaybackService : MediaLibraryService() {
         session = null
         scope.cancel()
         super.onDestroy()
+    }
+}
+
+internal fun levelingSamplesForKey(key: String?, items: Iterable<MediaItem>): List<LevelingSample> {
+    if (key == null) return emptyList()
+    return items.mapNotNull { item ->
+        val extras = item.mediaMetadata.extras
+        if (extras?.getString(Keys.LEVELING_KEY) != key) return@mapNotNull null
+        val url = item.localConfiguration?.uri?.toString() ?: return@mapNotNull null
+        LevelingSample(
+            url = url,
+            durationMs = extras.getLong(Keys.DURATION_MS),
+        )
     }
 }
 

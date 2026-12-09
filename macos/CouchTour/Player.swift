@@ -184,6 +184,7 @@ final class Player: NSObject, ObservableObject {
     var startupGate: StartupGate?
     private var restoreReadyObservation: NSKeyValueObservation?
     private var levelingTask: Task<Void, Never>?
+    private var activeLevelingKey: String?
     private var levelVolumeObservation: AnyCancellable?
     private var clearCacheObservation: AnyCancellable?
     /// Linear gain held for taps that attach after a measurement lands.
@@ -662,6 +663,7 @@ final class Player: NSObject, ObservableObject {
         gainStorageByItem.removeAll()
         levelingTask?.cancel()
         levelingTask = nil
+        activeLevelingKey = nil
         sharedLevelingGain.reset()
         items.removeAll()
         tracks = []
@@ -792,6 +794,7 @@ final class Player: NSObject, ObservableObject {
         gainStorageByItem.removeAll()
         levelingTask?.cancel()
         levelingTask = nil
+        activeLevelingKey = nil
         sharedLevelingGain.reset()
         items = filtered.tracks.map { track in
             let playURL = audioQuality.resolveURL(flac: track.flacUrl, mp3: track.url)
@@ -924,7 +927,7 @@ final class Player: NSObject, ObservableObject {
             }
         }
         currentIndex = index
-        if isPerTrackQueue { scheduleLeveling() }
+        scheduleLeveling()
         positionMs = pendingReadyPlayback === item ? (pendingResumeMs ?? 0) : 0
         updateNowPlayingInfo()
         saveProgress(force: true)
@@ -1123,6 +1126,7 @@ final class Player: NSObject, ObservableObject {
         guard !isCasting else { return }
         levelingTask?.cancel()
         levelingTask = nil
+        activeLevelingKey = nil
         sharedLevelingGain.reset()
         for storage in gainStorageByItem.values { storage.gain = 1.0 }
         if enabled {
@@ -1136,6 +1140,7 @@ final class Player: NSObject, ObservableObject {
     public func clearMeasuredLoudness() {
         levelingTask?.cancel()
         levelingTask = nil
+        activeLevelingKey = nil
         sharedLevelingGain.reset()
         for storage in gainStorageByItem.values { storage.gain = 1.0 }
         Task { [weak self] in
@@ -1167,16 +1172,24 @@ final class Player: NSObject, ObservableObject {
             schedulePerTrackLeveling(measurer: measurer)
             return
         }
-        guard let key = tracks.first?.levelingKey else { return }
-        let queueTracks = tracks
+        let key = currentTrack?.levelingKey
+        if let key, key == activeLevelingKey { return }
         levelingTask?.cancel()
+        levelingTask = nil
+        activeLevelingKey = key
+        sharedLevelingGain.reset()
+        for storage in gainStorageByItem.values { storage.gain = 1.0 }
+        guard let key else { return }
+        let matchingTracks = tracks.filter { $0.levelingKey == key }
         let gate = startupGate
         levelingTask = Task { [weak self] in
             await gate?.wait()
             guard !Task.isCancelled else { return }
-            let row = await measurer.measure(key: key, tracks: queueTracks)
+            let row = await measurer.measure(key: key, tracks: matchingTracks)
             guard let row, !Task.isCancelled else { return }
-            guard let self, self.tracks.first?.levelingKey == key else { return }
+            guard let self,
+                  self.currentTrack?.levelingKey == key,
+                  self.activeLevelingKey == key else { return }
             // `measure` returning nil (segments unfetchable / decode failure) means no
             // trustworthy loudness — stay at 0 dB rather than guess.
             self.applyLevelingGainDb(levelingGainDb(lufs: row.lufs, peakDbfs: row.peakDb))
