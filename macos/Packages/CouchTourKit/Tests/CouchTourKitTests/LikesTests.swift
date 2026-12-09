@@ -134,6 +134,66 @@ final class LikedTrackRecordsTests: XCTestCase {
         XCTAssertTrue(liked.changedSince(42).isEmpty)
     }
 
+    func testLegacyIdWithoutRecordPushesOnce() throws {
+        let defaults = isolatedDefaults()
+        defaults.set(["legacy-uuid"], forKey: "liked_relisten_track_ids")
+
+        let liked = LikedTracks(defaults: defaults)
+        let initial = liked.changedSince(0)
+        XCTAssertEqual(1, initial.count)
+        XCTAssertEqual("legacy-uuid", initial[0].trackId)
+        XCTAssertEqual("relisten", initial[0].backend)
+        XCTAssertNil(initial[0].deletedAt)
+        let watermark = try XCTUnwrap(initial[0].updatedAt)
+
+        // Advancing watermark does not re-push, including across relaunch.
+        XCTAssertTrue(liked.changedSince(watermark).isEmpty)
+        let reloaded = LikedTracks(defaults: defaults)
+        XCTAssertTrue(reloaded.changedSince(watermark).isEmpty)
+    }
+
+    func testUnlikingLegacyIdProducesPushableTombstone() throws {
+        let defaults = isolatedDefaults()
+        defaults.set(["legacy-uuid"], forKey: "liked_relisten_track_ids")
+
+        let liked = LikedTracks(defaults: defaults)
+        let watermark = try XCTUnwrap(liked.changedSince(0).first?.updatedAt)
+
+        liked.toggle("legacy-uuid")
+        XCTAssertFalse(liked.ids.contains("legacy-uuid"))
+
+        let changes = liked.changedSince(watermark)
+        XCTAssertEqual(1, changes.count)
+        XCTAssertEqual("legacy-uuid", changes[0].trackId)
+        XCTAssertEqual("relisten", changes[0].backend)
+        XCTAssertNotNil(changes[0].deletedAt)
+
+        let reloaded = LikedTracks(defaults: defaults)
+        let reloadedChanges = reloaded.changedSince(watermark)
+        XCTAssertEqual(1, reloadedChanges.count)
+        XCTAssertNotNil(reloadedChanges[0].deletedAt)
+    }
+
+    func testIdOnlyToggleLikeAndUnlikeProducePushableRelistenRecords() throws {
+        let defaults = isolatedDefaults()
+        let liked = LikedTracks(defaults: defaults)
+
+        liked.toggle("bare-uuid")
+        let likedChanges = liked.changedSince(0)
+        XCTAssertEqual(1, likedChanges.count)
+        XCTAssertEqual("bare-uuid", likedChanges[0].trackId)
+        XCTAssertEqual("relisten", likedChanges[0].backend)
+        XCTAssertNil(likedChanges[0].deletedAt)
+        let watermark = try XCTUnwrap(likedChanges[0].updatedAt)
+
+        liked.toggle("bare-uuid")
+        let unlikedChanges = liked.changedSince(watermark)
+        XCTAssertEqual(1, unlikedChanges.count)
+        XCTAssertEqual("bare-uuid", unlikedChanges[0].trackId)
+        XCTAssertEqual("relisten", unlikedChanges[0].backend)
+        XCTAssertNotNil(unlikedChanges[0].deletedAt)
+    }
+
     func testApplyRemoteLastWriterWinsPersistsAcrossRelaunchWithoutFiringLocalChange() {
         let defaults = isolatedDefaults()
         let liked = LikedTracks(defaults: defaults)

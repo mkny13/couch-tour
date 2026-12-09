@@ -97,10 +97,25 @@ public final class LikedTracks: ObservableObject {
         let stored = defaults.data(forKey: recordsKey)
             .flatMap { try? JSONDecoder().decode([LikedTrackRecord].self, from: $0) } ?? []
         // Keep all stored records including tombstones (deletedAt != nil) so sync can push unlikes after relaunch.
-        self.records = Dictionary(
+        var decoded = Dictionary(
             stored.map { ($0.trackId, $0) },
             uniquingKeysWith: { a, b in (a.updatedAt ?? 0) >= (b.updatedAt ?? 0) ? a : b }
         )
+        // Fold legacy liked ids that predate records (#539) into minimal relisten records, stamped once so they push once.
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        var folded = false
+        for id in liked where decoded[id] == nil {
+            decoded[id] = LikedTrackRecord(
+                trackId: id, backend: "relisten", showDate: "", artistSlug: nil, recordingId: nil,
+                title: "", durationMs: 0, venueName: nil, artUrl: nil,
+                likedAt: now, updatedAt: now, deletedAt: nil, streamUrl: nil, sourceUrl: nil, sourceTitle: nil
+            )
+            folded = true
+        }
+        self.records = decoded
+        if folded, let data = try? JSONEncoder().encode(Array(decoded.values)) {
+            defaults.set(data, forKey: recordsKey)
+        }
     }
 
     /// Toggles by id alone; liking this way stores no record, so the track isn't listable.
@@ -174,14 +189,15 @@ public final class LikedTracks: ObservableObject {
     public func changedSince(_ watermark: Int64) -> [LikedTrackRecord] {
         let now = Int64(Date().timeIntervalSince1970 * 1000)
         return records.values.compactMap { record -> LikedTrackRecord? in
-            guard ["relisten", "archive", "m3u"].contains(record.backend) else { return nil }
-            if let updatedAt = record.updatedAt {
+            guard ["relisten", "archive", "m3u", ""].contains(record.backend) else { return nil }
+            var copy = record
+            if copy.backend.isEmpty { copy.backend = "relisten" }
+            if let updatedAt = copy.updatedAt {
                 guard updatedAt > watermark else { return nil }
-                return record
+                return copy
             } else {
                 guard watermark == 0 else { return nil }
-                var copy = record
-                copy.updatedAt = record.likedAt ?? now
+                copy.updatedAt = copy.likedAt ?? now
                 if copy.likedAt == nil { copy.likedAt = copy.updatedAt }
                 return copy
             }
