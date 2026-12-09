@@ -2,6 +2,7 @@ import { env, createExecutionContext, waitOnExecutionContext } from "cloudflare:
 import { beforeEach, describe, expect, test } from "vitest";
 import worker, {
   applyIncomingChanges,
+  applyIncomingFavoriteArtistChanges,
   applyIncomingFavoriteShowChanges,
   applyIncomingLikedTrackChanges,
   purgeOldTombstones,
@@ -1504,6 +1505,106 @@ describe("liked tracks (#972)", () => {
       env.DB.prepare = originalPrepare;
     }
     const second = (await (await syncLikedTracks(tokenA, first.seq, [])).json()) as typeof first;
+    const seen = [...first.changes, ...second.changes].map((c) => c.queueKey);
+    expect(seen).toContain("late");
+  });
+});
+
+// ---------------------------------------------------------------- write-time LWW + cursor (#1028)
+
+describe("progress/favorite_artists write-time guards (#1028)", () => {
+  test("a stale progress push landing after a newer write does not regress the row", async () => {
+    const { tokenA } = await pairTwoDevices();
+    const device = await deviceRowForToken(tokenA);
+    await applyIncomingChanges(env, device, [change({ updatedAt: 500, positionMs: 1 }) as any], Date.now());
+
+    const originalBatch = env.DB.batch.bind(env.DB);
+    (env.DB as any).batch = async (stmts: D1PreparedStatement[]) => {
+      // Another device's newer position lands between our lookup and our write.
+      await env.DB.prepare("UPDATE progress SET updatedAt = 2000, positionMs = 9999 WHERE groupId = ?")
+        .bind(device.groupId)
+        .run();
+      return originalBatch(stmts);
+    };
+    try {
+      await applyIncomingChanges(env, device, [change({ updatedAt: 1000, positionMs: 5 }) as any], Date.now());
+    } finally {
+      env.DB.batch = originalBatch;
+    }
+    const row = await env.DB.prepare("SELECT updatedAt, positionMs FROM progress WHERE groupId = ?")
+      .bind(device.groupId)
+      .first<{ updatedAt: number; positionMs: number }>();
+    expect(row).toEqual({ updatedAt: 2000, positionMs: 9999 });
+  });
+
+  test("a stale favorite-artist tombstone cannot overwrite a newer favorite committed after the lookup", async () => {
+    const { tokenA } = await pairTwoDevices();
+    const device = await deviceRowForToken(tokenA);
+    await applyIncomingFavoriteArtistChanges(env, device, [favoriteChange({ updatedAt: 500 }) as any], Date.now());
+
+    const originalBatch = env.DB.batch.bind(env.DB);
+    (env.DB as any).batch = async (stmts: D1PreparedStatement[]) => {
+      await env.DB.prepare("UPDATE favorite_artists SET updatedAt = 2000, deletedAt = NULL WHERE groupId = ?")
+        .bind(device.groupId)
+        .run();
+      return originalBatch(stmts);
+    };
+    try {
+      await applyIncomingFavoriteArtistChanges(
+        env,
+        device,
+        [favoriteChange({ updatedAt: 1000, deletedAt: 1000 }) as any],
+        Date.now()
+      );
+    } finally {
+      env.DB.batch = originalBatch;
+    }
+    const row = await env.DB.prepare("SELECT updatedAt, deletedAt FROM favorite_artists WHERE groupId = ?")
+      .bind(device.groupId)
+      .first<{ updatedAt: number; deletedAt: number | null }>();
+    expect(row).toEqual({ updatedAt: 2000, deletedAt: null });
+  });
+
+  test("progress written between A's progress and favorites reads is still delivered to A", async () => {
+    const { tokenA, tokenB } = await pairTwoDevices();
+    const deviceB = await deviceRowForToken(tokenB);
+    const originalPrepare = env.DB.prepare.bind(env.DB);
+    let injected = false;
+    (env.DB as any).prepare = (sql: string) => {
+      const stmt = originalPrepare(sql);
+      if (!sql.startsWith("SELECT * FROM favorite_artists")) return stmt;
+      return {
+        bind: (...args: unknown[]) => ({
+          all: async () => {
+            if (!injected) {
+              injected = true;
+              await originalPrepare("UPDATE seqs SET next = next + 2 WHERE groupId = ?").bind(deviceB.groupId).run();
+              const next = (await originalPrepare("SELECT next FROM seqs WHERE groupId = ?")
+                .bind(deviceB.groupId)
+                .first<{ next: number }>())!.next;
+              await originalPrepare(
+                `INSERT INTO progress
+                   (groupId, queueKey, title, subtitle, artUrl, trackIndex, positionMs, trackTitle,
+                    updatedAt, finished, dismissed, artist, deletedAt, seq, lastWriterDeviceId)
+                 VALUES (?, 'late', 't', 's', NULL, 0, 0, 't', 5, 0, 0, 'a', NULL, ?, ?)`
+              ).bind(deviceB.groupId, next - 2, deviceB.id).run();
+              await originalPrepare(
+                `INSERT INTO favorite_artists (groupId, artistKey, updatedAt, deletedAt, seq, lastWriterDeviceId)
+                 VALUES (?, 'phish', 5, NULL, ?, ?)`
+              ).bind(deviceB.groupId, next - 1, deviceB.id).run();
+            }
+            return stmt.bind(...args).all();
+          },
+        }),
+      } as unknown as D1PreparedStatement;
+    };
+    let first: { seq: number; changes: { queueKey: string }[] };
+    try {
+      first = (await (await sync(tokenA, 0, [])).json()) as typeof first;
+    } finally {
+      env.DB.prepare = originalPrepare;
+    }
+    const second = (await (await sync(tokenA, first.seq, [])).json()) as typeof first;
     const seen = [...first.changes, ...second.changes].map((c) => c.queueKey);
     expect(seen).toContain("late");
   });
