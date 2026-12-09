@@ -72,9 +72,11 @@ public struct FavoriteShowRecord: Equatable, Sendable {
 public final class FavoriteShows: ObservableObject {
     private let defaults: UserDefaults
     private static let rowsStorageKey = "favorite_show_rows_json"
+    private static let dirtyKey = "favorite_show_dirty_keys"
 
     @Published public private(set) var active: [FavoriteShowSyncRow]
     private var rows: [String: FavoriteShowSyncRow]
+    private var dirtyKeys: Set<String>
 
     /// Fires after a local `toggle` so the app can push right away instead of waiting for the
     /// timer or reactivation. Deliberately not fired from `applyFromSync` (that would loop pull→push).
@@ -89,6 +91,12 @@ public final class FavoriteShows: ObservableObject {
             loaded = decoded
         }
         rows = Dictionary(loaded.map { ($0.showKey, $0) }, uniquingKeysWith: { a, b in a.updatedAt >= b.updatedAt ? a : b })
+        if let savedDirty = defaults.stringArray(forKey: Self.dirtyKey) {
+            dirtyKeys = Set(savedDirty)
+        } else {
+            dirtyKeys = Set(rows.keys)
+            defaults.set(Array(dirtyKeys).sorted(), forKey: Self.dirtyKey)
+        }
         active = []
         active = Self.activeRows(rows)
     }
@@ -106,12 +114,15 @@ public final class FavoriteShows: ObservableObject {
         rows[key] = FavoriteShowSyncRow(
             showKey: key, artistKey: record.artistKey, artistName: record.artistName, date: record.date,
             venue: record.venue, location: record.location, updatedAt: now, deletedAt: removing ? now : nil)
+        dirtyKeys.insert(key)
         refresh()
         onLocalChange?()
     }
 
-    public func changedSince(_ since: Int64) -> [FavoriteShowSyncRow] {
-        rows.values.filter { $0.updatedAt > since }.sorted { $0.updatedAt < $1.updatedAt }
+    public func changedSince(_ since: Int64, onlyLocalDirty: Bool = false) -> [FavoriteShowSyncRow] {
+        rows.values
+            .filter { (!onlyLocalDirty || dirtyKeys.contains($0.showKey)) && $0.updatedAt > since }
+            .sorted { $0.updatedAt < $1.updatedAt }
     }
 
     @discardableResult
@@ -120,6 +131,7 @@ public final class FavoriteShows: ObservableObject {
         for change in changes {
             if let existing = rows[change.showKey], existing.updatedAt > change.updatedAt { continue }
             rows[change.showKey] = change
+            dirtyKeys.remove(change.showKey)
             accepted += 1
         }
         guard accepted > 0 else { return 0 }
@@ -127,7 +139,20 @@ public final class FavoriteShows: ObservableObject {
         return accepted
     }
 
+    func markPushed(_ pushed: [FavoriteShowSyncRow]) {
+        var changed = false
+        for item in pushed where rows[item.showKey]?.updatedAt == item.updatedAt {
+            if dirtyKeys.remove(item.showKey) != nil {
+                changed = true
+            }
+        }
+        if changed {
+            defaults.set(Array(dirtyKeys).sorted(), forKey: Self.dirtyKey)
+        }
+    }
+
     private func refresh() {
+        defaults.set(Array(dirtyKeys).sorted(), forKey: Self.dirtyKey)
         active = Self.activeRows(rows)
         let sorted = rows.values.sorted { $0.showKey < $1.showKey }
         if let encoded = try? JSONEncoder().encode(sorted), let raw = String(data: encoded, encoding: .utf8) {

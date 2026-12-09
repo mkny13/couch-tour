@@ -1344,6 +1344,34 @@ describe("liked tracks (#972)", () => {
     expect(row).toEqual({ updatedAt: 2000, deletedAt: null });
   });
 
+  test("rejects echo write at equal updatedAt so pulled artistName is not overwritten", async () => {
+    const { tokenA, tokenB } = await pairTwoDevices();
+    await syncLikedTracks(tokenA, 0, [
+      likedTrackChange({
+        trackKey: "gd-1",
+        artistName: "Grateful Dead",
+        artistSlug: "grateful-dead",
+        updatedAt: 1000,
+      }),
+    ]);
+
+    // Device B echoes the same updatedAt with a degraded artistName (the slug).
+    await syncLikedTracks(tokenB, 0, [
+      likedTrackChange({
+        trackKey: "gd-1",
+        artistName: "grateful-dead",
+        artistSlug: "grateful-dead",
+        updatedAt: 1000,
+      }),
+    ]);
+
+    const pull = (await (await syncLikedTracks(tokenA, 0, [])).json()) as {
+      likedTrackChanges: LikedTrackWire[];
+    };
+    expect(pull.likedTrackChanges).toHaveLength(1);
+    expect(pull.likedTrackChanges[0].artistName).toBe("Grateful Dead");
+  });
+
   test("a client omitting likedTrackChanges still syncs progress and favorites and gets no likedTrackChanges", async () => {
     const { tokenA, tokenB } = await pairTwoDevices();
     await syncLikedTracks(tokenA, 0, [likedTrackChange()]);

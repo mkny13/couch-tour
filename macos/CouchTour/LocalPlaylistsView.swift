@@ -538,7 +538,11 @@ struct LocalPlaylistsView: View {
             return
         }
         playError = nil
-        let artist = ArtistRef(backend: .relisten, id: record.artistSlug ?? "", name: record.artistSlug ?? "Relisten")
+        let artist = ArtistRef(
+            backend: .relisten,
+            id: record.artistSlug ?? "",
+            name: record.artistName ?? record.artistSlug ?? "Relisten"
+        )
         let summary = ShowSummary(artist: artist, date: record.showDate)
         let detail = ShowDetail(summary: summary, tracks: tracks, queueKey: likedTrackQueueKey(record.trackId))
         player.play(detail: detail, startIndex: 0)

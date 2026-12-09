@@ -108,4 +108,28 @@ final class NowPlayingLikeTargetTests: XCTestCase {
         XCTAssertEqual("Barton Hall", info.record.venueName)
         XCTAssertEqual("Scarlet Begonias", info.record.title)
     }
+
+    func testRelistenPlayerLikeInfoPopulatesArtistName() {
+        let show = ShowSummary(
+            artist: ArtistRef(backend: .relisten, id: "grateful-dead", name: "Grateful Dead"),
+            date: "1977-05-08",
+            venue: "Barton Hall"
+        )
+        let track = PlayableTrack(
+            id: "track-1",
+            title: "Scarlet Begonias",
+            durationMs: 540_000,
+            url: "https://example.com/scarlet.mp3"
+        )
+        let info = playerLikeInfo(
+            show: show,
+            track: track,
+            queueKey: "relisten:grateful-dead/1977-05-08/gd77-05-08",
+            recordingId: "gd77-05-08",
+            externalSources: ExternalSourcesStore(defaults: UserDefaults(suiteName: "NowPlayingLikeTargetTests.\(UUID().uuidString)")!)
+        )
+        XCTAssertEqual(.relisten, info.target)
+        XCTAssertEqual("Grateful Dead", info.record.artistName)
+        XCTAssertEqual("grateful-dead", info.record.artistSlug)
+    }
 }

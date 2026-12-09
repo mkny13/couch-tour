@@ -458,6 +458,7 @@ struct ShowDetailView: View {
                         track: track,
                         backend: show.artist.backend,
                         artistSlug: show.artist.backend == .relisten ? show.artist.id : nil,
+                        artistName: show.artist.backend == .relisten && !show.artist.name.isEmpty ? show.artist.name : nil,
                         recordingId: detail.recording?.id,
                         isPlaying: isPlaying,
                         tagSlugResolver: { name in
@@ -741,6 +742,7 @@ private struct TrackTableRow: View {
     let track: PlayableTrack
     let backend: Backend
     let artistSlug: String?
+    let artistName: String?
     let recordingId: String?
     let isPlaying: Bool
     let tagSlugResolver: (String) -> String?
@@ -808,8 +810,9 @@ private struct TrackTableRow: View {
             TrackLikeButton(backend: backend, trackID: track.id, likesCount: track.likesCount, likedByUser: track.likedByUser,
                            record: LikedTrackRecord(
                                trackId: track.id, backend: backend.rawValue, showDate: track.showDate ?? "",
-                               artistSlug: artistSlug, recordingId: recordingId, title: track.title,
-                               durationMs: track.durationMs, venueName: track.venueName, artUrl: track.artURL
+                               artistSlug: artistSlug, artistName: artistName, recordingId: recordingId,
+                               title: track.title, durationMs: track.durationMs, venueName: track.venueName,
+                               artUrl: track.artURL
                            ))
             AddToPlaylistButton {
                 [LocalPlaylistTrack(
