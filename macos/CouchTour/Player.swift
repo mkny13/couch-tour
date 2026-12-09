@@ -923,6 +923,7 @@ final class Player: NSObject, ObservableObject {
             }
         }
         currentIndex = index
+        if isPerTrackQueue { scheduleLeveling() }
         positionMs = pendingReadyPlayback === item ? (pendingResumeMs ?? 0) : 0
         updateNowPlayingInfo()
         saveProgress(force: true)
@@ -1160,8 +1161,12 @@ final class Player: NSObject, ObservableObject {
     private func scheduleLeveling() {
         guard let settings = playbackSettings, settings.levelVolume else { return }
         guard !isCasting else { return }
-        guard let measurer = loudnessMeasurer,
-              let key = tracks.first?.levelingKey else { return }
+        guard let measurer = loudnessMeasurer else { return }
+        if isPerTrackQueue {
+            schedulePerTrackLeveling(measurer: measurer)
+            return
+        }
+        guard let key = tracks.first?.levelingKey else { return }
         let queueTracks = tracks
         levelingTask?.cancel()
         let gate = startupGate
@@ -1174,6 +1179,43 @@ final class Player: NSObject, ObservableObject {
             // `measure` returning nil (segments unfetchable / decode failure) means no
             // trustworthy loudness — stay at 0 dB rather than guess.
             self.applyLevelingGainDb(levelingGainDb(lufs: row.lufs, peakDbfs: row.peakDb))
+        }
+    }
+
+    /// M3U / archive.org queues can mix tracks from many sources, so one shared gain is the
+    /// wrong model (#1023): each track is measured under its own key and its gain goes only
+    /// to that item's tap. Unmeasured items stay at unity. Only the playing item and the
+    /// preloaded next one are measured; `currentItemDidChange` re-runs this as playback moves.
+    private var isPerTrackQueue: Bool {
+        guard let first = tracks.first else { return false }
+        return isPerTrackLevelingKey(levelingKey(queueKey: queueKey, track: first))
+    }
+
+    private func schedulePerTrackLeveling(measurer: LoudnessMeasurer) {
+        guard let start = currentIndex, tracks.indices.contains(start) else { return }
+        let generation = queueGeneration
+        let targets: [(index: Int, itemID: ObjectIdentifier, key: String, track: PlayableTrack)] =
+            [start, start + 1].compactMap { i in
+                guard tracks.indices.contains(i), items.indices.contains(i),
+                      let key = levelingKey(queueKey: queueKey, track: tracks[i]) else { return nil }
+                return (i, ObjectIdentifier(items[i]), key, tracks[i])
+            }
+        levelingTask?.cancel()
+        let gate = startupGate
+        levelingTask = Task { [weak self] in
+            await gate?.wait()
+            for target in targets {
+                guard !Task.isCancelled else { return }
+                let row = await measurer.measure(key: target.key, tracks: [target.track])
+                guard let row, !Task.isCancelled, let self else { continue }
+                // Drop results whose queue/item is gone or whose key no longer matches.
+                guard self.queueGeneration == generation,
+                      self.tracks.indices.contains(target.index),
+                      levelingKey(queueKey: self.queueKey, track: self.tracks[target.index]) == target.key,
+                      let storage = self.gainStorageByItem[target.itemID] else { continue }
+                let db = levelingGainDb(lufs: row.lufs, peakDbfs: row.peakDb)
+                storage.gain = Float(pow(10.0, db / 20.0))
+            }
         }
     }
 
@@ -1190,7 +1232,7 @@ final class Player: NSObject, ObservableObject {
     private func attachGainTap(to item: AVPlayerItem) {
         let itemID = ObjectIdentifier(item)
         guard gainStorageByItem[itemID] == nil else { return }
-        let storage = GainTapStorage(gain: pendingLevelingGainLinear)
+        let storage = GainTapStorage(gain: isPerTrackQueue ? 1.0 : pendingLevelingGainLinear)
         gainStorageByItem[itemID] = storage
         Task { [weak self] in
             guard let self else { return }

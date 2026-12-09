@@ -176,4 +176,40 @@ final class LoudnessTests: XCTestCase {
         )
         XCTAssertEqual(track.levelingKey, "relisten:phish/2023-07-14/12345")
     }
+
+    // MARK: - Per-track leveling keys (#1023)
+
+    private func extTrack(id: String = "t1", position: Int = 3) -> PlayableTrack {
+        PlayableTrack(id: id, title: "X", position: position, url: "https://example.com/x.mp3",
+                      showDate: "2023-07-14")
+    }
+
+    func testLevelingKeyM3uQueueIsPerTrackPosition() {
+        let q = m3uQueueKey(playlistURL: "https://example.com/a.m3u")
+        let hash = String(q.dropFirst("m3u:".count))
+        XCTAssertEqual(levelingKey(queueKey: q, track: extTrack(position: 3)), "m3u:\(hash)/3")
+    }
+
+    func testLevelingKeyArchiveQueueIsPerTrackFile() {
+        XCTAssertEqual(levelingKey(queueKey: archiveQueueKey("gd77"), track: extTrack(id: "f.mp3")),
+                       "archive:gd77/f.mp3")
+    }
+
+    func testLevelingKeyShowQueueFallsBackToTrackKey() {
+        XCTAssertEqual(levelingKey(queueKey: showQueueKey("2023-07-14"), track: extTrack()), "show:2023-07-14")
+        XCTAssertEqual(levelingKey(queueKey: nil, track: extTrack()), "show:2023-07-14")
+    }
+
+    func testLevelingKeyNilWhenNothingApplies() {
+        let bare = PlayableTrack(id: "1", title: "X", url: "https://example.com/x.mp3")
+        XCTAssertNil(levelingKey(queueKey: nil, track: bare))
+    }
+
+    func testIsPerTrackLevelingKey() {
+        XCTAssertTrue(isPerTrackLevelingKey("m3u:abc/2"))
+        XCTAssertTrue(isPerTrackLevelingKey("archive:gd77/f.mp3"))
+        XCTAssertFalse(isPerTrackLevelingKey("show:2023-07-14"))
+        XCTAssertFalse(isPerTrackLevelingKey("relisten:phish/2023-07-14/1"))
+        XCTAssertFalse(isPerTrackLevelingKey(nil))
+    }
 }
