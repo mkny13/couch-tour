@@ -187,7 +187,7 @@ final class Player: NSObject, ObservableObject {
     private var levelVolumeObservation: AnyCancellable?
     private var clearCacheObservation: AnyCancellable?
     /// Linear gain held for taps that attach after a measurement lands.
-    private var pendingLevelingGainLinear: Float = 1.0
+    private var sharedLevelingGain = SharedLevelingGain()
     /// Per-queue-item tap gain storage, keyed by item identity.
     private var gainStorageByItem: [ObjectIdentifier: GainTapStorage] = [:]
     /// Bare-Space play/pause. Not a SwiftUI `keyboardShortcut` — see `SpacePlaybackHotkey`.
@@ -662,7 +662,7 @@ final class Player: NSObject, ObservableObject {
         gainStorageByItem.removeAll()
         levelingTask?.cancel()
         levelingTask = nil
-        pendingLevelingGainLinear = 1.0
+        sharedLevelingGain.reset()
         items.removeAll()
         tracks = []
         currentIndex = nil
@@ -792,6 +792,7 @@ final class Player: NSObject, ObservableObject {
         gainStorageByItem.removeAll()
         levelingTask?.cancel()
         levelingTask = nil
+        sharedLevelingGain.reset()
         items = filtered.tracks.map { track in
             let playURL = audioQuality.resolveURL(flac: track.flacUrl, mp3: track.url)
             let validURL = playURL.lowercased().hasPrefix("https://") ? playURL : "https://invalid.local/blocked"
@@ -1122,7 +1123,7 @@ final class Player: NSObject, ObservableObject {
         guard !isCasting else { return }
         levelingTask?.cancel()
         levelingTask = nil
-        pendingLevelingGainLinear = 1.0
+        sharedLevelingGain.reset()
         for storage in gainStorageByItem.values { storage.gain = 1.0 }
         if enabled {
             scheduleGainTaps()
@@ -1135,7 +1136,7 @@ final class Player: NSObject, ObservableObject {
     public func clearMeasuredLoudness() {
         levelingTask?.cancel()
         levelingTask = nil
-        pendingLevelingGainLinear = 1.0
+        sharedLevelingGain.reset()
         for storage in gainStorageByItem.values { storage.gain = 1.0 }
         Task { [weak self] in
             guard let self else { return }
@@ -1220,8 +1221,8 @@ final class Player: NSObject, ObservableObject {
     }
 
     private func applyLevelingGainDb(_ db: Double) {
-        let linear = Float(pow(10.0, db / 20.0))
-        pendingLevelingGainLinear = linear
+        sharedLevelingGain.apply(db: db)
+        let linear = sharedLevelingGain.linear
         for storage in gainStorageByItem.values { storage.gain = linear }
     }
 
@@ -1232,7 +1233,7 @@ final class Player: NSObject, ObservableObject {
     private func attachGainTap(to item: AVPlayerItem) {
         let itemID = ObjectIdentifier(item)
         guard gainStorageByItem[itemID] == nil else { return }
-        let storage = GainTapStorage(gain: isPerTrackQueue ? 1.0 : pendingLevelingGainLinear)
+        let storage = GainTapStorage(gain: isPerTrackQueue ? 1.0 : sharedLevelingGain.linear)
         gainStorageByItem[itemID] = storage
         Task { [weak self] in
             guard let self else { return }

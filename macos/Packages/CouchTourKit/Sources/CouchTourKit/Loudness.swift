@@ -290,3 +290,17 @@ public func levelingKey(queueKey: String?, track: PlayableTrack) -> String? {
     if let queueKey, let ext = externalLikeKey(queueKey: queueKey, track: track) { return ext }
     return track.levelingKey
 }
+
+/// The single linear gain `Player` shares across a non-per-track queue's taps (#1025).
+/// A new queue always restarts at unity: the old show's gain belongs to a different
+/// recording, and an unkeyed queue is never re-measured to overwrite it.
+public struct SharedLevelingGain: Equatable {
+    public private(set) var linear: Float = 1.0
+
+    public init() {}
+
+    public mutating func apply(db: Double) { linear = Float(pow(10.0, db / 20.0)) }
+
+    /// A fresh source (keyed or not) plays at 0 dB until its own measurement lands.
+    public mutating func reset() { linear = 1.0 }
+}
