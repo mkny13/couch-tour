@@ -715,13 +715,11 @@ async function pullChanges(
   // resync loop (defeating D126 full-resync recovery).
   const lastProgressSeq =
     progressResults.length > 0 ? progressResults[progressResults.length - 1].seq : since;
-  const lastFavoriteSeq =
-    favoriteResults.length > 0 ? favoriteResults[favoriteResults.length - 1].seq : since;
-  // Show rows are deliberately not part of the cursor. They are read after the progress query, so a
-  // show another device wrote in between would advance the cursor past progress rows this response
-  // never saw. Shows are replayed from 0 on every aware request, so they don't need the cursor.
-  const lastRowSeq = Math.max(lastProgressSeq, lastFavoriteSeq);
-  const currentSeq = Math.max(lastRowSeq, retentionFloorSeq);
+  // Favorite artist, show and liked-track rows are deliberately not part of the cursor. They are
+  // read after the progress query, so a favorite another device wrote in between (sharing the seq
+  // counter with progress written alongside it) would advance the cursor past progress rows this
+  // response never saw. Favorites are replayed from 0 on every aware request, so they don't need it.
+  const currentSeq = Math.max(lastProgressSeq, retentionFloorSeq);
   return { progressResults, favoriteResults, favoriteShowResults, likedTrackResults, currentSeq };
 }
 
@@ -833,7 +831,8 @@ export async function applyIncomingChanges(
          trackTitle = excluded.trackTitle, updatedAt = excluded.updatedAt,
          finished = excluded.finished, dismissed = excluded.dismissed, artist = excluded.artist,
          deletedAt = excluded.deletedAt, seq = excluded.seq,
-         lastWriterDeviceId = excluded.lastWriterDeviceId`
+         lastWriterDeviceId = excluded.lastWriterDeviceId
+       WHERE excluded.updatedAt >= progress.updatedAt`
     ).bind(
       device.groupId,
       change.queueKey,
@@ -912,7 +911,8 @@ export async function applyIncomingFavoriteArtistChanges(
        VALUES (?, ?, ?, ?, ?, ?)
        ON CONFLICT (groupId, artistKey) DO UPDATE SET
          updatedAt = excluded.updatedAt, deletedAt = excluded.deletedAt, seq = excluded.seq,
-         lastWriterDeviceId = excluded.lastWriterDeviceId`
+         lastWriterDeviceId = excluded.lastWriterDeviceId
+       WHERE excluded.updatedAt >= favorite_artists.updatedAt`
     ).bind(device.groupId, change.artistKey, change.updatedAt, change.deletedAt, firstSeq + i, device.id)
   );
   await env.DB.batch(statements);
