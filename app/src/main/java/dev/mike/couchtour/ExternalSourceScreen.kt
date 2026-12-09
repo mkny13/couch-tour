@@ -1,9 +1,11 @@
 package dev.mike.couchtour
 
 import android.net.Uri
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -185,6 +187,7 @@ fun ExternalSourceScreen(ref: ExternalSourceRef, vm: PlayerViewModel, nav: NavHo
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ExternalTrackList(ref: ExternalSourceRef, data: LoadedExternal, saved: Boolean, key: String, vm: PlayerViewModel) {
     // A Listening row routes here, so resuming has to happen on this screen.
@@ -253,69 +256,88 @@ private fun ExternalTrackList(ref: ExternalSourceRef, data: LoadedExternal, save
                 }
                 val isCurrent = playerState.isCurrentExternalTrack(key, t.id)
                 val isPlaying = isCurrent && playerState.isPlaying
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .testTag(A11yTags.externalTrack(i))
-                        // Same tint as the show views' current-track row (#968).
-                        .then(if (isCurrent) Modifier.background(Color(0x249184D9)) else Modifier)
-                        .clickable { vm.playExternal(ref, data.title, data.tracks, i) }
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = if (layout is ExternalLayout.Plain) Alignment.CenterVertically else Alignment.Top,
-                ) {
-                    val parts = when (layout) {
-                        is ExternalLayout.Compilation -> layout.parts[i]
-                        is ExternalLayout.SingleShow -> layout.parts[i]
-                        ExternalLayout.Plain -> null
-                    }
-                    when {
-                        parts != null && layout is ExternalLayout.Compilation -> Column(Modifier.weight(1f)) {
-                            Text(
+                var menuOpen by remember { mutableStateOf(false) }
+                Box {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .testTag(A11yTags.externalTrack(i))
+                            // Same tint as the show views' current-track row (#968).
+                            .then(if (isCurrent) Modifier.background(Color(0x249184D9)) else Modifier)
+                            .combinedClickable(
+                                onClick = { vm.playExternal(ref, data.title, data.tracks, i) },
+                                onLongClick = { menuOpen = true },
+                            )
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = if (layout is ExternalLayout.Plain) Alignment.CenterVertically else Alignment.Top,
+                    ) {
+                        val parts = when (layout) {
+                            is ExternalLayout.Compilation -> layout.parts[i]
+                            is ExternalLayout.SingleShow -> layout.parts[i]
+                            ExternalLayout.Plain -> null
+                        }
+                        when {
+                            parts != null && layout is ExternalLayout.Compilation -> Column(Modifier.weight(1f)) {
+                                Text(
+                                    parts.song,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isCurrent) ledger.textHeadline else Color.Unspecified,
+                                )
+                                Text(parts.artist, fontSize = 14.sp)
+                                Text(
+                                    listOf(parts.date, parts.venue).filter { it.isNotEmpty() }.joinToString(" · "),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 13.sp,
+                                )
+                            }
+                            parts != null -> Text(
                                 parts.song,
-                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f),
+                                fontWeight = if (isCurrent) FontWeight.Medium else FontWeight.Normal,
                                 color = if (isCurrent) ledger.textHeadline else Color.Unspecified,
                             )
-                            Text(parts.artist, fontSize = 14.sp)
-                            Text(
-                                listOf(parts.date, parts.venue).filter { it.isNotEmpty() }.joinToString(" · "),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 13.sp,
+                            // In a structured list a title that didn't parse is shown whole, so nothing is cut off.
+                            layout !is ExternalLayout.Plain -> Text(
+                                t.title,
+                                modifier = Modifier.weight(1f),
+                                fontWeight = if (isCurrent) FontWeight.Medium else FontWeight.Normal,
+                                color = if (isCurrent) ledger.textHeadline else Color.Unspecified,
+                            )
+                            else -> Text(
+                                t.title,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 2,
+                                fontWeight = if (isCurrent) FontWeight.Medium else FontWeight.Normal,
+                                color = if (isCurrent) ledger.textHeadline else Color.Unspecified,
                             )
                         }
-                        parts != null -> Text(
-                            parts.song,
-                            modifier = Modifier.weight(1f),
-                            fontWeight = if (isCurrent) FontWeight.Medium else FontWeight.Normal,
-                            color = if (isCurrent) ledger.textHeadline else Color.Unspecified,
-                        )
-                        // In a structured list a title that didn't parse is shown whole, so nothing is cut off.
-                        layout !is ExternalLayout.Plain -> Text(
-                            t.title,
-                            modifier = Modifier.weight(1f),
-                            fontWeight = if (isCurrent) FontWeight.Medium else FontWeight.Normal,
-                            color = if (isCurrent) ledger.textHeadline else Color.Unspecified,
-                        )
-                        else -> Text(
-                            t.title,
-                            modifier = Modifier.weight(1f),
-                            maxLines = 2,
-                            fontWeight = if (isCurrent) FontWeight.Medium else FontWeight.Normal,
-                            color = if (isCurrent) ledger.textHeadline else Color.Unspecified,
-                        )
+                        if (isPlaying) {
+                            Text(
+                                "PLAYING",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 0.8.sp,
+                                color = ledger.accentIcon,
+                                modifier = Modifier.padding(horizontal = 8.dp),
+                            )
+                        }
+                        if (t.durationMs > 0) {
+                            Text(fmt(t.durationMs), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                        }
                     }
-                    if (isPlaying) {
-                        Text(
-                            "PLAYING",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 0.8.sp,
-                            color = ledger.accentIcon,
-                            modifier = Modifier.padding(horizontal = 8.dp),
-                        )
-                    }
-                    if (t.durationMs > 0) {
-                        Text(fmt(t.durationMs), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-                    }
+                    TrackContextMenu(
+                        expanded = menuOpen,
+                        onDismiss = { menuOpen = false },
+                        likedTrackRef = externalLikedTrackRef(
+                            trackId = t.id,
+                            title = t.title,
+                            durationMs = t.durationMs,
+                            streamUrl = t.url,
+                            sourceTitle = data.title,
+                            sourceUrl = (ref as? ExternalSourceRef.M3u)?.url,
+                            artUrl = t.artUrl,
+                        ),
+                    )
                 }
             }
         }

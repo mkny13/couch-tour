@@ -9,9 +9,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -70,6 +72,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.MutableState
@@ -92,6 +95,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -378,7 +382,7 @@ fun App(
                 )
             }
             composable(TAG_ROUTE) { entry ->
-                TagScreen(entry.arguments?.getString("slug").orEmpty(), nav)
+                TagScreen(entry.arguments?.getString("slug").orEmpty(), nav, vm)
             }
             composable(TAGS_ROUTE) {
                 TagsIndexScreen(nav)
@@ -429,7 +433,6 @@ internal fun LikeTrackButton(
  * both in. A bottom sheet, matching [SourcePicker]'s reasoning: playlists here can run long
  * enough (and "New playlist" needs its own row) that a [DropdownMenu] would cramp them.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AddToPlaylistButton(
     vm: PlayerViewModel,
@@ -439,19 +442,36 @@ internal fun AddToPlaylistButton(
     buildRef: () -> LocalPlaylistTrackEntity
 ) {
     var open by remember { mutableStateOf(false) }
-    var creating by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
 
     IconButton(onClick = { open = true }, modifier = modifier) {
         Icon(Icons.AutoMirrored.Filled.PlaylistAdd, "Add to playlist", modifier = Modifier.size(iconSize), tint = tint)
     }
+    AddToPlaylistSheet(
+        open = open,
+        onDismiss = { open = false },
+        vm = vm,
+        buildRef = buildRef,
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun AddToPlaylistSheet(
+    open: Boolean,
+    onDismiss: () -> Unit,
+    vm: PlayerViewModel,
+    buildRef: () -> LocalPlaylistTrackEntity,
+) {
+    var creating by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
     if (open) {
         val playlists by vm.localPlaylistDao.playlists().collectAsState(initial = emptyList())
-        ModalBottomSheet(onDismissRequest = { open = false }) {
+        ModalBottomSheet(onDismissRequest = onDismiss) {
             LazyColumn {
                 item {
                     RowItem("New playlist", "", null) {
-                        open = false
+                        onDismiss()
                         creating = true
                     }
                 }
@@ -461,7 +481,7 @@ internal fun AddToPlaylistButton(
                         subtitle = "${playlist.trackCount} ${plural(playlist.trackCount, "track")}",
                         artUrl = null,
                     ) {
-                        open = false
+                        onDismiss()
                         vm.addToLocalPlaylist(playlist.id, buildRef())
                     }
                 }
@@ -478,6 +498,80 @@ internal fun AddToPlaylistButton(
                     vm.addToLocalPlaylist(id, buildRef())
                 }
             },
+        )
+    }
+}
+
+/**
+ * Long-press context menu for track rows: Favorite/Unfavorite (via [likedTrackRef] for
+ * Relisten/External tracks or [likeState] when signed in for Phish.in tracks) and Add to
+ * playlist (when [vm] and [buildPlaylistRef] are provided).
+ */
+@Composable
+internal fun TrackContextMenu(
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    vm: PlayerViewModel? = null,
+    likeState: LikeState? = null,
+    likedTrackRef: LikedTrackRef? = null,
+    buildPlaylistRef: (() -> LocalPlaylistTrackEntity)? = null,
+) {
+    val signedIn by Session.username.collectAsState()
+    val likedIds by LikedTracks.ids.collectAsState()
+    var addToPlaylistOpen by remember { mutableStateOf(false) }
+
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        if (likedTrackRef != null) {
+            val liked = likedTrackRef.id in likedIds
+            DropdownMenuItem(
+                text = { Text(if (liked) "Unfavorite" else "Favorite") },
+                leadingIcon = {
+                    Icon(
+                        if (liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                        contentDescription = null,
+                    )
+                },
+                onClick = {
+                    onDismiss()
+                    LikedTracks.toggle(likedTrackRef)
+                },
+            )
+        } else if (likeState != null && signedIn != null) {
+            DropdownMenuItem(
+                text = { Text(if (likeState.liked) "Unfavorite" else "Favorite") },
+                leadingIcon = {
+                    Icon(
+                        if (likeState.liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                        contentDescription = null,
+                    )
+                },
+                enabled = !likeState.busy,
+                onClick = {
+                    onDismiss()
+                    likeState.toggle()
+                },
+            )
+        }
+        if (vm != null && buildPlaylistRef != null) {
+            DropdownMenuItem(
+                text = { Text("Add to playlist") },
+                leadingIcon = {
+                    Icon(Icons.AutoMirrored.Filled.PlaylistAdd, contentDescription = null)
+                },
+                onClick = {
+                    onDismiss()
+                    addToPlaylistOpen = true
+                },
+            )
+        }
+    }
+
+    if (vm != null && buildPlaylistRef != null) {
+        AddToPlaylistSheet(
+            open = addToPlaylistOpen,
+            onDismiss = { addToPlaylistOpen = false },
+            vm = vm,
+            buildRef = buildPlaylistRef,
         )
     }
 }
@@ -757,23 +851,48 @@ internal fun SearchResultsList(
                     Column(Modifier.testTag(A11yTags.SEARCH_SECTION_TRACKS)) {
                         SectionHeader("Tracks")
                         r.tracks.sortedByMode(sortMode).forEach { track ->
-                    RowItem(
-                        title = track.title,
-                        subtitle = listOfNotNull(
-                            track.showDate, track.venueName, track.venueLocation
-                        ).joinToString(" · "),
-                        artUrl = track.showAlbumCoverUrl,
-                        tags = track.tags.map { it.toTagRef() },
-                        onTagClick = { tag -> selectedTag = tag },
-                        trailing = fmt(track.duration),
-                        trailingContent = {
-                            LikeButton(
-                                Likable.Track, track.id,
-                                track.likedByUser, track.likesCount,
-                            )
-                        },
-                        onClick = { vm.playTrack(track) }
-                    )
+                    val likeState = rememberLikeState(Likable.Track, track.id, track.likedByUser, track.likesCount)
+                    var menuOpen by remember { mutableStateOf(false) }
+                    Box {
+                        RowItem(
+                            title = track.title,
+                            subtitle = listOfNotNull(
+                                track.showDate, track.venueName, track.venueLocation
+                            ).joinToString(" · "),
+                            artUrl = track.showAlbumCoverUrl,
+                            tags = track.tags.map { it.toTagRef() },
+                            onTagClick = { tag -> selectedTag = tag },
+                            trailing = fmt(track.duration),
+                            trailingContent = {
+                                LikeButton(
+                                    Likable.Track, track.id,
+                                    track.likedByUser, track.likesCount,
+                                    state = likeState,
+                                )
+                            },
+                            onLongClick = { menuOpen = true },
+                            onClick = { vm.playTrack(track) }
+                        )
+                        TrackContextMenu(
+                            expanded = menuOpen,
+                            onDismiss = { menuOpen = false },
+                            vm = vm,
+                            likeState = likeState,
+                            buildPlaylistRef = {
+                                LocalPlaylistTrackEntity(
+                                    playlistId = "",
+                                    position = 0,
+                                    backend = Backend.PHISHIN.id,
+                                    trackId = track.id.toString(),
+                                    showDate = track.showDate.orEmpty(),
+                                    title = track.title,
+                                    durationMs = track.duration,
+                                    venueName = track.venueName,
+                                    artUrl = track.showAlbumCoverUrl,
+                                )
+                            },
+                        )
+                    }
                 }
                     }
                 }
@@ -840,6 +959,53 @@ internal fun openQueue(progress: Progress, nav: NavHostController) =
  * request fails rather than showing a like that didn't happen. Signed out it still shows
  * the count, since that's public, but tapping is inert.
  */
+@Stable
+internal class LikeState(
+    val type: Likable,
+    val id: Long,
+    initiallyLiked: Boolean,
+    initialCount: Int,
+    private val scope: CoroutineScope,
+) {
+    var liked by mutableStateOf(initiallyLiked)
+        private set
+    var count by mutableIntStateOf(initialCount)
+        private set
+    var busy by mutableStateOf(false)
+        private set
+
+    fun toggle() {
+        if (Session.username.value == null || busy) return
+        val wasLiked = liked
+        liked = !wasLiked
+        count += if (wasLiked) -1 else 1
+        busy = true
+        scope.launch {
+            val result = runCatching {
+                if (wasLiked) PhishInApi.unlike(type, id) else PhishInApi.like(type, id)
+            }
+            if (result.isFailure) {
+                liked = wasLiked
+                count += if (wasLiked) 1 else -1
+            }
+            busy = false
+        }
+    }
+}
+
+@Composable
+internal fun rememberLikeState(
+    type: Likable,
+    id: Long,
+    initiallyLiked: Boolean,
+    initialCount: Int,
+): LikeState {
+    val scope = rememberCoroutineScope()
+    return remember(type, id) {
+        LikeState(type, id, initiallyLiked, initialCount, scope)
+    }
+}
+
 @Composable
 internal fun LikeButton(
     type: Likable,
@@ -848,46 +1014,30 @@ internal fun LikeButton(
     initialCount: Int,
     modifier: Modifier = Modifier,
     iconSize: Dp = 18.dp,
+    state: LikeState = rememberLikeState(type, id, initiallyLiked, initialCount),
 ) {
     val signedIn by Session.username.collectAsState()
-    var liked by remember(id) { mutableStateOf(initiallyLiked) }
-    var count by remember(id) { mutableIntStateOf(initialCount) }
-    var busy by remember(id) { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
             .then(
-                if (signedIn == null) Modifier else Modifier.clickable(enabled = !busy) {
-                    val wasLiked = liked
-                    liked = !wasLiked
-                    count += if (wasLiked) -1 else 1
-                    busy = true
-                    scope.launch {
-                        val result = runCatching {
-                            if (wasLiked) PhishInApi.unlike(type, id) else PhishInApi.like(type, id)
-                        }
-                        if (result.isFailure) {
-                            liked = wasLiked
-                            count += if (wasLiked) 1 else -1
-                        }
-                        busy = false
-                    }
+                if (signedIn == null) Modifier else Modifier.clickable(enabled = !state.busy) {
+                    state.toggle()
                 }
             )
             .padding(horizontal = 8.dp, vertical = 8.dp)
     ) {
         Icon(
-            if (liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-            if (liked) "Unlike" else "Like",
-            tint = if (liked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            if (state.liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+            if (state.liked) "Unlike" else "Like",
+            tint = if (state.liked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(iconSize)
         )
-        if (count > 0) {
+        if (state.count > 0) {
             Spacer(Modifier.width(4.dp))
-            Text("$count", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("${state.count}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -1179,6 +1329,7 @@ internal fun SectionHeader(text: String, divided: Boolean = false) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun RowItem(
     title: String,
@@ -1197,12 +1348,18 @@ internal fun RowItem(
     venue: String? = null,
     showArtwork: Boolean = (artUrl != null || show != null || (date != null && artistName != null)),
     modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
+    val clickModifier = if (onLongClick != null) {
+        Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
+    } else {
+        Modifier.clickable(onClick = onClick)
+    }
     Row(
         modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .then(clickModifier)
             .padding(start = 16.dp, end = if (trailingContent != null) 4.dp else 16.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
