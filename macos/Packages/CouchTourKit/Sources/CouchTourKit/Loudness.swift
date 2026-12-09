@@ -274,3 +274,19 @@ extension PlayableTrack {
         return showDate.map { showQueueKey($0) }
     }
 }
+
+// MARK: - Per-track leveling keys (#1023)
+
+/// True for `m3u:`/`archive:` leveling keys: those queues mix tracks from many sources, so each
+/// track is measured and gained on its own instead of sharing one gain per source.
+public func isPerTrackLevelingKey(_ key: String?) -> Bool {
+    guard let key else { return false }
+    return key.hasPrefix("m3u:") || key.hasPrefix("archive:")
+}
+
+/// Leveling key for `track` inside `queueKey`: per-track (`m3u:<hash>/<position>`,
+/// `archive:<id>/<file>`) for external queues, otherwise the per-source `track.levelingKey`.
+public func levelingKey(queueKey: String?, track: PlayableTrack) -> String? {
+    if let queueKey, let ext = externalLikeKey(queueKey: queueKey, track: track) { return ext }
+    return track.levelingKey
+}
