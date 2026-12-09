@@ -2,6 +2,8 @@ package dev.mike.couchtour
 
 import android.content.Context
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -109,6 +111,8 @@ class TrackContextMenuUiTest {
         // Long-press again to Unfavorite
         server.enqueue(MockResponse().setBody("{}"))
         ui.compose.onNodeWithText("Ghost").performTouchInput { longClick() }
+        // Wait for the prior like request's coroutine to finish clearing LikeState.busy.
+        ui.waitFor { ui.compose.onAllNodes(hasText("Unfavorite") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         ui.compose.onNodeWithText("Unfavorite").performClick()
 
         ui.waitFor { ui.compose.onNodeWithContentDescription("Like").exists() }
