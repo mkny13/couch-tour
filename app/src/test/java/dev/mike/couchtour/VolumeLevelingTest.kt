@@ -527,6 +527,29 @@ class VolumeLevelerTest {
     }
 
     @Test
+    fun `keyed to unkeyed queue resets gain to 0 and clears activeKey`() = runBlocking {
+        db.sourceLoudnessDao().upsert(entity("show:1997-11-22", lufs = -14.0, peakDb = -2.0))
+        val measurer = TestMeasurer(LoudnessMeasurement(lufs = -20.0, peakDb = -1.0, sampledTracks = 3))
+        val leveler = VolumeLeveler(scope, db, measurer)
+
+        val gains = mutableListOf<Double>()
+        // Keyed queue applies cached gain (-18 - (-14) = -4.0 dB).
+        leveler.onQueueChanged("show:1997-11-22", listOf(sample())) { gains.add(it) }?.join()
+        assertEquals(listOf(0.0, -4.0), gains)
+
+        // Transitioning to a null-key queue resets gain to unity (0.0 dB).
+        gains.clear()
+        leveler.onQueueChanged(null, listOf(sample())) { gains.add(it) }
+        assertEquals(listOf(0.0), gains)
+
+        // Returning to the same keyed queue re-applies the cached gain (confirming activeKey was cleared).
+        gains.clear()
+        leveler.onQueueChanged("show:1997-11-22", listOf(sample())) { gains.add(it) }?.join()
+        assertEquals(listOf(0.0, -4.0), gains)
+        assertEquals(0, measurer.measureCallCount)
+    }
+
+    @Test
     fun `same key in repeated transitions does not re-measure`() = runBlocking {
         val measurer = TestMeasurer(LoudnessMeasurement(lufs = -20.0, peakDb = -1.0, sampledTracks = 1))
         val leveler = VolumeLeveler(scope, db, measurer)
