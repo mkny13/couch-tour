@@ -169,6 +169,9 @@ private struct ExternalRailHarnessView: View {
     @Environment(\.colorScheme) private var colorScheme
     @StateObject private var player = Player(progressStore: nil, syncSession: nil)
     @StateObject private var store = ExternalSourcesStore(defaults: UserDefaults(suiteName: "dev.mike.couchtour.uitest-external")!)
+    // PlayerRailView's entity links (#924) read AppModel from the environment; without it the
+    // rail traps as soon as a track is playing.
+    @StateObject private var appModel = AppModel()
 
     private var ref: ExternalSourceRef {
         ProcessInfo.processInfo.environment["COUCHTOUR_UI_TEST_SOURCE"] == "archive"
@@ -204,6 +207,7 @@ private struct ExternalRailHarnessView: View {
         }
         .environmentObject(player)
         .environmentObject(store)
+        .environmentObject(appModel)
     }
 }
 
