@@ -443,6 +443,7 @@ internal fun externalTrackItems(queueKey: String, title: String, subtitle: Strin
             setName = it.setName,
             trackPosition = it.position + 1,
             durationMs = it.durationMs,
+            levelingKey = it.id,
         )
     }
 }

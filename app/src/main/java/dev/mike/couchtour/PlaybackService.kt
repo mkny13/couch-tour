@@ -415,8 +415,8 @@ class PlaybackService : MediaLibraryService() {
      *
      * The samples are read from the whole timeline, not just the playing item — the
      * measurement samples up to three tracks spread across the source, so it needs the
-     * full track list. An item without a [Keys.LEVELING_KEY] (an M3U playlist, archive.org
-     * item, shuffled queue, or a Relisten row of a local playlist) cancels any in-flight
+     * full track list, except for per-track keys (M3U, archive.org; D384) where only the
+     * playing item is sampled. An item without a [Keys.LEVELING_KEY] (a shuffled queue, or a Relisten row of a local playlist) cancels any in-flight
      * measurement and resets [levelingProcessor] gain to `0.0` dB (ramped by
      * [LevelingAudioProcessor.setGainDb]).
      */
@@ -424,15 +424,17 @@ class PlaybackService : MediaLibraryService() {
         if (!PlaybackSettings.levelVolume.value) return
         val player = session?.player ?: return
         val key = item?.mediaMetadata?.extras?.getString(Keys.LEVELING_KEY)
-        val samples = (0 until player.mediaItemCount).mapNotNull { i ->
+        val timeline = (0 until player.mediaItemCount).map { i ->
             val it = player.getMediaItemAt(i)
             val extras = it.mediaMetadata.extras
-            val url = it.localConfiguration?.uri?.toString() ?: return@mapNotNull null
+            val url = it.localConfiguration?.uri?.toString() ?: return@map null
             LevelingSample(
                 url = url,
                 durationMs = extras?.getLong(Keys.DURATION_MS) ?: 0L,
             )
         }
+        val samples = if (key == null) emptyList()
+        else levelingSamplesFor(key, player.currentMediaItemIndex, timeline)
         volumeLeveler.onQueueChanged(key, samples) { gainDb ->
             // Main thread (scope is Main): the documented caller side of setGainDb.
             levelingProcessor.setGainDb(gainDb)
