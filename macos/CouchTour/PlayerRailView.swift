@@ -372,16 +372,20 @@ struct PlayerRailView: View {
                                 show: show, track: currentTrack, queueKey: player.queueKey,
                                 recordingId: player.recording?.id, externalSources: appModel.externalSources
                             )
-                            TrackLikeButton(
-                                backend: show.artist.backend,
-                                trackID: currentTrack.id,
-                                likesCount: currentTrack.likesCount,
-                                likedByUser: currentTrack.likedByUser,
-                                record: info.record,
-                                likeKey: info.likeKey
-                            )
-                            .frame(width: 58, height: 58)
-                            .accessibilityIdentifier(AXIdentifiers.playerRailLike)
+                            if info.target != .none {
+                                TrackLikeButton(
+                                    backend: info.target == .relisten ? .relisten : .phishin,
+                                    trackID: currentTrack.id,
+                                    likesCount: currentTrack.likesCount,
+                                    likedByUser: currentTrack.likedByUser,
+                                    record: info.record,
+                                    likeKey: info.likeKey
+                                )
+                                .frame(width: 58, height: 58)
+                                .accessibilityIdentifier(AXIdentifiers.playerRailLike)
+                            } else {
+                                Spacer().frame(width: 58, height: 58)
+                            }
                         } else {
                             Spacer().frame(width: 58, height: 58)
                         }
