@@ -213,7 +213,9 @@ public actor LoudnessMeasurer {
     }
 
     private func run(key: String, tracks: [PlayableTrack]) async -> SourceLoudness? {
+        let isPerTrack = isPerTrackLevelingKey(key)
         let candidates = tracks.filter { track in
+            guard isPerTrack || track.levelingKey == key else { return false }
             guard !isFillerTrack(track.title) else { return false }
             guard let url = URL(string: track.url), url.scheme == "https" else { return false }
             return true
