@@ -10,7 +10,7 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.ContentMetadata
-import androidx.media3.datasource.cache.NoOpCacheEvictor
+import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -21,7 +21,10 @@ import java.io.File
  * Bounded, invisible audio cache for resuming the 3 most recent in-progress shows (#964).
  *
  * Stores audio bytes in `context.cacheDir/audio` via Media3's [SimpleCache] with
- * [NoOpCacheEvictor] and enforces our own policy:
+ * [LeastRecentlyUsedCacheEvictor] (`MAX_CACHE_BYTES`, ~1 GB) so streamed bytes are bounded
+ * at write time regardless of network type. Policy-based [evict] runs both from
+ * `PlaybackService.saveNow(enqueuePrefetch = true)` (off the main thread, on any network)
+ * and from `AudioPrefetchWorker` (unmetered prefetch) to enforce:
  * - Top 3 in-progress queues by `updatedAt` (supported kinds only)
  * - Current track + next track only, at the user's configured [AudioQuality]
  * - 14-day hard expiry from `cachedAtMs`, even if the show is still in progress
@@ -31,6 +34,7 @@ import java.io.File
 class AudioCache internal constructor(
     private val dir: File,
     private val databaseProvider: DatabaseProvider,
+    private val maxCacheBytes: Long = MAX_CACHE_BYTES,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     data class TrackUrls(
@@ -70,7 +74,7 @@ class AudioCache internal constructor(
 
     internal val simpleCache: SimpleCache = run {
         dir.mkdirs()
-        SimpleCache(dir, NoOpCacheEvictor(), databaseProvider)
+        SimpleCache(dir, LeastRecentlyUsedCacheEvictor(maxCacheBytes), databaseProvider)
     }
 
     fun dataSourceFactory(
@@ -178,9 +182,9 @@ class AudioCache internal constructor(
             }
 
             // Hard byte-ceiling backstop (~1 GB): evict oldest entries first if exceeded.
-            if (simpleCache.cacheSpace > MAX_CACHE_BYTES) {
+            if (simpleCache.cacheSpace > maxCacheBytes) {
                 val sortedOldest = kept.sortedBy { it.cachedAtMs }.toMutableList()
-                while (simpleCache.cacheSpace > MAX_CACHE_BYTES && sortedOldest.isNotEmpty()) {
+                while (simpleCache.cacheSpace > maxCacheBytes && sortedOldest.isNotEmpty()) {
                     val victim = sortedOldest.removeAt(0)
                     simpleCache.removeResource(victim.cacheKey)
                     kept.remove(victim)
