@@ -415,9 +415,10 @@ class PlaybackService : MediaLibraryService() {
      *
      * The samples are read from the whole timeline, not just the playing item — the
      * measurement samples up to three tracks spread across the source, so it needs the
-     * full track list. An item without a [Keys.LEVELING_KEY] (a shuffled queue, a Relisten
-     * row of a local playlist) leaves the gain where it was until the next keyed queue:
-     * [VolumeLeveler.onQueueChanged] with a null key just stops any in-flight measurement.
+     * full track list. An item without a [Keys.LEVELING_KEY] (an M3U playlist, archive.org
+     * item, shuffled queue, or a Relisten row of a local playlist) cancels any in-flight
+     * measurement and resets [levelingProcessor] gain to `0.0` dB (ramped by
+     * [LevelingAudioProcessor.setGainDb]).
      */
     private fun updateLeveling(item: MediaItem?) {
         if (!PlaybackSettings.levelVolume.value) return
