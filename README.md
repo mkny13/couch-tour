@@ -183,10 +183,10 @@ Or just `./gradlew testDebugUnitTest` if `JAVA_HOME` is already set. Full HTML r
 cd macos/Packages/CouchTourKit && swift test
 ```
 
-And a deterministic macOS app-target XCUITest suite (24 tests):
+And the macOS app-target unit tests (`CouchTourTests`, 2 tests) and deterministic XCUITest suite (`CouchTourUITests`, 24 tests):
 
 ```bash
-cd macos && xcodegen generate && xcodebuild -project CouchTour.xcodeproj -scheme CouchTour -destination 'platform=macOS' test -only-testing:CouchTourUITests
+cd macos && xcodegen generate && xcodebuild -project CouchTour.xcodeproj -scheme CouchTour -destination 'platform=macOS' test -only-testing:CouchTourTests -only-testing:CouchTourUITests
 ```
 
 77 sync backend tests, run against real Miniflare D1 rather than a mock:
