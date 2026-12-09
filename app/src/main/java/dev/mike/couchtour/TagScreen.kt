@@ -44,8 +44,9 @@ private data class PagedListState<T>(
 )
 
 @Composable
-fun TagScreen(slug: String, nav: NavHostController) {
+fun TagScreen(slug: String, nav: NavHostController, vm: PlayerViewModel? = null) {
     val scope = rememberCoroutineScope()
+    val signedIn by Session.username.collectAsState()
     val catalogTags by TagCatalog.tags.collectAsState()
     var catalogChecked by remember(slug) { mutableStateOf(false) }
 
@@ -189,20 +190,51 @@ fun TagScreen(slug: String, nav: NavHostController) {
                 keyOf = { it.id },
                 onLoadMore = { fetchTracksPage(tracksState.currentPage + 1) },
             ) { track ->
-                RowItem(
-                    title = track.title,
-                    subtitle = listOfNotNull(track.showDate, track.venueName)
-                        .filter { it.isNotBlank() }
-                        .joinToString(" · "),
-                    artUrl = null,
-                    showArtwork = false,
-                    modifier = Modifier.testTag(A11yTags.TAG_ROW_TRACK),
-                    onClick = {
-                        track.showDate?.takeIf { it.isNotBlank() }?.let { date ->
-                            nav.navigate("show/$date")
-                        }
-                    },
-                )
+                val likeState = rememberLikeState(Likable.Track, track.id, track.likedByUser, track.likesCount)
+                var menuOpen by remember { mutableStateOf(false) }
+                val canOpenMenu = signedIn != null || vm != null
+                Box {
+                    RowItem(
+                        title = track.title,
+                        subtitle = listOfNotNull(track.showDate, track.venueName)
+                            .filter { it.isNotBlank() }
+                            .joinToString(" · "),
+                        artUrl = null,
+                        showArtwork = false,
+                        modifier = Modifier.testTag(A11yTags.TAG_ROW_TRACK),
+                        onLongClick = if (canOpenMenu) { { menuOpen = true } } else null,
+                        onClick = {
+                            track.showDate?.takeIf { it.isNotBlank() }?.let { date ->
+                                nav.navigate("show/$date")
+                            }
+                        },
+                    )
+                    if (canOpenMenu) {
+                        TrackContextMenu(
+                            expanded = menuOpen,
+                            onDismiss = { menuOpen = false },
+                            vm = vm,
+                            likeState = likeState,
+                            buildPlaylistRef = if (vm != null) {
+                                {
+                                    LocalPlaylistTrackEntity(
+                                        playlistId = "",
+                                        position = 0,
+                                        backend = Backend.PHISHIN.id,
+                                        trackId = track.id.toString(),
+                                        showDate = track.showDate.orEmpty(),
+                                        title = track.title,
+                                        durationMs = track.duration,
+                                        venueName = track.venueName,
+                                        artUrl = track.showAlbumCoverUrl,
+                                    )
+                                }
+                            } else {
+                                null
+                            },
+                        )
+                    }
+                }
             }
         }
     }

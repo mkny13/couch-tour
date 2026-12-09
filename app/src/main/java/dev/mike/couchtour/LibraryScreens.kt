@@ -168,21 +168,46 @@ fun PlaylistScreen(slug: String, vm: PlayerViewModel, nav: NavHostController) {
                     }
                 }
                 items(filtered, key = { (_, e) -> "e-${e.position}-${e.track.id}" }) { (i, e) ->
-                    RowItem(
-                        title = e.track.title,
-                        subtitle = listOfNotNull(
-                            e.track.showDate, e.track.venueName
-                        ).joinToString(" · "),
-                        artUrl = e.track.showAlbumCoverUrl,
-                        trailing = fmt(e.duration),
-                        trailingContent = {
-                            LikeButton(
-                                Likable.Track, e.track.id,
-                                e.track.likedByUser, e.track.likesCount,
-                            )
-                        },
-                        onClick = { vm.playPlaylist(pl, i, 0) }
-                    )
+                    val likeState = rememberLikeState(Likable.Track, e.track.id, e.track.likedByUser, e.track.likesCount)
+                    var menuOpen by remember { mutableStateOf(false) }
+                    Box {
+                        RowItem(
+                            title = e.track.title,
+                            subtitle = listOfNotNull(
+                                e.track.showDate, e.track.venueName
+                            ).joinToString(" · "),
+                            artUrl = e.track.showAlbumCoverUrl,
+                            trailing = fmt(e.duration),
+                            trailingContent = {
+                                LikeButton(
+                                    Likable.Track, e.track.id,
+                                    e.track.likedByUser, e.track.likesCount,
+                                    state = likeState,
+                                )
+                            },
+                            onLongClick = { menuOpen = true },
+                            onClick = { vm.playPlaylist(pl, i, 0) }
+                        )
+                        TrackContextMenu(
+                            expanded = menuOpen,
+                            onDismiss = { menuOpen = false },
+                            vm = vm,
+                            likeState = likeState,
+                            buildPlaylistRef = {
+                                LocalPlaylistTrackEntity(
+                                    playlistId = "",
+                                    position = 0,
+                                    backend = Backend.PHISHIN.id,
+                                    trackId = e.track.id.toString(),
+                                    showDate = e.track.showDate.orEmpty(),
+                                    title = e.track.title,
+                                    durationMs = e.duration,
+                                    venueName = e.track.venueName,
+                                    artUrl = e.track.showAlbumCoverUrl,
+                                )
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -326,40 +351,64 @@ fun LocalPlaylistScreen(id: String, vm: PlayerViewModel, nav: NavHostController)
                     }
                 } else {
                     items(filtered, key = { (_, t) -> t.rowId }) { (i, t) ->
-                        RowItem(
-                            title = t.title,
-                            subtitle = listOfNotNull(t.showDate, t.venueName).joinToString(" · "),
-                            artUrl = t.artUrl,
-                            trailing = fmt(t.durationMs),
-                            trailingContent = {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    IconButton(
-                                        enabled = reorderable && i > 0,
-                                        onClick = { vm.moveLocalPlaylistTrack(id, tracks, i, i - 1) },
-                                    ) {
-                                        Icon(
-                                            Icons.Default.KeyboardArrowUp,
-                                            "Move up",
-                                            tint = if (reorderable && i > 0) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f),
-                                        )
+                        var menuOpen by remember { mutableStateOf(false) }
+                        Box {
+                            RowItem(
+                                title = t.title,
+                                subtitle = listOfNotNull(t.showDate, t.venueName).joinToString(" · "),
+                                artUrl = t.artUrl,
+                                trailing = fmt(t.durationMs),
+                                trailingContent = {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        IconButton(
+                                            enabled = reorderable && i > 0,
+                                            onClick = { vm.moveLocalPlaylistTrack(id, tracks, i, i - 1) },
+                                        ) {
+                                            Icon(
+                                                Icons.Default.KeyboardArrowUp,
+                                                "Move up",
+                                                tint = if (reorderable && i > 0) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f),
+                                            )
+                                        }
+                                        IconButton(
+                                            enabled = reorderable && i < tracks.lastIndex,
+                                            onClick = { vm.moveLocalPlaylistTrack(id, tracks, i, i + 1) },
+                                        ) {
+                                            Icon(
+                                                Icons.Default.KeyboardArrowDown,
+                                                "Move down",
+                                                tint = if (reorderable && i < tracks.lastIndex) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f),
+                                            )
+                                        }
+                                        IconButton(onClick = { vm.removeFromLocalPlaylist(t.rowId, id) }) {
+                                            Icon(Icons.Default.Close, "Remove from playlist")
+                                        }
                                     }
-                                    IconButton(
-                                        enabled = reorderable && i < tracks.lastIndex,
-                                        onClick = { vm.moveLocalPlaylistTrack(id, tracks, i, i + 1) },
-                                    ) {
-                                        Icon(
-                                            Icons.Default.KeyboardArrowDown,
-                                            "Move down",
-                                            tint = if (reorderable && i < tracks.lastIndex) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f),
-                                        )
-                                    }
-                                    IconButton(onClick = { vm.removeFromLocalPlaylist(t.rowId, id) }) {
-                                        Icon(Icons.Default.Close, "Remove from playlist")
-                                    }
-                                }
-                            },
-                            onClick = { vm.playLocalPlaylist(id, i, 0) },
-                        )
+                                },
+                                onLongClick = { menuOpen = true },
+                                onClick = { vm.playLocalPlaylist(id, i, 0) },
+                            )
+                            TrackContextMenu(
+                                expanded = menuOpen,
+                                onDismiss = { menuOpen = false },
+                                vm = vm,
+                                likedTrackRef = if (t.backend == Backend.RELISTEN.id) {
+                                    LikedTrackRef(
+                                        id = t.trackId,
+                                        title = t.title,
+                                        showDate = t.showDate,
+                                        venueName = t.venueName,
+                                        durationMs = t.durationMs,
+                                        artistSlug = t.artistSlug.orEmpty(),
+                                        recordingId = t.recordingId,
+                                        artUrl = t.artUrl,
+                                    )
+                                } else {
+                                    null
+                                },
+                                buildPlaylistRef = { t.copy(playlistId = "", position = 0) },
+                            )
+                        }
                     }
                 }
             }
@@ -430,23 +479,48 @@ fun MyTracksScreen(vm: PlayerViewModel, nav: NavHostController) {
                         }
                     }
                     items(tracks, key = { it.id }) { track ->
-                        RowItem(
-                            title = track.title,
-                            subtitle = listOfNotNull(
-                                track.showDate, track.venueName, track.venueLocation
-                            ).joinToString(" · "),
-                            artUrl = track.showAlbumCoverUrl,
-                            trailing = fmt(track.duration),
-                            trailingContent = {
-                                LikeButton(
-                                    Likable.Track, track.id,
-                                    track.likedByUser, track.likesCount,
-                                )
-                            },
-                            // A single liked track plays inside its show; shuffle
-                            // above plays the liked tracks themselves.
-                            onClick = { vm.playTrack(track) }
-                        )
+                        val likeState = rememberLikeState(Likable.Track, track.id, track.likedByUser, track.likesCount)
+                        var menuOpen by remember { mutableStateOf(false) }
+                        Box {
+                            RowItem(
+                                title = track.title,
+                                subtitle = listOfNotNull(
+                                    track.showDate, track.venueName, track.venueLocation
+                                ).joinToString(" · "),
+                                artUrl = track.showAlbumCoverUrl,
+                                trailing = fmt(track.duration),
+                                trailingContent = {
+                                    LikeButton(
+                                        Likable.Track, track.id,
+                                        track.likedByUser, track.likesCount,
+                                        state = likeState,
+                                    )
+                                },
+                                onLongClick = { menuOpen = true },
+                                // A single liked track plays inside its show; shuffle
+                                // above plays the liked tracks themselves.
+                                onClick = { vm.playTrack(track) }
+                            )
+                            TrackContextMenu(
+                                expanded = menuOpen,
+                                onDismiss = { menuOpen = false },
+                                vm = vm,
+                                likeState = likeState,
+                                buildPlaylistRef = {
+                                    LocalPlaylistTrackEntity(
+                                        playlistId = "",
+                                        position = 0,
+                                        backend = Backend.PHISHIN.id,
+                                        trackId = track.id.toString(),
+                                        showDate = track.showDate.orEmpty(),
+                                        title = track.title,
+                                        durationMs = track.duration,
+                                        venueName = track.venueName,
+                                        artUrl = track.showAlbumCoverUrl,
+                                    )
+                                },
+                            )
+                        }
                     }
                 }
             }

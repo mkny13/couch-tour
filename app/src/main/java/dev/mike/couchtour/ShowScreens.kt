@@ -3,9 +3,11 @@ package dev.mike.couchtour
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import android.content.Intent
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -682,8 +684,9 @@ internal fun SourceBadge(text: String, color: Color) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun RecordingTrackRow(
+internal fun RecordingTrackRow(
     track: PlayableTrack,
     number: Int,
     artist: ArtistRef,
@@ -698,83 +701,93 @@ private fun RecordingTrackRow(
     val playerState by vm.state.collectAsState()
     val isCurrent = playerState.isCurrentTrack(Backend.RELISTEN, track.id)
     val isPlaying = isCurrent && playerState.isPlaying
-    Row(
-        Modifier
-            .fillMaxWidth()
-            // Same tint as the phish.in TrackRow, so both show views mark the current track alike.
-            .then(if (isCurrent) Modifier.background(Color(0x249184D9)) else Modifier)
-            .clickable(onClick = onClick)
-            .padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            "$number",
-            color = if (isCurrent) ledger.accentIcon else MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 13.sp,
-            modifier = Modifier.width(28.dp),
+    var menuOpen by remember { mutableStateOf(false) }
+    val likedRef = LikedTrackRef(
+        id = track.id,
+        title = track.title,
+        showDate = date,
+        venueName = track.venueName,
+        durationMs = track.durationMs,
+        artistName = artist.name,
+        artistSlug = artist.id,
+        recordingId = recordingId,
+        artUrl = track.artUrl,
+    )
+    val buildPlaylistRef = {
+        LocalPlaylistTrackEntity(
+            playlistId = "", position = 0, backend = Backend.RELISTEN.id,
+            trackId = track.id, showDate = date, artistSlug = artist.id, recordingId = recordingId,
+            title = track.title, durationMs = track.durationMs, venueName = track.venueName,
+            artUrl = track.artUrl,
         )
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    track.title,
-                    fontSize = 15.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    fontWeight = if (isCurrent) FontWeight.Medium else FontWeight.Normal,
-                    color = if (isCurrent) ledger.textHeadline else Color.Unspecified,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                if (isPlaying) {
+    }
+    Box {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                // Same tint as the phish.in TrackRow, so both show views mark the current track alike.
+                .then(if (isCurrent) Modifier.background(Color(0x249184D9)) else Modifier)
+                .combinedClickable(onClick = onClick, onLongClick = { menuOpen = true })
+                .padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                "$number",
+                color = if (isCurrent) ledger.accentIcon else MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 13.sp,
+                modifier = Modifier.width(28.dp),
+            )
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "PLAYING",
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 0.8.sp,
-                        color = ledger.accentIcon,
+                        track.title,
+                        fontSize = 15.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        fontWeight = if (isCurrent) FontWeight.Medium else FontWeight.Normal,
+                        color = if (isCurrent) ledger.textHeadline else Color.Unspecified,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
-                }
-            }
-            if (track.tags.isNotEmpty()) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.padding(top = 2.dp),
-                ) {
-                    track.tags.sortedByDescending { it.priority }.take(3).forEach { tag ->
-                        val slug = if (artist.backend == Backend.PHISHIN) TagCatalog.resolveTagSlug(tag.name, catalogTags) else null
-                        TagBadge(
-                            tag = tag,
-                            modifier = if (slug != null) Modifier.testTag(A11yTags.SHOW_LINK_TAG) else Modifier,
-                            onClick = slug?.let { s -> { nav.navigate(tagRoute(s)) } },
+                    if (isPlaying) {
+                        Text(
+                            "PLAYING",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.8.sp,
+                            color = ledger.accentIcon,
                         )
                     }
                 }
+                if (track.tags.isNotEmpty()) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(top = 2.dp),
+                    ) {
+                        track.tags.sortedByDescending { it.priority }.take(3).forEach { tag ->
+                            val slug = if (artist.backend == Backend.PHISHIN) TagCatalog.resolveTagSlug(tag.name, catalogTags) else null
+                            TagBadge(
+                                tag = tag,
+                                modifier = if (slug != null) Modifier.testTag(A11yTags.SHOW_LINK_TAG) else Modifier,
+                                onClick = slug?.let { s -> { nav.navigate(tagRoute(s)) } },
+                            )
+                        }
+                    }
+                }
             }
+            Text(fmt(track.durationMs), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+            // Relisten has no per-track page (trackShareUrl always null for it) — the share
+            // falls back to the show link, so no trackSlug to pass here.
+            ShareButton(trackShareText(artist, date, track.title, trackSlug = null))
+            LikeTrackButton(likedRef)
+            AddToPlaylistButton(vm, buildRef = buildPlaylistRef)
         }
-        Text(fmt(track.durationMs), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-        // Relisten has no per-track page (trackShareUrl always null for it) — the share
-        // falls back to the show link, so no trackSlug to pass here.
-        ShareButton(trackShareText(artist, date, track.title, trackSlug = null))
-        LikeTrackButton(
-            LikedTrackRef(
-                id = track.id,
-                title = track.title,
-                showDate = date,
-                venueName = track.venueName,
-                durationMs = track.durationMs,
-                artistName = artist.name,
-                artistSlug = artist.id,
-                recordingId = recordingId,
-                artUrl = track.artUrl,
-            )
+        TrackContextMenu(
+            expanded = menuOpen,
+            onDismiss = { menuOpen = false },
+            vm = vm,
+            likedTrackRef = likedRef,
+            buildPlaylistRef = buildPlaylistRef,
         )
-        AddToPlaylistButton(vm) {
-            LocalPlaylistTrackEntity(
-                playlistId = "", position = 0, backend = Backend.RELISTEN.id,
-                trackId = track.id, showDate = date, artistSlug = artist.id, recordingId = recordingId,
-                title = track.title, durationMs = track.durationMs, venueName = track.venueName,
-                artUrl = track.artUrl,
-            )
-        }
     }
 }
 
@@ -987,8 +1000,9 @@ private fun ShowHeader(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TrackRow(
+internal fun TrackRow(
     track: Track,
     number: Int,
     date: String,
@@ -1002,6 +1016,15 @@ private fun TrackRow(
     val playerState by vm.state.collectAsState()
     val isCurrent = playerState.isCurrentTrack(Backend.PHISHIN, track.id.toString())
     val isPlaying = isCurrent && playerState.isPlaying
+    val likeState = rememberLikeState(Likable.Track, track.id, track.likedByUser, track.likesCount)
+    var menuOpen by remember { mutableStateOf(false) }
+    val buildPlaylistRef = {
+        LocalPlaylistTrackEntity(
+            playlistId = "", position = 0, backend = Backend.PHISHIN.id,
+            trackId = track.id.toString(), showDate = date, title = track.title,
+            durationMs = track.duration, artUrl = artUrl,
+        )
+    }
 
     Box(
         modifier = Modifier
@@ -1016,7 +1039,7 @@ private fun TrackRow(
                     if (isCurrent) Modifier.background(Color(0x249184D9))
                     else Modifier
                 )
-                .clickable(onClick = onClick)
+                .combinedClickable(onClick = onClick, onLongClick = { menuOpen = true })
                 .padding(horizontal = if (isCurrent) 12.dp else 0.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -1088,15 +1111,16 @@ private fun TrackRow(
                 fontSize = 13.sp
             )
             Spacer(modifier = Modifier.width(4.dp))
-            LikeButton(Likable.Track, track.id, track.likedByUser, track.likesCount)
-            AddToPlaylistButton(vm) {
-                LocalPlaylistTrackEntity(
-                    playlistId = "", position = 0, backend = Backend.PHISHIN.id,
-                    trackId = track.id.toString(), showDate = date, title = track.title,
-                    durationMs = track.duration, artUrl = artUrl,
-                )
-            }
+            LikeButton(Likable.Track, track.id, track.likedByUser, track.likesCount, state = likeState)
+            AddToPlaylistButton(vm, buildRef = buildPlaylistRef)
         }
+        TrackContextMenu(
+            expanded = menuOpen,
+            onDismiss = { menuOpen = false },
+            vm = vm,
+            likeState = likeState,
+            buildPlaylistRef = buildPlaylistRef,
+        )
     }
 }
 

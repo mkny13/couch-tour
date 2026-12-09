@@ -39,7 +39,10 @@ class ExternalSourceUiTest {
 
     @Before
     fun setUp() {
-        ExternalSourcesStore.init(androidx.test.core.app.ApplicationProvider.getApplicationContext())
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        context.getSharedPreferences("liked_tracks", android.content.Context.MODE_PRIVATE).edit().clear().commit()
+        LikedTracks.init(context)
+        ExternalSourcesStore.init(context)
         ExternalSourcesStore.clearForTest()
         servers.start()
         vm = playerViewModelForTest()
@@ -195,6 +198,55 @@ class ExternalSourceUiTest {
         // Process-wide DB and a live player must not leak into the next test.
         ui.compose.runOnUiThread { player.release() }
         runBlocking { vm.progressDao.clear(externalQueueKey(ref), 2L) }
+    }
+
+    @Test
+    fun `long-pressing an m3u track favorites and unfavorites with full metadata`() {
+        servers.m3uBody = ExternalServers.M3U_V1
+        val ref = ExternalSourceRef.M3u(ExternalServers.M3U_URL)
+        ui.setScreen { ExternalSourceScreen(ref, vm, it) }
+        ui.waitFor { ui.compose.onNodeWithText("Beta Song").exists() }
+
+        ui.compose.onNodeWithTag(A11yTags.externalTrack(1)).performTouchInput { longClick() }
+        ui.compose.onNodeWithText("Favorite").assertExists()
+        assertEquals(0, ui.compose.onAllNodes(hasText("Add to playlist")).fetchSemanticsNodes().size)
+        ui.compose.onNodeWithText("Favorite").performClick()
+
+        ui.waitFor { LikedTracks.entries.value.size == 1 }
+        val liked = LikedTracks.entries.value.single()
+        assertEquals("Beta Song", liked.title)
+        assertEquals("m3u", liked.backend)
+        assertEquals(ExternalServers.M3U_URL, liked.sourceUrl)
+        assertEquals("https://example.com/b.mp3", liked.streamUrl)
+        assertEquals(130_000L, liked.durationMs)
+        assertTrue(liked.sourceTitle.isNotBlank())
+
+        ui.compose.onNodeWithTag(A11yTags.externalTrack(1)).performTouchInput { longClick() }
+        ui.compose.onNodeWithText("Unfavorite").performClick()
+        ui.waitFor { LikedTracks.ids.value.isEmpty() }
+    }
+
+    @Test
+    fun `long-pressing an archive track favorites and unfavorites without add to playlist`() {
+        val ref = ExternalSourceRef.Archive(ExternalServers.ARCHIVE_ID)
+        ui.setScreen { ExternalSourceScreen(ref, vm, it) }
+        ui.waitFor { ui.compose.onNodeWithTag(A11yTags.externalTrack(0)).exists() }
+
+        ui.compose.onNodeWithTag(A11yTags.externalTrack(0)).performTouchInput { longClick() }
+        ui.compose.onNodeWithText("Favorite").assertExists()
+        assertEquals(0, ui.compose.onAllNodes(hasText("Add to playlist")).fetchSemanticsNodes().size)
+        ui.compose.onNodeWithText("Favorite").performClick()
+
+        ui.waitFor { LikedTracks.entries.value.size == 1 }
+        val liked = LikedTracks.entries.value.single()
+        assertEquals("archive", liked.backend)
+        assertNull(liked.sourceUrl)
+        assertEquals("Saint Nick's Picks - Christmas Compilation 2024", liked.sourceTitle)
+        assertTrue(liked.streamUrl?.startsWith("https://") == true)
+
+        ui.compose.onNodeWithTag(A11yTags.externalTrack(0)).performTouchInput { longClick() }
+        ui.compose.onNodeWithText("Unfavorite").performClick()
+        ui.waitFor { LikedTracks.ids.value.isEmpty() }
     }
 
     private fun hasTestTagStartingWith(prefix: String) = androidx.compose.ui.test.SemanticsMatcher(
