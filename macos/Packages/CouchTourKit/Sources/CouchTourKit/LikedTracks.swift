@@ -229,3 +229,95 @@ public final class LikedTracks: ObservableObject {
         return accepted
     }
 }
+
+/// Which like control Now Playing shows for the current track (#973, #1027).
+public enum LikeTarget: Equatable, Sendable {
+    case relisten
+    case external
+    case phishIn
+    case none
+}
+
+/// Routes the Now Playing heart by the playing track's own identity rather than the queue's
+/// `ShowSummary.artist.backend` — local/public playlists wrap mixed-backend tracks under a
+/// synthetic `.phishin` artist (`local:<id>` / `playlist:<slug>`), and external archive/M3U
+/// queues also play with `show.artist.backend == .phishin`.
+public func likeTargetFor(
+    backend: Backend?,
+    trackId: String?,
+    queueKey: String? = nil,
+    recordingId: RecordingId? = nil
+) -> LikeTarget {
+    guard let trackId, !trackId.isEmpty else { return .none }
+    if trackId.hasPrefix("archive:") || trackId.hasPrefix("m3u:") || isExternalSourceQueueKey(queueKey) {
+        return .external
+    }
+    if backend == .relisten || recordingId != nil || Int64(trackId) == nil {
+        return .relisten
+    }
+    return .phishIn
+}
+
+public struct PlayerLikeInfo: Equatable, Sendable {
+    public let target: LikeTarget
+    public let likeKey: String?
+    public let record: LikedTrackRecord
+}
+
+@MainActor
+public func playerLikeInfo(
+    show: ShowSummary,
+    track: PlayableTrack,
+    queueKey: String?,
+    recordingId: String?,
+    externalSources: ExternalSourcesStore
+) -> PlayerLikeInfo {
+    let target = likeTargetFor(
+        backend: show.artist.backend,
+        trackId: track.id,
+        queueKey: queueKey,
+        recordingId: track.recordingId
+    )
+    if target == .external,
+       let qKey = queueKey,
+       isExternalSourceQueueKey(qKey),
+       let extKey = externalLikeKey(queueKey: qKey, track: track) {
+        let isM3u = qKey.hasPrefix("m3u:")
+        let sourceUrl = isM3u ? externalSources.record(queueKey: qKey)?.value : nil
+        let record = LikedTrackRecord(
+            trackId: extKey,
+            backend: isM3u ? "m3u" : "archive",
+            showDate: "",
+            artistSlug: nil,
+            recordingId: nil,
+            title: track.title,
+            durationMs: track.durationMs,
+            venueName: nil,
+            artUrl: track.artURL,
+            streamUrl: track.url,
+            sourceUrl: sourceUrl,
+            sourceTitle: show.artist.name
+        )
+        return PlayerLikeInfo(target: .external, likeKey: extKey, record: record)
+    }
+    // Use per-track metadata for Relisten records so local/public playlists (whose synthetic
+    // ShowSummary carries `date: "N tracks"` and `artist.id: "local:..."` / `"playlist:..."`)
+    // never leak synthetic summary fields into synced liked-track records (#1027).
+    let isSyntheticPlaylist = show.artist.id.hasPrefix("local:") || show.artist.id.hasPrefix("playlist:")
+    let showDate = track.showDate ?? track.recordingId?.date ?? (isSyntheticPlaylist ? "" : show.date)
+    let artistSlug = track.recordingId?.artistSlug ?? (show.artist.backend == .relisten && !isSyntheticPlaylist ? show.artist.id : nil)
+    let sourceId = track.recordingId?.sourceId ?? recordingId
+    let venueName = track.venueName ?? (show.where_.isEmpty ? nil : show.where_)
+    let record = LikedTrackRecord(
+        trackId: track.id,
+        backend: Backend.relisten.rawValue,
+        showDate: showDate,
+        artistSlug: artistSlug,
+        recordingId: sourceId,
+        title: track.title,
+        durationMs: track.durationMs,
+        venueName: venueName,
+        artUrl: track.artURL
+    )
+    return PlayerLikeInfo(target: target, likeKey: nil, record: record)
+}

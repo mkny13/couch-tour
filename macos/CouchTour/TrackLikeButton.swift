@@ -46,40 +46,14 @@ struct TrackLikeButton: View {
         queueKey: String?,
         recordingId: String?,
         externalSources: ExternalSourcesStore
-    ) -> (likeKey: String?, record: LikedTrackRecord) {
-        if let qKey = queueKey,
-           isExternalSourceQueueKey(qKey),
-           let extKey = externalLikeKey(queueKey: qKey, track: track) {
-            let isM3u = qKey.hasPrefix("m3u:")
-            let sourceUrl = isM3u ? externalSources.record(queueKey: qKey)?.value : nil
-            let record = LikedTrackRecord(
-                trackId: extKey,
-                backend: isM3u ? "m3u" : "archive",
-                showDate: "",
-                artistSlug: nil,
-                recordingId: nil,
-                title: track.title,
-                durationMs: track.durationMs,
-                venueName: nil,
-                artUrl: track.artURL,
-                streamUrl: track.url,
-                sourceUrl: sourceUrl,
-                sourceTitle: show.artist.name
-            )
-            return (extKey, record)
-        }
-        let record = LikedTrackRecord(
-            trackId: track.id,
-            backend: Backend.relisten.rawValue,
-            showDate: show.date,
-            artistSlug: show.artist.id,
+    ) -> PlayerLikeInfo {
+        playerLikeInfo(
+            show: show,
+            track: track,
+            queueKey: queueKey,
             recordingId: recordingId,
-            title: track.title,
-            durationMs: track.durationMs,
-            venueName: show.where_,
-            artUrl: track.artURL
+            externalSources: externalSources
         )
-        return (nil, record)
     }
 
     var body: some View {
