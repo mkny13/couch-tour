@@ -779,15 +779,15 @@ public final class SyncSession: ObservableObject {
         let pending = try progressStore.changedSince(store.lastPushWatermark)
         let chunk = Self.chunkToPush(pending)
         let toPush = chunk.map { $0.toWire() }
-        let pendingFavorites = await MainActor.run { favorites?.changedSince(store.lastFavoritesPushWatermark) ?? [] }
+        let pendingFavorites = await MainActor.run { favorites?.changedSince(store.lastFavoritesPushWatermark, onlyLocalDirty: true) ?? [] }
         let chunkFavorites = Self.chunkToPushFavorites(pendingFavorites)
         let toPushFavorites = chunkFavorites.map { $0.toWire() }
         let favoriteShows = self.favoriteShows
-        let pendingShows = await MainActor.run { favoriteShows?.changedSince(store.lastFavoriteShowsPushWatermark) ?? [] }
+        let pendingShows = await MainActor.run { favoriteShows?.changedSince(store.lastFavoriteShowsPushWatermark, onlyLocalDirty: true) ?? [] }
         let chunkShows = Self.chunkToPushFavoriteShows(pendingShows)
         let toPushShows = chunkShows.map { $0.toWire() }
         let likedTracks = self.likedTracks
-        let pendingLikedTracks = await MainActor.run { likedTracks?.changedSince(store.lastLikedTracksPushWatermark) ?? [] }
+        let pendingLikedTracks = await MainActor.run { likedTracks?.changedSince(store.lastLikedTracksPushWatermark, onlyLocalDirty: true) ?? [] }
         let chunkLikedTracks = Self.chunkToPushLikedTracks(pendingLikedTracks)
         let toPushLikedTracks = chunkLikedTracks.map { $0.toWire() }
 
@@ -811,6 +811,9 @@ public final class SyncSession: ObservableObject {
         if !response.changes.isEmpty, let top = try progressStore.inProgress().first {
             await MainActor.run { lastPulledProgress = top }
         }
+        _ = await MainActor.run { favorites?.markPushed(chunkFavorites) }
+        _ = await MainActor.run { favoriteShows?.markPushed(chunkShows) }
+        _ = await MainActor.run { likedTracks?.markPushed(chunkLikedTracks) }
         _ = await MainActor.run { favorites?.applyFromSync(response.favoriteArtistChanges.map { $0.toEntity() }) ?? 0 }
         _ = await MainActor.run { favoriteShows?.applyFromSync(response.favoriteShowChanges.map { $0.toEntity() }) ?? 0 }
         _ = await MainActor.run { likedTracks?.applyRemote(response.likedTrackChanges.map { $0.toEntity() }) ?? 0 }
@@ -971,17 +974,19 @@ private extension SyncFavoriteShowWire {
     }
 }
 
-private extension LikedTrackRecord {
+extension LikedTrackRecord {
     func toWire() -> SyncLikedTrackWire {
-        let fallbackArtist: String
-        if let slug = artistSlug, !slug.isEmpty {
-            fallbackArtist = slug
+        let effectiveArtist: String
+        if let name = artistName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
+            effectiveArtist = name
+        } else if let slug = artistSlug, !slug.isEmpty {
+            effectiveArtist = slug
         } else if backend == "archive" {
-            fallbackArtist = "archive.org"
+            effectiveArtist = "archive.org"
         } else if backend == "m3u" {
-            fallbackArtist = "M3U"
+            effectiveArtist = "M3U"
         } else {
-            fallbackArtist = "Relisten"
+            effectiveArtist = "Relisten"
         }
         let effectiveLikedAt = likedAt ?? updatedAt ?? 0
         let effectiveUpdatedAt = updatedAt ?? likedAt ?? 0
@@ -990,7 +995,7 @@ private extension LikedTrackRecord {
             backend: backend,
             title: title,
             showDate: showDate,
-            artistName: fallbackArtist,
+            artistName: effectiveArtist,
             artistSlug: artistSlug,
             recordingId: recordingId,
             venueName: venueName,
@@ -1006,13 +1011,15 @@ private extension LikedTrackRecord {
     }
 }
 
-private extension SyncLikedTrackWire {
+extension SyncLikedTrackWire {
     func toEntity() -> LikedTrackRecord {
-        LikedTrackRecord(
+        let trimmedArtist = artistName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return LikedTrackRecord(
             trackId: trackKey,
             backend: backend,
             showDate: showDate,
             artistSlug: artistSlug,
+            artistName: trimmedArtist.isEmpty ? nil : trimmedArtist,
             recordingId: recordingId,
             title: title,
             durationMs: durationMs,

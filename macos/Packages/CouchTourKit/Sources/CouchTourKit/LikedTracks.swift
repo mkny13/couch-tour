@@ -8,6 +8,7 @@ public struct LikedTrackRecord: Codable, Equatable, Sendable {
     public var backend: String
     public var showDate: String
     public var artistSlug: String?
+    public var artistName: String?
     public var recordingId: String?
     public var title: String
     public var durationMs: Int64
@@ -29,15 +30,16 @@ public struct LikedTrackRecord: Codable, Equatable, Sendable {
 
     public init(
         trackId: String, backend: String, showDate: String, artistSlug: String? = nil,
-        recordingId: String? = nil, title: String, durationMs: Int64, venueName: String? = nil,
-        artUrl: String? = nil, likedAt: Int64? = nil, updatedAt: Int64? = nil,
-        deletedAt: Int64? = nil, streamUrl: String? = nil, sourceUrl: String? = nil,
-        sourceTitle: String? = nil
+        artistName: String? = nil, recordingId: String? = nil, title: String, durationMs: Int64,
+        venueName: String? = nil, artUrl: String? = nil, likedAt: Int64? = nil,
+        updatedAt: Int64? = nil, deletedAt: Int64? = nil, streamUrl: String? = nil,
+        sourceUrl: String? = nil, sourceTitle: String? = nil
     ) {
         self.trackId = trackId
         self.backend = backend
         self.showDate = showDate
         self.artistSlug = artistSlug
+        self.artistName = artistName
         self.recordingId = recordingId
         self.title = title
         self.durationMs = durationMs
@@ -81,9 +83,11 @@ public final class LikedTracks: ObservableObject {
     private let defaults: UserDefaults
     private let storageKey = "liked_relisten_track_ids"
     private let recordsKey = "liked_relisten_track_records"
+    private let dirtyKey = "liked_relisten_track_dirty_ids"
 
     @Published public private(set) var ids: Set<String>
     @Published public private(set) var records: [String: LikedTrackRecord]
+    private var dirtyIds: Set<String>
 
     /// Fires after a local `toggle` so the app can push right away instead of waiting for the
     /// timer or reactivation. Deliberately not fired from `applyRemote` (that would loop pull→push).
@@ -101,6 +105,13 @@ public final class LikedTracks: ObservableObject {
             stored.map { ($0.trackId, $0) },
             uniquingKeysWith: { a, b in (a.updatedAt ?? 0) >= (b.updatedAt ?? 0) ? a : b }
         )
+        var dirty: Set<String>
+        if let savedDirty = defaults.stringArray(forKey: dirtyKey) {
+            dirty = Set(savedDirty)
+        } else {
+            // Pre-dirtyKey upgrade: treat existing local records as needing push until synced.
+            dirty = Set(decoded.keys)
+        }
         // Fold legacy liked ids that predate records (#539) into minimal relisten records, stamped once so they push once.
         let now = Int64(Date().timeIntervalSince1970 * 1000)
         var folded = false
@@ -110,11 +121,16 @@ public final class LikedTracks: ObservableObject {
                 title: "", durationMs: 0, venueName: nil, artUrl: nil,
                 likedAt: now, updatedAt: now, deletedAt: nil, streamUrl: nil, sourceUrl: nil, sourceTitle: nil
             )
+            dirty.insert(id)
             folded = true
         }
         self.records = decoded
-        if folded, let data = try? JSONEncoder().encode(Array(decoded.values)) {
-            defaults.set(data, forKey: recordsKey)
+        self.dirtyIds = dirty
+        if folded || defaults.object(forKey: dirtyKey) == nil {
+            if let data = try? JSONEncoder().encode(Array(decoded.values)) {
+                defaults.set(data, forKey: recordsKey)
+            }
+            defaults.set(Array(dirty), forKey: dirtyKey)
         }
     }
 
@@ -166,12 +182,14 @@ public final class LikedTracks: ObservableObject {
                 )
             }
         }
+        dirtyIds.insert(id)
         persist()
         onLocalChange?()
     }
 
     private func persist() {
         defaults.set(Array(ids), forKey: storageKey)
+        defaults.set(Array(dirtyIds), forKey: dirtyKey)
         if let data = try? JSONEncoder().encode(Array(records.values)) {
             defaults.set(data, forKey: recordsKey)
         }
@@ -186,9 +204,10 @@ public final class LikedTracks: ObservableObject {
 
     /// Records to push since `watermark`. Legacy records with `updatedAt == nil` push once when
     /// `watermark == 0` using `likedAt` (or now).
-    public func changedSince(_ watermark: Int64) -> [LikedTrackRecord] {
+    public func changedSince(_ watermark: Int64, onlyLocalDirty: Bool = false) -> [LikedTrackRecord] {
         let now = Int64(Date().timeIntervalSince1970 * 1000)
         return records.values.compactMap { record -> LikedTrackRecord? in
+            if onlyLocalDirty && !dirtyIds.contains(record.trackId) { return nil }
             guard ["relisten", "archive", "m3u", ""].contains(record.backend) else { return nil }
             var copy = record
             if copy.backend.isEmpty { copy.backend = "relisten" }
@@ -217,6 +236,7 @@ public final class LikedTracks: ObservableObject {
                 if existingAt > remoteAt { continue }
             }
             records[key] = remote
+            dirtyIds.remove(key)
             if remote.deletedAt == nil {
                 ids.insert(key)
             } else {
@@ -227,6 +247,18 @@ public final class LikedTracks: ObservableObject {
         guard accepted > 0 else { return 0 }
         persist()
         return accepted
+    }
+
+    func markPushed(_ pushed: [LikedTrackRecord]) {
+        var changed = false
+        for item in pushed where records[item.trackId]?.updatedAt == item.updatedAt {
+            if dirtyIds.remove(item.trackId) != nil {
+                changed = true
+            }
+        }
+        if changed {
+            defaults.set(Array(dirtyIds), forKey: dirtyKey)
+        }
     }
 }
 
@@ -306,6 +338,7 @@ public func playerLikeInfo(
     let isSyntheticPlaylist = show.artist.id.hasPrefix("local:") || show.artist.id.hasPrefix("playlist:")
     let showDate = track.showDate ?? track.recordingId?.date ?? (isSyntheticPlaylist ? "" : show.date)
     let artistSlug = track.recordingId?.artistSlug ?? (show.artist.backend == .relisten && !isSyntheticPlaylist ? show.artist.id : nil)
+    let artistName = (show.artist.backend == .relisten && !isSyntheticPlaylist && !show.artist.name.isEmpty) ? show.artist.name : nil
     let sourceId = track.recordingId?.sourceId ?? recordingId
     let venueName = track.venueName ?? (show.where_.isEmpty ? nil : show.where_)
     let record = LikedTrackRecord(
@@ -313,6 +346,7 @@ public func playerLikeInfo(
         backend: Backend.relisten.rawValue,
         showDate: showDate,
         artistSlug: artistSlug,
+        artistName: artistName,
         recordingId: sourceId,
         title: track.title,
         durationMs: track.durationMs,

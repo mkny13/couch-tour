@@ -756,6 +756,56 @@ final class SyncSessionTests: XCTestCase {
         XCTAssertGreaterThan(reloadedTokenStore.lastLikedTracksPushWatermark, 0)
     }
 
+    @MainActor
+    func testLikedTrackWireRoundTripPreservesArtistName() throws {
+        let oldJson = #"{"trackId":"legacy-1","backend":"relisten","showDate":"1977-05-08","artistSlug":"grateful-dead","title":"Scarlet Begonias","durationMs":540000}"#
+        let decodedOld = try JSONDecoder().decode(LikedTrackRecord.self, from: Data(oldJson.utf8))
+        XCTAssertNil(decodedOld.artistName)
+
+        let wireJson = #"{"trackKey":"relisten-1","backend":"relisten","title":"Scarlet Begonias","showDate":"1977-05-08","artistName":"Grateful Dead","artistSlug":"grateful-dead","recordingId":"gd77-05-08","venueName":"Barton Hall","durationMs":540000,"artUrl":null,"streamUrl":null,"sourceUrl":null,"sourceTitle":null,"likedAt":100,"updatedAt":200,"deletedAt":null}"#
+        let wire = try JSONDecoder().decode(SyncLikedTrackWire.self, from: Data(wireJson.utf8))
+        let entity = wire.toEntity()
+        XCTAssertEqual("Grateful Dead", entity.artistName)
+        let reencoded = entity.toWire()
+        XCTAssertEqual("Grateful Dead", reencoded.artistName)
+    }
+
+    @MainActor
+    func testPulledLikedTracksFavoritesAndFavoriteShowsAreNotRepushed() async throws {
+        try await claim()
+        let defaults = UserDefaults(suiteName: suiteName)!
+        let liked = LikedTracks(defaults: defaults)
+        let favorites = Favorites(defaults: defaults)
+        let shows = FavoriteShows(defaults: defaults)
+        session.likedTracks = liked
+        session.favoriteShows = shows
+
+        server.enqueue(#"""
+        {
+          "seq": 5,
+          "changes": [],
+          "favoriteArtistChanges": [{"artistKey":"grateful-dead","updatedAt":9000,"deletedAt":null}],
+          "favoriteShowChanges": [{"showKey":"grateful-dead/1977-05-08","artistKey":"grateful-dead","artistName":"Grateful Dead","date":"1977-05-08","venue":"Barton Hall","location":"Ithaca, NY","updatedAt":9000,"deletedAt":null}],
+          "likedTrackChanges": [{"trackKey":"relisten-1","backend":"relisten","title":"Scarlet Begonias","showDate":"1977-05-08","artistName":"Grateful Dead","artistSlug":"grateful-dead","recordingId":"gd77-05-08","venueName":"Barton Hall","durationMs":540000,"artUrl":null,"streamUrl":null,"sourceUrl":null,"sourceTitle":null,"likedAt":100,"updatedAt":9000,"deletedAt":null}]
+        }
+        """#)
+        try await session.sync(store, favorites: favorites)
+        _ = server.takeRequest()
+
+        XCTAssertEqual("Grateful Dead", liked.records["relisten-1"]?.artistName)
+        XCTAssertTrue(favorites.keys.contains("grateful-dead"))
+        XCTAssertTrue(shows.contains("grateful-dead/1977-05-08"))
+
+        // Second sync must not echo any of the pulled rows back to the server.
+        server.enqueue(#"{"seq":5,"changes":[]}"#)
+        try await session.sync(store, favorites: favorites)
+        let secondBody = server.takeRequest()!.bodyString!
+        let json = try JSONSerialization.jsonObject(with: Data(secondBody.utf8)) as! [String: Any]
+        XCTAssertEqual(0, (json["likedTrackChanges"] as? [[String: Any]])?.count ?? -1)
+        XCTAssertEqual(0, (json["favoriteArtistChanges"] as? [[String: Any]])?.count ?? -1)
+        XCTAssertEqual(0, (json["favoriteShowChanges"] as? [[String: Any]])?.count ?? -1)
+    }
+
     // ------------------------------------------------------------------ push chunking
     //
     // The server caps a push at 500 entries because D1 allows only 100 bound parameters per

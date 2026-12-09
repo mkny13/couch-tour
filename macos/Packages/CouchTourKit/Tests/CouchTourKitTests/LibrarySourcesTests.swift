@@ -110,4 +110,22 @@ final class LibrarySourcesTests: XCTestCase {
         XCTAssertEqual("Stream Track", items[1].name)
         XCTAssertEqual("My M3U Mix", items[1].subtitle)
     }
+
+    func testLikedTrackUsesArtistNameWhenPresentAndFallsBackToSlug() {
+        let withName = LikedTrackRecord(
+            trackId: "t1", backend: "relisten", showDate: "1977-05-08",
+            artistSlug: "grateful-dead", artistName: "Grateful Dead",
+            title: "Scarlet Begonias", durationMs: 1000, likedAt: 100
+        )
+        let withoutName = LikedTrackRecord(
+            trackId: "t2", backend: "relisten", showDate: "1997-11-22",
+            artistSlug: "phish",
+            title: "Tweezer", durationMs: 1000, likedAt: 50
+        )
+        let items = LibrarySources.items(
+            playlists: [], playlistTracks: [], likedTracks: [withName, withoutName]
+        )
+        XCTAssertEqual("Grateful Dead", items.first { $0.id == "liked-t1" }?.artist)
+        XCTAssertEqual("phish", items.first { $0.id == "liked-t2" }?.artist)
+    }
 }

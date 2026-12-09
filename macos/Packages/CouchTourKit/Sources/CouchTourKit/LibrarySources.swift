@@ -126,7 +126,9 @@ public enum LibrarySources {
                 sub = subtitle(showDate: rec.showDate, venue: rec.venueName)
             }
             let artistLabel: String
-            if let slug = rec.artistSlug, !slug.isEmpty {
+            if let name = rec.artistName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
+                artistLabel = name
+            } else if let slug = rec.artistSlug, !slug.isEmpty {
                 artistLabel = slug
             } else if rec.backend == "archive" {
                 artistLabel = "archive.org"

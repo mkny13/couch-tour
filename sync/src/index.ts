@@ -1042,7 +1042,7 @@ export async function applyIncomingLikedTrackChanges(
 
   const accepted = deduped.filter((change) => {
     const existingUpdatedAt = existingByKey.get(change.trackKey);
-    return existingUpdatedAt === undefined || change.updatedAt >= existingUpdatedAt;
+    return existingUpdatedAt === undefined || change.updatedAt > existingUpdatedAt;
   });
   if (accepted.length === 0) return 0;
 
@@ -1072,7 +1072,7 @@ export async function applyIncomingLikedTrackChanges(
          sourceTitle = excluded.sourceTitle, likedAt = excluded.likedAt,
          updatedAt = excluded.updatedAt, deletedAt = excluded.deletedAt, seq = excluded.seq,
          lastWriterDeviceId = excluded.lastWriterDeviceId
-       WHERE excluded.updatedAt >= liked_tracks.updatedAt`
+       WHERE excluded.updatedAt > liked_tracks.updatedAt`
     ).bind(
       device.groupId,
       change.trackKey,
