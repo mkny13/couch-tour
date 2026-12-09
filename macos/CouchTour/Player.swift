@@ -188,9 +188,9 @@ final class Player: NSObject, ObservableObject {
     private var levelVolumeObservation: AnyCancellable?
     private var clearCacheObservation: AnyCancellable?
     /// Linear gain held for taps that attach after a measurement lands.
-    private var sharedLevelingGain = SharedLevelingGain()
+    private(set) var sharedLevelingGain = SharedLevelingGain()
     /// Per-queue-item tap gain storage, keyed by item identity.
-    private var gainStorageByItem: [ObjectIdentifier: GainTapStorage] = [:]
+    private(set) var gainStorageByItem: [ObjectIdentifier: GainTapStorage] = [:]
     /// Bare-Space play/pause. Not a SwiftUI `keyboardShortcut` — see `SpacePlaybackHotkey`.
     private var spaceKeyMonitor: Any?
 
@@ -771,7 +771,7 @@ final class Player: NSObject, ObservableObject {
     /// Offset of the current track's excerpt inside its file; 0 for whole tracks.
     private var clipStartMs: Int64 { currentTrack?.clipStartMs ?? 0 }
 
-    private func startQueue(tracks: [PlayableTrack], startIndex: Int, resumePositionMs: Int64 = 0, autoplay: Bool = true) {
+    func startQueue(tracks: [PlayableTrack], startIndex: Int, resumePositionMs: Int64 = 0, autoplay: Bool = true) {
         guard tracks.indices.contains(startIndex) else { return }
         let filtered = filterPlaybackTracks(
             tracks: tracks,
@@ -1233,7 +1233,7 @@ final class Player: NSObject, ObservableObject {
         }
     }
 
-    private func applyLevelingGainDb(_ db: Double) {
+    func applyLevelingGainDb(_ db: Double) {
         sharedLevelingGain.apply(db: db)
         let linear = sharedLevelingGain.linear
         for storage in gainStorageByItem.values { storage.gain = linear }

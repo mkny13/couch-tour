@@ -63,8 +63,12 @@ jobs:
         working-directory: macos
         run: xcodebuild -project CouchTour.xcodeproj -scheme CouchTour -configuration Debug -destination 'platform=macOS' build CODE_SIGNING_ALLOWED=NO
 
-      # Ad-hoc signed ("Sign to Run Locally") because XCUITest's runner app must be signed
-      # to launch; the unsigned build above stays as the plain compile gate.
+      # Ad-hoc signed ("Sign to Run Locally") because the test host / XCUITest runner
+      # must be signed to launch; the unsigned build above stays as the plain compile gate.
+      - name: Run macOS unit tests
+        working-directory: macos
+        run: xcodebuild -project CouchTour.xcodeproj -scheme CouchTour -configuration Debug -destination 'platform=macOS' test -only-testing:CouchTourTests CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=
+
       - name: Run macOS XCUITests
         working-directory: macos
         run: xcodebuild -project CouchTour.xcodeproj -scheme CouchTour -configuration Debug -destination 'platform=macOS' test -only-testing:CouchTourUITests CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=
