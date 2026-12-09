@@ -29,8 +29,9 @@ class VolumeLeveler(
 
     /**
      * The playing queue changed. [key] is the queue's leveling identity ([Keys.LEVELING_KEY])
-     * or null for an unleveled queue (shuffled, a Relisten row of a local playlist). A null
-     * key only stops measurement — the gain stays where it is until the next keyed queue.
+     * or null for an unleveled queue (M3U playlist, archive.org item, shuffled queue, or a
+     * Relisten row of a local playlist). A null key cancels any in-flight measurement, clears
+     * `activeKey`, and resets the gain to `0.0` dB (unity) via [onGain].
      */
     fun onQueueChanged(key: String?, samples: List<LevelingSample>, onGain: (Double) -> Unit): Job? {
         if (key == null) {
@@ -98,3 +99,12 @@ class VolumeLeveler(
         db.sourceLoudnessDao().clearAll()
     }
 }
+
+/**
+ * The samples to measure for the playing item. A per-track key ([isPerTrackLevelingKey])
+ * measures only that track; a per-source key samples across the whole [timeline].
+ * [timeline] holds null for items with no URL, keeping indices aligned with the player.
+ */
+fun levelingSamplesFor(key: String, currentIndex: Int, timeline: List<LevelingSample?>): List<LevelingSample> =
+    if (isPerTrackLevelingKey(key)) listOfNotNull(timeline.getOrNull(currentIndex))
+    else timeline.filterNotNull()

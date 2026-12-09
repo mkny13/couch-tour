@@ -313,3 +313,11 @@ val PlayableTrack.levelingKey: String?
     get() = recordingId?.let {
         recordingQueueKey(it.artistSlug, it.date, it.sourceId)
     } ?: showDate?.let { showQueueKey(it) }
+
+/**
+ * M3U and archive.org tracks are levelled per track (D384): a playlist can mix many sources,
+ * so one gain per queue would be wrong. Their leveling key is the track id
+ * (`m3u:<sha256>/<index>`, `archive:<identifier>/<file>`); every other key stays per-source.
+ */
+fun isPerTrackLevelingKey(key: String): Boolean =
+    key.startsWith("m3u:") || key.startsWith("archive:")

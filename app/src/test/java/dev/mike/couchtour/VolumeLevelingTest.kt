@@ -527,6 +527,29 @@ class VolumeLevelerTest {
     }
 
     @Test
+    fun `keyed to unkeyed queue resets gain to 0 and clears activeKey`() = runBlocking {
+        db.sourceLoudnessDao().upsert(entity("show:1997-11-22", lufs = -14.0, peakDb = -2.0))
+        val measurer = TestMeasurer(LoudnessMeasurement(lufs = -20.0, peakDb = -1.0, sampledTracks = 3))
+        val leveler = VolumeLeveler(scope, db, measurer)
+
+        val gains = mutableListOf<Double>()
+        // Keyed queue applies cached gain (-18 - (-14) = -4.0 dB).
+        leveler.onQueueChanged("show:1997-11-22", listOf(sample())) { gains.add(it) }?.join()
+        assertEquals(listOf(0.0, -4.0), gains)
+
+        // Transitioning to a null-key queue resets gain to unity (0.0 dB).
+        gains.clear()
+        leveler.onQueueChanged(null, listOf(sample())) { gains.add(it) }
+        assertEquals(listOf(0.0), gains)
+
+        // Returning to the same keyed queue re-applies the cached gain (confirming activeKey was cleared).
+        gains.clear()
+        leveler.onQueueChanged("show:1997-11-22", listOf(sample())) { gains.add(it) }?.join()
+        assertEquals(listOf(0.0, -4.0), gains)
+        assertEquals(0, measurer.measureCallCount)
+    }
+
+    @Test
     fun `same key in repeated transitions does not re-measure`() = runBlocking {
         val measurer = TestMeasurer(LoudnessMeasurement(lufs = -20.0, peakDb = -1.0, sampledTracks = 1))
         val leveler = VolumeLeveler(scope, db, measurer)
@@ -576,5 +599,41 @@ class VolumeLevelerTest {
         assertNull(dao.getCurrent("show:1998-07-15", LEVELING_ALGORITHM_VERSION))
         assertNull(dao.getCurrent("show:1999-12-31", LEVELING_ALGORITHM_VERSION))
         assertEquals(0.0, gains.last(), 0.001)
+    }
+
+    @Test
+    fun `per-track keys are each measured once with exactly their own sample`() = runBlocking {
+        val seen = mutableListOf<List<LevelingSample>>()
+        val measurer = object : TestMeasurer(LoudnessMeasurement(lufs = -24.0, peakDb = -10.0, sampledTracks = 1)) {
+            override suspend fun measure(tracks: List<LevelingSample>): LoudnessMeasurement? {
+                seen.add(tracks)
+                return super.measure(tracks)
+            }
+        }
+        val leveler = VolumeLeveler(scope, db, measurer)
+        val timeline = listOf(sample("https://x/0.mp3"), sample("https://x/1.mp3"))
+
+        val gains = mutableListOf<Double>()
+        for ((i, key) in listOf("m3u:abc/0", "m3u:abc/1").withIndex()) {
+            leveler.onQueueChanged(key, levelingSamplesFor(key, i, timeline)) { gains.add(it) }?.join()
+        }
+
+        assertEquals(listOf(listOf(timeline[0]), listOf(timeline[1])), seen)
+        assertEquals(listOf(0.0, 6.0, 0.0, 6.0), gains)
+        assertEquals(1, db.sourceLoudnessDao().getCurrent("m3u:abc/0", LEVELING_ALGORITHM_VERSION)?.sampledTracks)
+        assertNotNull(db.sourceLoudnessDao().getCurrent("m3u:abc/1", LEVELING_ALGORITHM_VERSION))
+
+        // Replaying the first track hits the cache.
+        gains.clear()
+        leveler.onQueueChanged("m3u:abc/0", levelingSamplesFor("m3u:abc/0", 0, timeline)) { gains.add(it) }?.join()
+        assertEquals(2, measurer.measureCallCount)
+        assertEquals(listOf(0.0, 6.0), gains)
+    }
+
+    @Test
+    fun `per-source keys still sample the whole timeline`() {
+        val timeline = listOf(sample("https://x/0.mp3"), sample("https://x/1.mp3"))
+        assertEquals(timeline, levelingSamplesFor("show:1997-11-22", 1, timeline))
+        assertEquals(listOf(timeline[1]), levelingSamplesFor("archive:id/f", 1, timeline))
     }
 }

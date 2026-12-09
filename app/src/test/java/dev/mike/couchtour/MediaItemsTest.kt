@@ -511,4 +511,17 @@ class MediaItemsTest {
         assertEquals(false, items[2].mediaMetadata.extras?.getBoolean(Keys.IS_JAM_CHART))
         assertNull(items[2].mediaMetadata.extras?.getString(Keys.JAM_CHART_NOTES))
     }
+
+    @Test
+    fun `external tracks carry their own id as the leveling key`() {
+        val tracks = listOf(
+            PlayableTrack(id = "m3u:abc/0", title = "A", url = "https://x.test/a.mp3", position = 0),
+            PlayableTrack(id = "archive:gd77/t1.mp3", title = "B", url = "https://x.test/b.mp3", position = 1),
+        )
+        val items = externalTrackItems("q", "T", "S", tracks)
+        assertEquals(
+            listOf("m3u:abc/0", "archive:gd77/t1.mp3"),
+            items.map { it.mediaMetadata.extras?.getString(Keys.LEVELING_KEY) },
+        )
+    }
 }
