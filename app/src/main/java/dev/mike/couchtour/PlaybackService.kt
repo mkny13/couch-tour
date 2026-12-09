@@ -40,6 +40,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Keys stuffed into MediaMetadata.extras so the service can attribute a track to its queue. */
 object Keys {
@@ -566,6 +567,19 @@ class PlaybackService : MediaLibraryService() {
             }
             if (enqueuePrefetch) {
                 AudioPrefetchWorker.enqueue(applicationContext)
+                val inProgress = dao.inProgress().first()
+                val audioQuality = PlaybackSettings.audioQuality.value
+                val skipFiller = PlaybackSettings.skipFiller.value
+                withContext(Dispatchers.IO) {
+                    val metadata = buildMap {
+                        for (row in AudioCache.topInProgressRows(inProgress)) {
+                            AudioCache.tracksFromResumeCache(row.queueKey, cache, skipFiller)?.let {
+                                put(row.queueKey, it)
+                            }
+                        }
+                    }
+                    AudioCache.get(applicationContext).evict(inProgress, metadata, audioQuality)
+                }
             }
         }
         val trackId = extras.getString(Keys.TRACK_ID) ?: item.mediaId

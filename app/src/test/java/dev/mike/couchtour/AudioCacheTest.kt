@@ -226,4 +226,41 @@ class AudioCacheTest {
         assertEquals(1, server.requestCount)
         assertTrue(cache.isCached(url))
     }
+
+    @Test
+    fun streamingBeyondMaxCacheBytesEvictsOldestAtWriteTimeWithoutPrefetchWorker() {
+        val ceiling = 110L
+        val boundedDir = File(context.cacheDir, "audio-cache-bounded-${System.nanoTime()}").apply { mkdirs() }
+        val boundedDb = StandaloneDatabaseProvider(context)
+        val boundedCache = AudioCache(boundedDir, boundedDb, maxCacheBytes = ceiling) { nowMs }
+        try {
+            val urls = (0 until 3).map { i -> server.url("/bounded/track-$i.flac").toString() }
+            val chunk = ByteArray(50) { ('a'.code + it % 26).toByte() }
+            for (url in urls) {
+                server.enqueue(MockResponse().setBody(okio.Buffer().write(chunk)))
+                val ds = boundedCache.dataSourceFactory(context, DefaultHttpDataSource.Factory()).createDataSource()
+                val spec = DataSpec(Uri.parse(url))
+                ds.open(spec)
+                val buf = ByteArray(chunk.size)
+                var readTotal = 0
+                while (readTotal < chunk.size) {
+                    val n = ds.read(buf, readTotal, chunk.size - readTotal)
+                    if (n == -1) break
+                    readTotal += n
+                }
+                ds.close()
+                assertEquals(chunk.size, readTotal)
+            }
+
+            assertTrue(
+                "Expected cacheSpace (${boundedCache.simpleCache.cacheSpace}) <= $ceiling",
+                boundedCache.simpleCache.cacheSpace <= ceiling,
+            )
+            assertFalse("Oldest streamed entry should be evicted", boundedCache.isCached(urls[0]))
+            assertTrue("Newest streamed entry should remain cached", boundedCache.isCached(urls[2]))
+        } finally {
+            boundedCache.release()
+            boundedDir.deleteRecursively()
+        }
+    }
 }
