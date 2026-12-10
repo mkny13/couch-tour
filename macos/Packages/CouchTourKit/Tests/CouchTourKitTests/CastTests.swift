@@ -14,6 +14,74 @@ final class CastTests: XCTestCase {
         XCTAssertEqual(device3.port, 8009)
     }
 
+    func testCastDeviceFromBonjourPrefersFriendlyNameOverServiceName() {
+        let device = CastDevice.fromBonjour(
+            serviceName: "Chromecast-4581f47b...",
+            friendlyName: "Desk",
+            modelName: "Chromecast Ultra",
+            deviceId: "12345678-1234-1234-1234-123456789012",
+            host: "Chromecast-4581f47b._googlecast._tcp.local."
+        )
+
+        // Google Home-assigned friendly name wins over the raw Bonjour service name.
+        XCTAssertEqual(device.name, "Desk")
+        XCTAssertEqual(device.modelName, "Chromecast Ultra")
+        XCTAssertEqual(device.id, "12345678-1234-1234-1234-123456789012")
+        XCTAssertEqual(device.host, "Chromecast-4581f47b._googlecast._tcp.local.")
+    }
+
+    func testCastDeviceFromBonjourSpeakerGroupUsesGroupName() {
+        let group = CastDevice.fromBonjour(
+            serviceName: "Google-Cast-Group-abcdef...",
+            friendlyName: "Kitchen Group",
+            modelName: "Google Cast Group",
+            deviceId: "group-uuid-abcdef",
+            host: "Google-Cast-Group-abcdef._googlecast._tcp.local."
+        )
+
+        // Speaker groups are shown by their Google Home-assigned group name,
+        // with md = "Google Cast Group" preserved as the model.
+        XCTAssertEqual(group.name, "Kitchen Group")
+        XCTAssertEqual(group.modelName, "Google Cast Group")
+        XCTAssertEqual(group.id, "group-uuid-abcdef")
+    }
+
+    func testCastDeviceFromBonjourFallsBackWhenFnIsBlankOrNil() {
+        // Blank fn falls back to the service name.
+        let blankFn = CastDevice.fromBonjour(
+            serviceName: "Chromecast-4581f47b...",
+            friendlyName: "   ",
+            modelName: nil,
+            deviceId: nil,
+            host: "host.local"
+        )
+        XCTAssertEqual(blankFn.name, "Chromecast-4581f47b...")
+        XCTAssertNil(blankFn.modelName)
+        XCTAssertEqual(blankFn.id, "host.local")
+
+        // Nil fn falls back to the service name.
+        let nilFn = CastDevice.fromBonjour(
+            serviceName: "Google-Cast-Group-abcdef...",
+            friendlyName: nil,
+            modelName: "Google Cast Group",
+            deviceId: nil,
+            host: "group.local."
+        )
+        XCTAssertEqual(nilFn.name, "Google-Cast-Group-abcdef...")
+        XCTAssertEqual(nilFn.id, "group.local.")
+
+        // Blank fn and blank service name fall back to "Cast Device".
+        let neither = CastDevice.fromBonjour(
+            serviceName: "",
+            friendlyName: "",
+            modelName: nil,
+            deviceId: nil,
+            host: ""
+        )
+        XCTAssertEqual(neither.name, "Cast Device")
+        XCTAssertEqual(neither.id, "")
+    }
+
     func testCastItemConverterMP3Track() {
         let artist = ArtistRef(backend: .phishin, id: "phish", name: "Phish")
         let show = ShowSummary(
