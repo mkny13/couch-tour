@@ -186,7 +186,9 @@ final class CouchTourUITests: XCTestCase {
         XCTAssertLessThanOrEqual(header.frame.maxX, rail.frame.maxX, "rail header extends past the rail")
     }
 
-    func testPlayerRailHidesLikeForExternalSources() {
+    // External archive/M3U tracks get a local like (#1027, #1039: `likeTargetFor` returns
+    // `.external` and `playerLikeInfo` supplies an `externalLikeKey`), so the heart stays.
+    func testPlayerRailShowsLocalLikeForExternalSources() {
         for source in ["archive", "m3u"] {
             app.terminate()
             app.launchEnvironment["COUCHTOUR_UI_TEST_SCREEN"] = "external_rail"
@@ -204,14 +206,21 @@ final class CouchTourUITests: XCTestCase {
             XCTAssertTrue(play.waitForExistence(timeout: 10))
             play.click()
             XCTAssertTrue(rail.staticTexts["External fixture track"].waitForExistence(timeout: 10))
-            XCTAssertFalse(like.exists, "\(source) track should not show a like heart")
+            XCTAssertTrue(like.waitForExistence(timeout: 10), "\(source) track should show a local like heart")
         }
     }
 
     func testHomeShowsLoadingSpinnerUntilLoaded() {
         app.terminate()
+        // setUp launches the UI-test harness, which has no Home; the spinner lives on the real
+        // Home screen, so launch the app proper with only the loading hook set.
+        app.launchEnvironment.removeValue(forKey: "COUCHTOUR_UI_TEST_MODE")
         app.launchEnvironment["COUCHTOUR_UI_TEST_HOME_LOADING"] = "1"
         app.launch()
+
+        let homeNav = app.descendants(matching: .any)["sidebar.nav.home"].firstMatch
+        XCTAssertTrue(homeNav.waitForExistence(timeout: 10), "sidebar.nav.home not present after launch")
+        homeNav.click()
 
         let spinner = app.descendants(matching: .any)["home.loading"].firstMatch
         XCTAssertTrue(spinner.waitForExistence(timeout: 10), "Home should show a spinner while loading")
@@ -424,7 +433,9 @@ final class CouchTourUITests: XCTestCase {
 
         let chip = app.descendants(matching: .any)["home.next_tour_stops.chip.phishin.phish"].firstMatch
         XCTAssertTrue(chip.waitForExistence(timeout: 10), "Next stop chip not found in home.next_tour_stops")
-        chip.click()
+        // The row's centre now hosts the venue link (#924), so click its trailing gap, which
+        // only the row itself handles.
+        chip.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).click()
 
         let showDetail = app.descendants(matching: .any)["show.detail"].firstMatch
         if !showDetail.waitForExistence(timeout: 10) {
@@ -454,7 +465,10 @@ final class CouchTourUITests: XCTestCase {
     private func clickLink(_ identifier: String, expecting screen: String, file: StaticString = #filePath, line: UInt = #line) {
         let link = app.descendants(matching: .any)[identifier].firstMatch
         XCTAssertTrue(link.waitForExistence(timeout: 10), "\(identifier) not found", file: file, line: line)
-        link.click()
+        // Click the link's centre by coordinate: XCUITest's hittable check rejects these links
+        // because the row's clickableRow button sits behind them in the same frame. The
+        // destination assertion below still requires the link itself to navigate.
+        link.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
         let destination = app.descendants(matching: .any)[screen].firstMatch
         if !destination.waitForExistence(timeout: 10) {
             print("AXDUMP-BEGIN\n\(app.debugDescription)\nAXDUMP-END")
@@ -516,7 +530,8 @@ final class CouchTourUITests: XCTestCase {
         wait(for: [stacked], timeout: 5)
 
         // Badges and titles must stay single-line (no tall wrapped capsules).
-        let jamChartBadges = app.staticTexts.matching(NSPredicate(format: "label == 'JAM CHART'"))
+        // A SwiftUI Text surfaces its string as the element's value, not its label.
+        let jamChartBadges = app.staticTexts.matching(NSPredicate(format: "label == 'JAM CHART' OR value == 'JAM CHART'"))
         XCTAssertGreaterThan(jamChartBadges.count, 0, "Expected JAM CHART badge")
         for i in 0..<jamChartBadges.count {
             let badge = jamChartBadges.element(boundBy: i)
@@ -542,6 +557,10 @@ final class CouchTourUITests: XCTestCase {
             },
             evaluatedWith: nil
         )
-        wait(for: [sideBySide], timeout: 5)
+        if XCTWaiter().wait(for: [sideBySide], timeout: 5) != .completed {
+            print("SIDE_BY_SIDE set1=\(set1.frame) set2=\(set2.frame) encore=\(encore.frame)")
+            print("AXDUMP:\n\(app.debugDescription)")
+            XCTFail("sets did not move side by side at wide width")
+        }
     }
 }

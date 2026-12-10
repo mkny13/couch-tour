@@ -169,6 +169,7 @@ private struct ExternalRailHarnessView: View {
     @Environment(\.colorScheme) private var colorScheme
     @StateObject private var player = Player(progressStore: nil, syncSession: nil)
     @StateObject private var store = ExternalSourcesStore(defaults: UserDefaults(suiteName: "dev.mike.couchtour.uitest-external")!)
+    @State private var audioReady = false
 
     private var ref: ExternalSourceRef {
         ProcessInfo.processInfo.environment["COUCHTOUR_UI_TEST_SOURCE"] == "archive"
@@ -181,21 +182,29 @@ private struct ExternalRailHarnessView: View {
                 // Lets UI tests confirm the theme launch argument took effect (#957).
                 Text(colorScheme == .dark ? "dark" : "light")
                     .accessibilityIdentifier("uih.color_scheme")
-                Button("Play phish.in fixture") {
-                    let artist = ArtistRef(backend: .phishin, id: "phish", name: "Phish")
-                    let track = PlayableTrack(id: "123", title: "Native fixture track", durationMs: 120_000,
-                                              url: "https://example.com/native.mp3")
-                    player.play(detail: ShowDetail(summary: ShowSummary(artist: artist, date: "1998-12-31"),
-                                                   tracks: [track]))
+                // Shown once the fixture audio is cached, so a click always plays a loadable file.
+                if audioReady {
+                    Button("Play phish.in fixture") {
+                        let artist = ArtistRef(backend: .phishin, id: "phish", name: "Phish")
+                        let track = PlayableTrack(id: "123", title: "Native fixture track", durationMs: 120_000,
+                                                  url: UITestAudioFixture.nativeURL)
+                        player.play(detail: ShowDetail(summary: ShowSummary(artist: artist, date: "1998-12-31"),
+                                                       tracks: [track]))
+                    }
                 }
                 ExternalSourceView(ref: ref, initialTitle: "External fixture", loadSource: { ref in
                     switch ref {
                     case .archive(let id):
                         let data = Data(#"{"metadata":{"title":"Archive fixture"},"files":[{"name":"fixture.mp3","title":"External fixture track"}]}"#.utf8)
                         let queue = try parseArchiveMetadata(identifier: id, data: data)
-                        return (queue.title, queue.tracks, 0)
+                        // archive.org files must be .mp3 to parse; play the cached fixture instead.
+                        let tracks = queue.tracks.map {
+                            PlayableTrack(id: $0.id, title: $0.title, position: $0.position,
+                                          durationMs: $0.durationMs, url: UITestAudioFixture.externalURL)
+                        }
+                        return (queue.title, tracks, 0)
                     case .m3u:
-                        let result = parseM3u("#EXTM3U\n#EXTINF:120,External fixture track\nhttps://example.com/fixture.mp3")
+                        let result = parseM3u("#EXTM3U\n#EXTINF:120,External fixture track\n\(UITestAudioFixture.externalURL)")
                         return ("M3U fixture", result.entries, result.rejectedCount)
                     }
                 })
@@ -204,6 +213,53 @@ private struct ExternalRailHarnessView: View {
         }
         .environmentObject(player)
         .environmentObject(store)
+        .task {
+            player.audioCache = await UITestAudioFixture.makeCache()
+            audioReady = true
+        }
+    }
+}
+
+/// Serves the external-rail fixture streams from a silent local WAV via the player's audio
+/// cache. A remote fixture URL fails to load at once; AVQueuePlayer then drops the item, the
+/// queue ends and the rail loses its current track (and heart) before a test can look (#938).
+private enum UITestAudioFixture {
+    static let nativeURL = "https://example.com/native.wav"
+    static let externalURL = "https://example.com/fixture.wav"
+
+    static func makeCache() async -> AudioCache {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("couchtour-uitest-audio-\(UUID().uuidString)", isDirectory: true)
+        let cache = AudioCache(directory: root.appendingPathComponent("cache", isDirectory: true))
+        let targets = [nativeURL, externalURL].enumerated().map { index, url in
+            AudioCacheTarget(url: URL(string: url)!, queueKey: "uitest", trackIndex: index)
+        }
+        await cache.prefetch(targets, downloader: SilentWavDownloader(directory: root))
+        return cache
+    }
+
+    private struct SilentWavDownloader: AudioDownloader {
+        let directory: URL
+
+        func download(_ url: URL) async throws -> URL {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let file = directory.appendingPathComponent("\(UUID().uuidString).wav")
+            try silentWav(seconds: 180).write(to: file)
+            return file
+        }
+    }
+
+    /// 16-bit mono PCM silence, long enough to outlast any test that plays it.
+    static func silentWav(seconds: Int, sampleRate: Int = 8000) -> Data {
+        let dataSize = seconds * sampleRate * 2
+        var wav = Data()
+        func u32(_ v: Int) { withUnsafeBytes(of: UInt32(v).littleEndian) { wav.append(contentsOf: $0) } }
+        func u16(_ v: Int) { withUnsafeBytes(of: UInt16(v).littleEndian) { wav.append(contentsOf: $0) } }
+        wav.append(contentsOf: Array("RIFF".utf8)); u32(36 + dataSize); wav.append(contentsOf: Array("WAVE".utf8))
+        wav.append(contentsOf: Array("fmt ".utf8)); u32(16); u16(1); u16(1); u32(sampleRate); u32(sampleRate * 2); u16(2); u16(16)
+        wav.append(contentsOf: Array("data".utf8)); u32(dataSize)
+        wav.append(Data(count: dataSize))
+        return wav
     }
 }
 

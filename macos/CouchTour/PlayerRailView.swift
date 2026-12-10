@@ -53,16 +53,18 @@ struct PlayerRailView: View {
             }
         }
         .frame(width: 392)
-        // The 440pt wash is a background, not a ZStack sibling: as a sibling it widened the
-        // stack past 392pt and centering pushed the content 24pt left over the border (#957).
+        // The 392pt wash is a background, not a ZStack sibling: as a sibling or 440pt overlay it
+        // widened the layout/accessibility frame past 392pt (#957, #938). Hidden from accessibility.
         .background(alignment: .top) {
-            ZStack(alignment: .top) {
-                colors.elevated
-                if colors.isDark {
-                    ambientWash
+            colors.elevated
+                .overlay(alignment: .top) {
+                    if colors.isDark {
+                        ambientWash
+                    }
                 }
-            }
-            .clipped()
+                .frame(width: 392)
+                .clipped()
+                .accessibilityHidden(true)
         }
         .border(width: 1, edges: [.leading], color: colors.panelBorder)
         .accessibilityElement(children: .contain)
@@ -90,7 +92,7 @@ struct PlayerRailView: View {
                         endRadius: 200
                     )
                 }
-                .frame(width: 440, height: 460)
+                .frame(width: 392, height: 460)
                 .blur(radius: 30)
                 .offset(y: -40)
                 .allowsHitTesting(false)
