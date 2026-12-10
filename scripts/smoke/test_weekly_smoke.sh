@@ -166,6 +166,10 @@ git -C "$REPO_DIR" config user.email "smoke@example.com"
 git -C "$REPO_DIR" config user.name "Smoke Bot"
 mkdir -p "$REPO_DIR/scripts/smoke" "$REPO_DIR/app"
 cp "$WEEKLY_SCRIPT" "$REPO_DIR/scripts/smoke/weekly-smoke.sh"
+if [ -f "$SCRIPT_DIR/fixtures.env" ]; then
+    cp "$SCRIPT_DIR/fixtures.env" "$REPO_DIR/scripts/smoke/fixtures.env"
+    git -C "$REPO_DIR" add scripts/smoke/fixtures.env
+fi
 chmod +x "$REPO_DIR/scripts/smoke/weekly-smoke.sh"
 echo "init" > "$REPO_DIR/README.md"
 git -C "$REPO_DIR" add README.md scripts/smoke/weekly-smoke.sh
@@ -219,6 +223,95 @@ PATH="$ORIG_PATH" MOCK_SMOKE_RC=0 MOCK_SMOKE_VERDICT=PASS CCTV_WEEKLY_RUN_SMOKE=
 check "9b. push failure with passing smoke preserves exit 0" [ "$rc9b" -eq 0 ]
 check "9b. push failure with passing smoke still promotes" grep -q "promote: v0.99" "$PROMOTE_LOG"
 check "9b. push failure logs warning" grep -qi "warning" "$out9b"
+
+# 10. Real fixtures.env sets every required var and omits pair code / M3U override
+FIXTURES_FILE="$SCRIPT_DIR/fixtures.env"
+check "10a. fixtures.env exists" test -f "$FIXTURES_FILE"
+check "10b. fixtures.env sets every required var in clean env" env -i PATH="$ORIG_PATH" bash -c '
+    set -euo pipefail
+    . "$1"
+    [ -n "${CCTV_SMOKE_REQUIRED_FIXTURES:-}" ]
+    for name in $CCTV_SMOKE_REQUIRED_FIXTURES; do
+        eval "val=\${$name:-}"
+        [ -n "$val" ] || { echo "empty: $name" >&2; exit 1; }
+    done
+    [ "${CCTV_SMOKE_SYNC_ARTIST_MAC:-}" = "relisten.moe" ]
+    [ "${CCTV_SMOKE_SYNC_ARTIST_ANDROID:-}" = "relisten:moe" ]
+    [ -z "${CCTV_SMOKE_M3U_URL+x}" ]
+    [ -z "${CCTV_SMOKE_PAIR_CODE+x}" ]
+' _ "$FIXTURES_FILE"
+
+# 11. run-smoke stub sees fixture vars exported and known-gap warnings printed
+export PATH="$BIN_DIR:$ORIG_PATH"
+rm -f "$STATE_DIR/app_changed" "$STATE_DIR/gate_busy" "$STATE_DIR/smoke_fails"
+SMOKE_ENV_LOG="$TMP/smoke-env.log"
+MOCK_SMOKE_ENV="$BIN_DIR/mock-run-smoke-env.sh"
+cat > "$MOCK_SMOKE_ENV" << 'EOF'
+#!/bin/sh
+env > "$SMOKE_ENV_LOG"
+exit 0
+EOF
+chmod +x "$MOCK_SMOKE_ENV"
+export SMOKE_ENV_LOG
+
+: > "$SMOKE_ENV_LOG"
+: > "$PROMOTE_LOG"
+out11="$TMP/out11.log"
+rc11=0
+env -u CCTV_SMOKE_SYNC_ARTIST_MAC -u CCTV_SMOKE_SYNC_ARTIST_ANDROID \
+    -u CCTV_SMOKE_ANDROID_PROGRESS_SEED_TAG -u CCTV_SMOKE_ANDROID_PROGRESS_CLEAR_TAG \
+    -u CCTV_SMOKE_MAC_PROGRESS_SEED_ID -u CCTV_SMOKE_MAC_PROGRESS_CLEAR_ID \
+    CCTV_WEEKLY_RUN_SMOKE="$MOCK_SMOKE_ENV" CCTV_WEEKLY_PROMOTE="$MOCK_PROMOTE" \
+    bash "$WEEKLY_SCRIPT" --no-gate >"$out11" 2>&1 || rc11=$?
+check "11a. run with real fixtures.env exits 0" [ "$rc11" -eq 0 ]
+check "11b. run-smoke sees CCTV_SMOKE_SYNC_ARTIST_MAC=relisten.moe" grep -q "^CCTV_SMOKE_SYNC_ARTIST_MAC=relisten.moe$" "$SMOKE_ENV_LOG"
+check "11c. run-smoke sees CCTV_SMOKE_SYNC_ARTIST_ANDROID=relisten:moe" grep -q "^CCTV_SMOKE_SYNC_ARTIST_ANDROID=relisten:moe$" "$SMOKE_ENV_LOG"
+check "11d. unset known-gap var prints warning (#1068)" grep -q "known fixture gap CCTV_SMOKE_ANDROID_PROGRESS_SEED_TAG (#1068)" "$out11"
+
+# 12. Blanked required var exits 3, prints FIXTURE MISSING, and never calls run-smoke or promote
+BAD_FIXTURES="$TMP/bad-fixtures.env"
+cat > "$BAD_FIXTURES" << 'EOF'
+: "${CCTV_SMOKE_SYNC_ARTIST_MAC:=relisten.moe}"
+: "${CCTV_SMOKE_SYNC_ARTIST_ANDROID:=}"
+: "${CCTV_SMOKE_REQUIRED_FIXTURES:=CCTV_SMOKE_SYNC_ARTIST_MAC CCTV_SMOKE_SYNC_ARTIST_ANDROID}"
+: "${CCTV_SMOKE_KNOWN_GAP_FIXTURES:=}"
+EOF
+: > "$SMOKE_LOG"
+: > "$PROMOTE_LOG"
+out12="$TMP/out12.log"
+rc12=0
+env -u CCTV_SMOKE_SYNC_ARTIST_MAC -u CCTV_SMOKE_SYNC_ARTIST_ANDROID \
+    CCTV_WEEKLY_FIXTURES="$BAD_FIXTURES" \
+    CCTV_WEEKLY_RUN_SMOKE="$MOCK_SMOKE" CCTV_WEEKLY_PROMOTE="$MOCK_PROMOTE" \
+    bash "$WEEKLY_SCRIPT" --no-gate >"$out12" 2>&1 || rc12=$?
+check "12a. blanked required var exits 3" [ "$rc12" -eq 3 ]
+check "12b. blanked required var prints FIXTURE MISSING" grep -q "FIXTURE MISSING: CCTV_SMOKE_SYNC_ARTIST_ANDROID" "$out12"
+check "12c. blanked required var prints SMOKE FIXTURES INCOMPLETE" grep -q "SMOKE FIXTURES INCOMPLETE" "$out12"
+check "12d. blanked required var never calls run-smoke" [ ! -s "$SMOKE_LOG" ]
+check "12e. blanked required var never calls promote" [ ! -s "$PROMOTE_LOG" ]
+
+# 13. Missing fixtures file exits 3 and never calls run-smoke or promote
+: > "$SMOKE_LOG"
+: > "$PROMOTE_LOG"
+out13="$TMP/out13.log"
+rc13=0
+CCTV_WEEKLY_FIXTURES="$TMP/does-not-exist.env" \
+    CCTV_WEEKLY_RUN_SMOKE="$MOCK_SMOKE" CCTV_WEEKLY_PROMOTE="$MOCK_PROMOTE" \
+    bash "$WEEKLY_SCRIPT" --no-gate >"$out13" 2>&1 || rc13=$?
+check "13a. missing fixtures file exits 3" [ "$rc13" -eq 3 ]
+check "13b. missing fixtures file prints SMOKE FIXTURES INCOMPLETE" grep -q "SMOKE FIXTURES INCOMPLETE" "$out13"
+check "13c. missing fixtures file never calls run-smoke" [ ! -s "$SMOKE_LOG" ]
+check "13d. missing fixtures file never calls promote" [ ! -s "$PROMOTE_LOG" ]
+
+# 14. --dry-run prints resolved fixture values and preflight verdict
+out14="$TMP/out14.log"
+rc14=0
+env -u CCTV_SMOKE_SYNC_ARTIST_MAC -u CCTV_SMOKE_SYNC_ARTIST_ANDROID \
+    bash "$WEEKLY_SCRIPT" --no-gate --dry-run >"$out14" 2>&1 || rc14=$?
+check "14a. dry-run exits 0" [ "$rc14" -eq 0 ]
+check "14b. dry-run prints resolved MAC fixture" grep -q "CCTV_SMOKE_SYNC_ARTIST_MAC=relisten.moe" "$out14"
+check "14c. dry-run prints resolved ANDROID fixture" grep -q "CCTV_SMOKE_SYNC_ARTIST_ANDROID=relisten:moe" "$out14"
+check "14d. dry-run prints preflight verdict" grep -q "preflight: PASS" "$out14"
 
 if [ "$failures" -gt 0 ]; then
     echo "$failures test(s) failed." >&2

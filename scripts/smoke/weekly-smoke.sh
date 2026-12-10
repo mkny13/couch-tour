@@ -16,6 +16,7 @@ set -euo pipefail
 RUN_SMOKE="${CCTV_WEEKLY_RUN_SMOKE:-./scripts/smoke/run-smoke.sh}"
 PROMOTE_BIN="${CCTV_WEEKLY_PROMOTE:-./scripts/promote-beta.sh}"
 CUT_BETA_BIN="${CCTV_WEEKLY_CUT_BETA:-./scripts/cut-beta.sh}"
+FIXTURES_FILE="${CCTV_WEEKLY_FIXTURES:-scripts/smoke/fixtures.env}"
 
 dry_run=0
 use_gate=1
@@ -114,6 +115,46 @@ if [ "$use_gate" -eq 1 ] && command -v mahler >/dev/null 2>&1; then
 fi
 
 # Inner execution (either gated via mahler desktop run, or --no-gate)
+if [ ! -f "$FIXTURES_FILE" ]; then
+    echo "FIXTURE MISSING: fixtures file not found: $FIXTURES_FILE" >&2
+    echo "SMOKE FIXTURES INCOMPLETE: refusing to run smoke or promote." >&2
+    exit 3
+fi
+
+set -a
+# shellcheck source=scripts/smoke/fixtures.env
+. "$FIXTURES_FILE"
+set +a
+
+fixture_missing=0
+for name in ${CCTV_SMOKE_REQUIRED_FIXTURES:-}; do
+    eval "val=\${$name:-}"
+    if [ -z "$val" ]; then
+        echo "FIXTURE MISSING: $name" >&2
+        fixture_missing=1
+    fi
+done
+
+if [ -z "${CCTV_SMOKE_REQUIRED_FIXTURES:-}" ] || [ "$fixture_missing" -ne 0 ]; then
+    echo "SMOKE FIXTURES INCOMPLETE: refusing to run smoke or promote." >&2
+    exit 3
+fi
+
+for name in ${CCTV_SMOKE_KNOWN_GAP_FIXTURES:-}; do
+    eval "val=\${$name:-}"
+    if [ -z "$val" ]; then
+        echo "WARNING: known fixture gap $name (#1068); in-progress sync journeys will SKIP"
+    fi
+done
+
+if [ "$dry_run" -eq 1 ]; then
+    echo "[dry-run] Fixtures preflight: PASS ($FIXTURES_FILE)"
+    for name in ${CCTV_SMOKE_REQUIRED_FIXTURES:-}; do
+        eval "val=\${$name:-}"
+        echo "[dry-run]   $name=$val"
+    done
+fi
+
 git fetch --tags -q 2>/dev/null || true
 
 if [ -n "$explicit_tag" ]; then
