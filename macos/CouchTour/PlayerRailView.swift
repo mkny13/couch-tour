@@ -53,14 +53,8 @@ struct PlayerRailView: View {
             }
         }
         .frame(width: 392)
-        // The accessibility container wraps the 392pt content before the background is added.
-        // Applied after `.background`, the container's frame took in the 440pt blurred wash and
-        // the rail reported 440pt on CI (#957, #938).
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier(AXIdentifiers.playerRail)
-        // The 440pt wash is a background, not a ZStack sibling: as a sibling it widened the
-        // stack past 392pt and centering pushed the content 24pt left over the border (#957).
-        // Hidden from accessibility; it is decoration.
+        // The 392pt wash is a background, not a ZStack sibling: as a sibling or 440pt overlay it
+        // widened the layout/accessibility frame past 392pt (#957, #938). Hidden from accessibility.
         .background(alignment: .top) {
             colors.elevated
                 .overlay(alignment: .top) {
@@ -68,10 +62,13 @@ struct PlayerRailView: View {
                         ambientWash
                     }
                 }
+                .frame(width: 392)
                 .clipped()
                 .accessibilityHidden(true)
         }
         .border(width: 1, edges: [.leading], color: colors.panelBorder)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(AXIdentifiers.playerRail)
     }
 
     private var ambientWash: some View {
@@ -95,7 +92,7 @@ struct PlayerRailView: View {
                         endRadius: 200
                     )
                 }
-                .frame(width: 440, height: 460)
+                .frame(width: 392, height: 460)
                 .blur(radius: 30)
                 .offset(y: -40)
                 .allowsHitTesting(false)

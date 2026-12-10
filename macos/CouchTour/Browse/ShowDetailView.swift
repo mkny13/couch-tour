@@ -21,7 +21,6 @@ struct ShowDetailView: View {
     @State private var showSourcePicker = false
     @State private var savedProgress: PlaybackProgress?
     @State private var tagCatalog: [TagInfo] = []
-    @State private var setsContainerWidth: CGFloat = 0
     @EnvironmentObject private var player: Player
     @EnvironmentObject private var appModel: AppModel
     @Environment(\.ledgerColors) private var colors
@@ -77,32 +76,25 @@ struct ShowDetailView: View {
     private func loadedContent(_ detail: ShowDetail) -> some View {
         let groups = trackGroups(detail.tracks)
 
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                // Breadcrumbs header
-                breadcrumbBar
+        GeometryReader { proxy in
+            let containerWidth = max(0, proxy.size.width - 48)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    // Breadcrumbs header
+                    breadcrumbBar
 
-                // Show Header Area
-                headerSection(detail, groups: groups)
+                    // Show Header Area
+                    headerSection(detail, groups: groups)
 
-                // Track Sets Multi-Column Grid
-                // Fill the available width so the measurement follows the container, not the
-                // content: a stacked, leading-aligned section is only as wide as its rows, so it
-                // never reached the side-by-side threshold after the window widened (#938).
-                trackSetsSection(detail, groups: groups)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(
-                        GeometryReader { proxy in
-                            Color.clear
-                                .preference(key: SetsContainerWidthKey.self, value: proxy.size.width)
-                        }
-                    )
-                    .onPreferenceChange(SetsContainerWidthKey.self) { width in
-                        setsContainerWidth = width
-                    }
-                    .padding(.horizontal, 24)
-                    .padding(.top, 14)
-                    .padding(.bottom, 32)
+                    // Track Sets Multi-Column Grid
+                    // Measure the outer ScrollView width directly so toggling window/container
+                    // width switches between stacked and side-by-side in the same layout pass (#938).
+                    trackSetsSection(detail, groups: groups, containerWidth: containerWidth)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 24)
+                        .padding(.top, 14)
+                        .padding(.bottom, 32)
+                }
             }
         }
     }
@@ -392,21 +384,21 @@ struct ShowDetailView: View {
     private static let setColumnSpacing: CGFloat = 28
     private static let stackedSetSpacing: CGFloat = 24
 
-    private func useSideBySideSets(count: Int) -> Bool {
+    private func useSideBySideSets(count: Int, containerWidth: CGFloat) -> Bool {
         guard count > 1 else { return false }
         let required = CGFloat(count) * Self.minSetColumnWidth
             + CGFloat(count - 1) * Self.setColumnSpacing
-        return setsContainerWidth >= required
+        return containerWidth >= required
     }
 
     @ViewBuilder
-    private func trackSetsSection(_ detail: ShowDetail, groups: [TrackGroup]) -> some View {
+    private func trackSetsSection(_ detail: ShowDetail, groups: [TrackGroup], containerWidth: CGFloat) -> some View {
         if groups.count <= 1 {
             // Single Set
             ForEach(groups, id: \.setName) { group in
                 setColumn(detail: detail, group: group, setIndex: 0)
             }
-        } else if useSideBySideSets(count: groups.count) {
+        } else if useSideBySideSets(count: groups.count, containerWidth: containerWidth) {
             // Multi-set columns side by side when each column has at least 280 pt
             HStack(alignment: .top, spacing: Self.setColumnSpacing) {
                 ForEach(Array(groups.enumerated()), id: \.element.setName) { index, group in
@@ -879,12 +871,5 @@ private struct TrackTableRow: View {
             }
         )
         .clickableRow(action: onTap)
-    }
-}
-
-private struct SetsContainerWidthKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = nextValue()
     }
 }
