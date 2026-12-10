@@ -23,7 +23,8 @@ struct CouchTourApp: App {
             localPlaylistStore: model.localPlaylistStore,
             likedTracks: model.likedTracks,
             externalSources: model.externalSources,
-            startupGate: model.startupGate
+            startupGate: model.startupGate,
+            listenBrainz: model.listenBrainz
         )
         player.audioCache = model.audioCache
         player.onProgressForceSaved = { [weak prefetcher = model.audioPrefetcher] in prefetcher?.trigger() }
@@ -163,6 +164,7 @@ struct CouchTourApp: App {
                     settings: appModel.playbackSettings,
                     updater: appModel.updater,
                     themeSettings: appModel.themeSettings,
+                    listenBrainz: appModel.listenBrainz,
                     onClearMeasuredLoudness: {
                         player.clearMeasuredLoudness()
                     }

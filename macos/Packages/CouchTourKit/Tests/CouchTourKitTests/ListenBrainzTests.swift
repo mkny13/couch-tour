@@ -461,3 +461,198 @@ final class ListenBrainzTokenStoreTests: XCTestCase {
         XCTAssertNil(keychain.get(forKey: "listenbrainz.token"))
     }
 }
+
+@MainActor
+final class ListenBrainzServiceTests: XCTestCase {
+    private var server: MockServer!
+    private var client: ListenBrainzClient!
+    private var tempDir: URL!
+    private var suiteName: String!
+    private var defaults: UserDefaults!
+
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        server = MockServer()
+        server.start()
+        client = ListenBrainzClient(baseURL: URL(string: "https://mock.listenbrainz")!)
+        tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ListenBrainzServiceTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        suiteName = "ListenBrainzServiceTests.\(UUID().uuidString)"
+        defaults = UserDefaults(suiteName: suiteName)!
+    }
+
+    override func tearDownWithError() throws {
+        defaults.removePersistentDomain(forName: suiteName)
+        server.shutdown()
+        try? FileManager.default.removeItem(at: tempDir)
+        try super.tearDownWithError()
+    }
+
+    private func makeService(
+        keychain: InMemoryKeychain = InMemoryKeychain(),
+        queueFileName: String = "queue.json",
+        diagnostics: DiagnosticsLog? = nil,
+        sleep: @escaping @Sendable (TimeInterval) async throws -> Void = { _ in await Task.yield() }
+    ) -> ListenBrainzService {
+        ListenBrainzService(
+            tokenStore: ListenBrainzTokenStore(keychain: keychain),
+            queue: ListenQueue(fileURL: tempDir.appendingPathComponent(queueFileName)),
+            client: client,
+            defaults: defaults,
+            diagnostics: diagnostics,
+            sleep: sleep,
+            startReachabilityMonitor: false
+        )
+    }
+
+    private func makeTrack(id: String = "phishin:1997-11-22:t1") -> ListenTrackInfo {
+        ListenTrackInfo(
+            id: id,
+            artistName: "Phish",
+            trackName: "Tweezer",
+            showDate: "1997-11-22",
+            venue: "Hampton Coliseum",
+            source: "phish.in",
+            durationMs: 300_000,
+            trackNumber: 3,
+            musicServiceName: "phish.in",
+            clientVersion: "0.61-beta"
+        )
+    }
+
+    private func simulatePlay(service: ListenBrainzService, start: Date, seconds: Int) {
+        service.trackStarted(makeTrack(), startedAt: start)
+        for offset in 0...seconds {
+            service.tick(isPlaying: true, now: start.addingTimeInterval(TimeInterval(offset)))
+        }
+    }
+
+    private func waitUntil(timeoutSeconds: TimeInterval = 2.0, _ condition: () -> Bool) async throws {
+        let deadline = Date().addingTimeInterval(timeoutSeconds)
+        while !condition() {
+            if Date() > deadline {
+                XCTFail("Timed out waiting for condition")
+                return
+            }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+    }
+
+    func testDisabledByDefaultAndSendsNothingWhenDisabled() async throws {
+        let keychain = InMemoryKeychain()
+        keychain.set("secret-lb-token", forKey: "listenbrainz.token")
+        let service = makeService(keychain: keychain)
+        XCTAssertFalse(service.isEnabled)
+
+        server.enqueue(#"{"status":"ok"}"#, code: 200)
+        simulatePlay(service: service, start: Date(timeIntervalSince1970: 100), seconds: 35)
+        try await Task.sleep(nanoseconds: 50_000_000)
+
+        XCTAssertEqual(0, service.pendingCount)
+        XCTAssertNil(server.takeRequest())
+    }
+
+    func test35SecondPlayEnqueuesAndDrainsOneListen() async throws {
+        let keychain = InMemoryKeychain()
+        keychain.set("secret-lb-token", forKey: "listenbrainz.token")
+        let service = makeService(keychain: keychain)
+        service.isEnabled = true
+
+        server.enqueue(#"{"status":"ok"}"#, code: 200)
+        simulatePlay(service: service, start: Date(timeIntervalSince1970: 100), seconds: 35)
+
+        try await waitUntil { self.server.requestCount == 1 && service.pendingCount == 0 }
+        let req = try XCTUnwrap(server.takeRequest())
+        XCTAssertEqual(["1", "submit-listens"], req.pathSegments)
+        XCTAssertEqual("Token secret-lb-token", req.value(forHTTPHeaderField: "Authorization"))
+    }
+
+    func test503Then200IsRetriedAndDelivered() async throws {
+        let keychain = InMemoryKeychain()
+        keychain.set("secret-lb-token", forKey: "listenbrainz.token")
+        let recordedSleeps = SleepRecorder()
+        let service = makeService(keychain: keychain) { delay in
+            await recordedSleeps.record(delay)
+        }
+        service.isEnabled = true
+
+        server.enqueue("", code: 503)
+        server.enqueue(#"{"status":"ok"}"#, code: 200)
+        simulatePlay(service: service, start: Date(timeIntervalSince1970: 100), seconds: 35)
+
+        try await waitUntil { self.server.requestCount == 2 && service.pendingCount == 0 }
+        let sleeps = await recordedSleeps.values
+        XCTAssertEqual([ListenBrainzConstants.backoffBaseSeconds], sleeps)
+    }
+
+    func testQueueWrittenBeforeRestartIsDeliveredOnce() async throws {
+        let keychain = InMemoryKeychain()
+        keychain.set("secret-lb-token", forKey: "listenbrainz.token")
+
+        // First instance enqueues while offline/failing, then "restarts" (deallocated).
+        var first: ListenBrainzService? = makeService(
+            keychain: keychain,
+            queueFileName: "restart-queue.json",
+            sleep: { _ in try await Task.sleep(nanoseconds: 10_000_000_000) }
+        )
+        first?.isEnabled = true
+        // No response enqueued -> first attempt fails and keeps entry on disk.
+        simulatePlay(service: first!, start: Date(timeIntervalSince1970: 200), seconds: 35)
+        try await waitUntil { first?.pendingCount == 1 && self.server.requestCount == 1 }
+        _ = server.takeRequest()
+        first = nil
+
+        // New service instance on the same queue file and keychain.
+        server.enqueue(#"{"status":"ok"}"#, code: 200)
+        let restarted = makeService(keychain: keychain, queueFileName: "restart-queue.json")
+        XCTAssertTrue(restarted.isEnabled)
+        XCTAssertEqual(1, restarted.pendingCount)
+        restarted.start()
+
+        try await waitUntil { restarted.pendingCount == 0 }
+        // 1 failed request from `first` + 1 delivered request from `restarted`.
+        XCTAssertEqual(2, server.requestCount)
+        try await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertEqual(2, server.requestCount)
+    }
+
+    func testDiagnosticsLogNeverContainsToken() async throws {
+        let secret = "lb-super-secret-token-999"
+        let keychain = InMemoryKeychain()
+        keychain.set(secret, forKey: "listenbrainz.token")
+        let logDir = tempDir.appendingPathComponent("diag", isDirectory: true)
+        let diagnostics = DiagnosticsLog(directory: logDir)
+        let service = makeService(keychain: keychain, diagnostics: diagnostics)
+        service.isEnabled = true
+
+        // 400 triggers a diagnostics.log(.warn, "listenbrainz.rejected", ...) line.
+        server.enqueue("", code: 400)
+        simulatePlay(service: service, start: Date(timeIntervalSince1970: 300), seconds: 35)
+
+        try await waitUntil { service.pendingCount == 0 && self.server.requestCount == 1 }
+        diagnostics.flush()
+
+        let logText = try String(contentsOf: logDir.appendingPathComponent("diagnostics.log"), encoding: .utf8)
+        XCTAssertTrue(logText.contains("listenbrainz.rejected"))
+        XCTAssertFalse(logText.contains(secret))
+    }
+
+    func test401MarksTokenInvalidAndKeepsPendingListen() async throws {
+        let keychain = InMemoryKeychain()
+        keychain.set("bad-lb-token", forKey: "listenbrainz.token")
+        let service = makeService(keychain: keychain)
+        service.isEnabled = true
+
+        server.enqueue("", code: 401)
+        simulatePlay(service: service, start: Date(timeIntervalSince1970: 400), seconds: 35)
+
+        try await waitUntil { service.tokenInvalid && self.server.requestCount == 1 }
+        XCTAssertEqual(1, service.pendingCount)
+    }
+}
+
+private actor SleepRecorder {
+    var values: [TimeInterval] = []
+    func record(_ delay: TimeInterval) { values.append(delay) }
+}

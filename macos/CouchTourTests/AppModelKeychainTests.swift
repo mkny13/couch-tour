@@ -16,16 +16,19 @@ final class AppModelKeychainTests: XCTestCase {
         let keychains = AppModel.makeKeychains(environment: ["COUCHTOUR_UI_TEST_MODE": "1"])
         XCTAssertTrue(keychains.phishIn is InMemoryKeychain)
         XCTAssertTrue(keychains.sync is InMemoryKeychain)
+        XCTAssertTrue(keychains.listenBrainz is InMemoryKeychain)
 
         let model = AppModel(environment: ["COUCHTOUR_UI_TEST_MODE": "1"])
         XCTAssertNil(model.phishInSession.username)
         XCTAssertFalse(model.syncSession.paired)
+        XCTAssertNil(model.listenBrainz.token)
     }
 
     func testUsesInMemoryKeychainUnderInMemoryFlag() {
         let keychains = AppModel.makeKeychains(environment: ["COUCHTOUR_IN_MEMORY_KEYCHAIN": "1"])
         XCTAssertTrue(keychains.phishIn is InMemoryKeychain)
         XCTAssertTrue(keychains.sync is InMemoryKeychain)
+        XCTAssertTrue(keychains.listenBrainz is InMemoryKeychain)
 
         let model = AppModel(environment: ["COUCHTOUR_IN_MEMORY_KEYCHAIN": "1"])
         XCTAssertNil(model.phishInSession.username)
@@ -37,6 +40,7 @@ final class AppModelKeychainTests: XCTestCase {
         let keychains = AppModel.makeKeychains(environment: environment)
         XCTAssertTrue(keychains.phishIn is InMemoryKeychain)
         XCTAssertTrue(keychains.sync is InMemoryKeychain)
+        XCTAssertTrue(keychains.listenBrainz is InMemoryKeychain)
 
         let model = AppModel(environment: environment)
         XCTAssertNil(model.phishInSession.username)
@@ -48,6 +52,7 @@ final class AppModelKeychainTests: XCTestCase {
         let keychains = AppModel.makeKeychains(environment: [:])
         XCTAssertTrue(keychains.phishIn is SystemKeychain)
         XCTAssertTrue(keychains.sync is SystemKeychain)
+        XCTAssertTrue(keychains.listenBrainz is SystemKeychain)
     }
 
     func testDoesNotUseInMemoryKeychainForNonOneFlagValues() {
@@ -64,6 +69,7 @@ final class AppModelKeychainTests: XCTestCase {
             let keychains = AppModel.makeKeychains(environment: environment)
             XCTAssertTrue(keychains.phishIn is SystemKeychain)
             XCTAssertTrue(keychains.sync is SystemKeychain)
+            XCTAssertTrue(keychains.listenBrainz is SystemKeychain)
         }
     }
 }

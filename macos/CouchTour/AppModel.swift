@@ -35,6 +35,7 @@ final class AppModel: ObservableObject {
     let playbackSettings: PlaybackSettings
     let themeSettings: ThemeSettings
     let phishInSession: PhishInSession
+    let listenBrainz: ListenBrainzService
     let updater = UpdaterViewModel()
     /// Opens once startup restore has run (or failed). Sync, favorites, Home discovery, the
     /// Sparkle check and loudness measurement all wait on it so Now Playing is ready first (#963).
@@ -87,16 +88,18 @@ final class AppModel: ObservableObject {
     /// Test-mode launches (`COUCHTOUR_UI_TEST_MODE == "1"`, `COUCHTOUR_IN_MEMORY_KEYCHAIN == "1"`,
     /// or an `XCTestConfigurationFilePath`) use `InMemoryKeychain`; normal launches use
     /// `SystemKeychain` with the same service names as before (#1053).
-    static func makeKeychains(environment: [String: String]) -> (phishIn: KeychainStoring, sync: KeychainStoring) {
+    static func makeKeychains(environment: [String: String]) -> (phishIn: KeychainStoring, sync: KeychainStoring, listenBrainz: KeychainStoring) {
         let inMemory = shouldUseInMemoryKeychain(environment: environment)
         #if BETA
         let phishIn: KeychainStoring = inMemory ? InMemoryKeychain() : SystemKeychain(service: "dev.mike.couchtour.beta.phishin")
         let sync: KeychainStoring = inMemory ? InMemoryKeychain() : SystemKeychain(service: "dev.mike.couchtour.beta.sync")
+        let listenBrainz: KeychainStoring = inMemory ? InMemoryKeychain() : SystemKeychain(service: "dev.mike.couchtour.beta.listenbrainz")
         #else
         let phishIn: KeychainStoring = inMemory ? InMemoryKeychain() : SystemKeychain(service: "dev.mike.couchtour.phishin")
         let sync: KeychainStoring = inMemory ? InMemoryKeychain() : SystemKeychain(service: "dev.mike.couchtour.sync")
+        let listenBrainz: KeychainStoring = inMemory ? InMemoryKeychain() : SystemKeychain(service: "dev.mike.couchtour.listenbrainz")
         #endif
-        return (phishIn, sync)
+        return (phishIn, sync, listenBrainz)
     }
 
     init(environment: [String: String] = ProcessInfo.processInfo.environment) {
@@ -127,6 +130,13 @@ final class AppModel: ObservableObject {
 
         let keychains = Self.makeKeychains(environment: environment)
         phishInSession = PhishInSession(store: PhishInTokenStore(keychain: keychains.phishIn))
+        let listenBrainzQueueURL = databaseURL.deletingLastPathComponent()
+            .appendingPathComponent("listenbrainz-queue.json")
+        listenBrainz = ListenBrainzService(
+            tokenStore: ListenBrainzTokenStore(keychain: keychains.listenBrainz),
+            queue: ListenQueue(fileURL: listenBrainzQueueURL),
+            diagnostics: Diagnostics.log
+        )
         #if BETA
         SyncAPI.baseURL = SyncConfig.resolveBaseURL(defaultBase: SyncConfig.stagingBaseURL)
         #else
@@ -152,9 +162,10 @@ final class AppModel: ObservableObject {
         favoriteShows.onLocalChange = { [weak self] in self?.syncNow() }
         likedTracks.onLocalChange = { [weak self] in self?.syncNow() }
         reloadTaperPreferences()
-        Task { [updater, startupGate] in
+        Task { [updater, listenBrainz, startupGate] in
             await startupGate.wait()
             updater.start()
+            listenBrainz.start()
         }
         if ProcessInfo.processInfo.environment["COUCHTOUR_UI_TEST_MODE"] != "1" {
             let playlists = localPlaylistStore, liked = likedTracks, external = externalSources

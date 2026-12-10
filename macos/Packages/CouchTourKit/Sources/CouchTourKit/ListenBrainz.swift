@@ -1,4 +1,6 @@
+import Combine
 import Foundation
+import Network
 
 // ListenBrainz core (D386): counting rule, payload, persistent retry queue, HTTP client, token store.
 // Pure logic; nothing here is wired to playback or settings yet.
@@ -488,5 +490,199 @@ public final class ListenBrainzTokenStore {
     public func clear() {
         memoryToken = nil
         keychain.set(nil, forKey: Key.token)
+    }
+}
+
+/// Coordinates `ListenTracker`, `ListenQueue`, `ListenBrainzClient`, and `NWPathMonitor` to
+/// enqueue 30-second plays and drain them with exponential backoff. Never logs the token.
+@MainActor
+public final class ListenBrainzService: ObservableObject {
+    nonisolated public static let defaultEnabledKey = "listenbrainz.enabled"
+
+    private let tokenStore: ListenBrainzTokenStore
+    private let queue: ListenQueue
+    private let client: ListenBrainzClient
+    private let tracker: ListenTracker
+    private let defaults: UserDefaults
+    private let enabledKey: String
+    private let diagnostics: DiagnosticsLog?
+    private let sleep: @Sendable (TimeInterval) async throws -> Void
+    private let startReachabilityMonitor: Bool
+
+    private var pathMonitor: NWPathMonitor?
+    private var lastPathSatisfied: Bool?
+    private var drainTask: Task<Void, Never>?
+    private var backoffSeconds: TimeInterval = 0
+
+    @Published public var isEnabled: Bool {
+        didSet {
+            defaults.set(isEnabled, forKey: enabledKey)
+            if isEnabled {
+                scheduleDrain()
+            } else {
+                drainTask?.cancel()
+                drainTask = nil
+                backoffSeconds = 0
+            }
+        }
+    }
+
+    @Published public private(set) var pendingCount: Int
+    @Published public private(set) var tokenInvalid: Bool = false
+    @Published public private(set) var hasToken: Bool
+
+    public init(
+        tokenStore: ListenBrainzTokenStore,
+        queue: ListenQueue,
+        client: ListenBrainzClient = ListenBrainzClient(),
+        tracker: ListenTracker = ListenTracker(),
+        defaults: UserDefaults = .standard,
+        enabledKey: String = ListenBrainzService.defaultEnabledKey,
+        diagnostics: DiagnosticsLog? = nil,
+        sleep: @escaping @Sendable (TimeInterval) async throws -> Void = { seconds in
+            try await Task.sleep(nanoseconds: UInt64(max(0, seconds) * 1_000_000_000))
+        },
+        startReachabilityMonitor: Bool = true
+    ) {
+        self.tokenStore = tokenStore
+        self.queue = queue
+        self.client = client
+        self.tracker = tracker
+        self.defaults = defaults
+        self.enabledKey = enabledKey
+        self.diagnostics = diagnostics
+        self.sleep = sleep
+        self.startReachabilityMonitor = startReachabilityMonitor
+        self.isEnabled = defaults.bool(forKey: enabledKey)
+        self.pendingCount = queue.count
+        self.hasToken = tokenStore.token?.isEmpty == false
+    }
+
+    deinit {
+        pathMonitor?.cancel()
+        drainTask?.cancel()
+    }
+
+    public var token: String? {
+        tokenStore.token
+    }
+
+    public func setToken(_ newValue: String?) {
+        let trimmed = newValue?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalized = (trimmed?.isEmpty == false) ? trimmed : nil
+        tokenStore.token = normalized
+        hasToken = normalized != nil
+        tokenInvalid = false
+        backoffSeconds = 0
+        if isEnabled && hasToken && queue.count > 0 {
+            scheduleDrain()
+        }
+    }
+
+    public func validateToken(_ candidate: String? = nil) async -> TokenCheckResult {
+        let raw = (candidate ?? tokenStore.token)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !raw.isEmpty else {
+            tokenInvalid = true
+            return .invalid
+        }
+        let result = await client.validateToken(token: raw)
+        switch result {
+        case .valid:
+            tokenInvalid = false
+        case .invalid:
+            tokenInvalid = true
+        case .failed:
+            break
+        }
+        return result
+    }
+
+    /// Starts reachability monitoring and triggers an initial drain if needed.
+    public func start() {
+        if startReachabilityMonitor, pathMonitor == nil {
+            let monitor = NWPathMonitor()
+            monitor.pathUpdateHandler = { [weak self] path in
+                let satisfied = path.status == .satisfied
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    let wasSatisfied = self.lastPathSatisfied
+                    self.lastPathSatisfied = satisfied
+                    if satisfied && wasSatisfied == false {
+                        self.backoffSeconds = 0
+                        self.drainTask?.cancel()
+                        self.drainTask = nil
+                        self.scheduleDrain()
+                    }
+                }
+            }
+            monitor.start(queue: DispatchQueue(label: "dev.mike.couchtour.listenbrainz.network"))
+            pathMonitor = monitor
+        }
+        scheduleDrain()
+    }
+
+    public func trackStarted(_ track: ListenTrackInfo, startedAt: Date? = nil) {
+        tracker.trackStarted(track, startedAt: startedAt)
+    }
+
+    public func tick(isPlaying: Bool, now: Date? = nil) {
+        guard isEnabled else { return }
+        if let listen = tracker.tick(isPlaying: isPlaying, now: now) {
+            queue.enqueue(listen)
+            pendingCount = queue.count
+            scheduleDrain()
+        }
+    }
+
+    public func trackEnded() {
+        tracker.trackEnded()
+    }
+
+    public func scheduleDrain() {
+        guard drainTask == nil,
+              isEnabled,
+              !tokenInvalid,
+              let token = tokenStore.token, !token.isEmpty,
+              queue.count > 0 else {
+            return
+        }
+        drainTask = Task { [weak self] in
+            defer { self?.drainTask = nil }
+            while !Task.isCancelled {
+                guard let self,
+                      self.isEnabled,
+                      !self.tokenInvalid,
+                      let token = self.tokenStore.token, !token.isEmpty,
+                      self.queue.count > 0 else {
+                    return
+                }
+                let outcome = await drainOnce(
+                    queue: self.queue,
+                    client: self.client,
+                    token: token,
+                    previousBackoff: self.backoffSeconds,
+                    diagnostics: self.diagnostics
+                )
+                self.pendingCount = self.queue.count
+                if outcome.tokenInvalid {
+                    self.tokenInvalid = true
+                    return
+                }
+                if outcome.nextDelaySeconds <= 0 {
+                    self.backoffSeconds = 0
+                    if self.queue.count == 0 {
+                        return
+                    }
+                } else {
+                    self.backoffSeconds = outcome.nextDelaySeconds
+                    do {
+                        try await self.sleep(outcome.nextDelaySeconds)
+                    } catch {
+                        return
+                    }
+                }
+            }
+        }
     }
 }
