@@ -190,12 +190,17 @@ Prerequisites:
   The reset empties the staging group including its pairings so the group is left clean; the next run
   re-pairs automatically.
 - `CCTV_SMOKE_SYNC_ARTIST_MAC` (`<backend>.<id>`) and `CCTV_SMOKE_SYNC_ARTIST_ANDROID` (`<artistKey>`): the
-  same artist on each platform.
+  same artist on each platform. Non-secret defaults (`relisten.moe` and `relisten:moe`) live in
+  `scripts/smoke/fixtures.env` (override via env or `CCTV_WEEKLY_FIXTURES`). `weekly-smoke.sh` sources
+  `fixtures.env` and runs a preflight that exits `3` (`SMOKE FIXTURES INCOMPLETE`) before running smoke
+  or promoting if any var in `CCTV_SMOKE_REQUIRED_FIXTURES` is empty; `CCTV_SMOKE_PAIR_CODE` is
+  populated automatically by `sync-roundtrip.sh` and is never set in `fixtures.env`.
 - Favorites need no control hooks: both runners tap the star on the artist's row in the Artists list
   (`artists.favorite.<backend>.<id>` on Mac, `artists.favorite.<artistKey>` on Android; Android scrolls to it, up
   to `CCTV_SMOKE_ANDROID_MAX_SCROLLS`, default 40).
 - Control hooks for actions with no accessibility identifier yet (an unset or missing one makes that direction
-  `SKIP`, never `PASS`): `CCTV_SMOKE_{MAC_PROGRESS_SEED_ID,ANDROID_PROGRESS_SEED_TAG}` (a track row to play) and
+  `SKIP`, never `PASS`; listed in `CCTV_SMOKE_KNOWN_GAP_FIXTURES` in `fixtures.env` so `weekly-smoke.sh`
+  warns without failing, #1068): `CCTV_SMOKE_{MAC_PROGRESS_SEED_ID,ANDROID_PROGRESS_SEED_TAG}` (a track row to play) and
   `CCTV_SMOKE_{MAC_PROGRESS_CLEAR_ID,ANDROID_PROGRESS_CLEAR_TAG}` (a control that clears In Progress).
 - Track likes need no hooks: both runners open the public M3U fixture (`SMOKE_M3U_URL` in `lib.sh`, override
   with `CCTV_SMOKE_M3U_URL`) through Library → Open URL and use the player heart; the Library row id carries

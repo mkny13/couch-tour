@@ -128,12 +128,14 @@ selected) and reported under platform `sync`, one result line per direction. Eac
 round trip: an action on one client (`--sync-step <action>`), then an assertion on the other client
 (`--sync-step <assertion>`) polled for the timeout (default **30s**, `--timeout`).
 
-- **Fixture `staging-group`**: both betas are installed and already paired to the isolated staging
-  sync group (#359). Pairing is not automated. Env: `CCTV_SMOKE_SYNC_ARTIST_MAC` (`<backend>.<id>`)
-  and `CCTV_SMOKE_SYNC_ARTIST_ANDROID` (`<artistKey>`) name the same artist on each platform; the
-  per-platform control hooks are listed in README.md.
+- **Fixture `staging-group`**: both betas are installed and paired to the isolated staging sync group
+  (#359). Pairing is automated by `sync-roundtrip.sh` (`pair-start` on Mac → `pair-join` on Android
+  with `CCTV_SMOKE_PAIR_CODE` → `pair-confirm` on both). Env: `CCTV_SMOKE_SYNC_ARTIST_MAC` (`<backend>.<id>`)
+  and `CCTV_SMOKE_SYNC_ARTIST_ANDROID` (`<artistKey>`) name the same artist on each platform (non-secret
+  defaults in `scripts/smoke/fixtures.env`, preflight-checked by `weekly-smoke.sh`); the per-platform
+  control hooks are listed in README.md.
 - **Clean state**: teardown always runs `scripts/smoke-sync-reset.sh --yes`, even when a step fails
-  or times out, so the group is left as found (this also removes the pairings; re-pair afterwards).
+  or times out, so the group is left clean (this removes the pairings; the next run re-pairs automatically).
 - **Result semantics**: a timeout is `FAIL` attributed to the asserting direction. A control or fixture
   that doesn't exist yet is `SKIP`, never `PASS`. A second direction that needs state from a failed
   first direction is `SKIP`.
