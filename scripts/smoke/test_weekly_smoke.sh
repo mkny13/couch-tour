@@ -237,6 +237,11 @@ check "10b. fixtures.env sets every required var in clean env" env -i PATH="$ORI
     done
     [ "${CCTV_SMOKE_SYNC_ARTIST_MAC:-}" = "relisten.moe" ]
     [ "${CCTV_SMOKE_SYNC_ARTIST_ANDROID:-}" = "relisten:moe" ]
+    [ "${CCTV_SMOKE_ANDROID_PROGRESS_SEED_TAG:-}" = "show.play" ]
+    [ "${CCTV_SMOKE_ANDROID_PROGRESS_CLEAR_TAG:-}" = "home.section.in-progress.clear" ]
+    [ "${CCTV_SMOKE_MAC_PROGRESS_SEED_ID:-}" = "show.play" ]
+    [ "${CCTV_SMOKE_MAC_PROGRESS_CLEAR_ID:-}" = "home.in_progress.clear" ]
+    [ -z "${CCTV_SMOKE_KNOWN_GAP_FIXTURES:-}" ]
     [ -z "${CCTV_SMOKE_M3U_URL+x}" ]
     [ -z "${CCTV_SMOKE_PAIR_CODE+x}" ]
 ' _ "$FIXTURES_FILE"
@@ -266,7 +271,11 @@ env -u CCTV_SMOKE_SYNC_ARTIST_MAC -u CCTV_SMOKE_SYNC_ARTIST_ANDROID \
 check "11a. run with real fixtures.env exits 0" [ "$rc11" -eq 0 ]
 check "11b. run-smoke sees CCTV_SMOKE_SYNC_ARTIST_MAC=relisten.moe" grep -q "^CCTV_SMOKE_SYNC_ARTIST_MAC=relisten.moe$" "$SMOKE_ENV_LOG"
 check "11c. run-smoke sees CCTV_SMOKE_SYNC_ARTIST_ANDROID=relisten:moe" grep -q "^CCTV_SMOKE_SYNC_ARTIST_ANDROID=relisten:moe$" "$SMOKE_ENV_LOG"
-check "11d. unset known-gap var prints warning (#1068)" grep -q "known fixture gap CCTV_SMOKE_ANDROID_PROGRESS_SEED_TAG (#1068)" "$out11"
+check "11d. run-smoke sees CCTV_SMOKE_ANDROID_PROGRESS_SEED_TAG=show.play" grep -q "^CCTV_SMOKE_ANDROID_PROGRESS_SEED_TAG=show.play$" "$SMOKE_ENV_LOG"
+check "11e. run-smoke sees CCTV_SMOKE_ANDROID_PROGRESS_CLEAR_TAG=home.section.in-progress.clear" grep -q "^CCTV_SMOKE_ANDROID_PROGRESS_CLEAR_TAG=home.section.in-progress.clear$" "$SMOKE_ENV_LOG"
+check "11f. run-smoke sees CCTV_SMOKE_MAC_PROGRESS_SEED_ID=show.play" grep -q "^CCTV_SMOKE_MAC_PROGRESS_SEED_ID=show.play$" "$SMOKE_ENV_LOG"
+check "11g. run-smoke sees CCTV_SMOKE_MAC_PROGRESS_CLEAR_ID=home.in_progress.clear" grep -q "^CCTV_SMOKE_MAC_PROGRESS_CLEAR_ID=home.in_progress.clear$" "$SMOKE_ENV_LOG"
+check "11h. no known-gap warning printed for promoted progress vars" bash -c "! grep -q 'known fixture gap' '$out11'"
 
 # 12. Blanked required var exits 3, prints FIXTURE MISSING, and never calls run-smoke or promote
 BAD_FIXTURES="$TMP/bad-fixtures.env"

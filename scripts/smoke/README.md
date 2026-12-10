@@ -198,10 +198,14 @@ Prerequisites:
 - Favorites need no control hooks: both runners tap the star on the artist's row in the Artists list
   (`artists.favorite.<backend>.<id>` on Mac, `artists.favorite.<artistKey>` on Android; Android scrolls to it, up
   to `CCTV_SMOKE_ANDROID_MAX_SCROLLS`, default 40).
-- Control hooks for actions with no accessibility identifier yet (an unset or missing one makes that direction
-  `SKIP`, never `PASS`; listed in `CCTV_SMOKE_KNOWN_GAP_FIXTURES` in `fixtures.env` so `weekly-smoke.sh`
-  warns without failing, #1068): `CCTV_SMOKE_{MAC_PROGRESS_SEED_ID,ANDROID_PROGRESS_SEED_TAG}` (a track row to play) and
-  `CCTV_SMOKE_{MAC_PROGRESS_CLEAR_ID,ANDROID_PROGRESS_CLEAR_TAG}` (a control that clears In Progress).
+- In Progress seed and clear controls (#1068, required by `weekly-smoke.sh` preflight in `fixtures.env`):
+  `CCTV_SMOKE_ANDROID_PROGRESS_SEED_TAG="show.play"`, `CCTV_SMOKE_ANDROID_PROGRESS_CLEAR_TAG="home.section.in-progress.clear"`,
+  `CCTV_SMOKE_MAC_PROGRESS_SEED_ID="show.play"`, and `CCTV_SMOKE_MAC_PROGRESS_CLEAR_ID="home.in_progress.clear"`.
+  When `show.play` is not already on screen, `progress-start` opens a show from Home (`home.section.next-tour-stops.row.` /
+  `home.next_tour_stops.chip`, falling back to `home.section.discover.row.` / `home.discover`) before tapping `show.play`.
+  For `progress-clear`, Android long-presses `home.section.in-progress.row.` to open the `DropdownMenu` before tapping
+  `home.section.in-progress.clear`, and Mac clicks `home.in_progress.menu` before triggering `home.in_progress.clear`
+  (or `AXMenuItem` title `"Remove from in progress"`).
 - Track likes need no hooks: both runners open the public M3U fixture (`SMOKE_M3U_URL` in `lib.sh`, override
   with `CCTV_SMOKE_M3U_URL`) through Library → Open URL and use the player heart; the Library row id carries
   `sha256(url)`, so the runners look for that exact source. The same fixtures drive the

@@ -841,7 +841,11 @@ internal fun InProgressLedgerRow(progress: Progress, vm: PlayerViewModel, nav: N
                     .background(Color(0xFFF06BB0))
             )
         }
-        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+        DropdownMenu(
+            expanded = menuOpen,
+            onDismissRequest = { menuOpen = false },
+            modifier = Modifier.testTagsAsResourceIds()
+        ) {
             DropdownMenuItem(
                 text = { Text("Resume playback") },
                 leadingIcon = { Icon(Icons.Default.PlayArrow, contentDescription = null) },
@@ -869,6 +873,7 @@ internal fun InProgressLedgerRow(progress: Progress, vm: PlayerViewModel, nav: N
             DropdownMenuItem(
                 text = { Text("Remove from In Progress") },
                 leadingIcon = { Icon(Icons.Default.Close, contentDescription = null) },
+                modifier = Modifier.testTag(A11yTags.HOME_IN_PROGRESS_CLEAR),
                 onClick = {
                     menuOpen = false
                     vm.dismiss(progress)

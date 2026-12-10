@@ -6,9 +6,10 @@
 // well under a second. Output formats match the JXA versions they replace in run-mac.sh.
 //
 // Usage:
-//   ax-walk query    <bundle-id> <target-id|*> <max-depth> <timeout-ms> <all|first>
-//   ax-walk children <bundle-id> <target-id> <timeout-ms>
-//   ax-walk press    <bundle-id> <target-id> <max-depth> <timeout-ms>
+//   ax-walk query           <bundle-id> <target-id|*> <max-depth> <timeout-ms> <all|first>
+//   ax-walk children        <bundle-id> <target-id> <timeout-ms>
+//   ax-walk press           <bundle-id> <target-id> <max-depth> <timeout-ms>
+//   ax-walk press-menu-item <bundle-id> <title-or-id> <max-depth> <timeout-ms>
 import AppKit
 import ApplicationServices
 
@@ -43,34 +44,59 @@ struct Walk {
     var timedOut = false
 
     // Depth 0 is each window, as in the JXA walk over proc.windows().
-    mutating func find(in roots: [AXUIElement], maxDepth: Int, firstOnly: Bool,
-                       where pred: (String) -> Bool) -> [AXUIElement] {
+    mutating func findElements(in roots: [AXUIElement], maxDepth: Int, firstOnly: Bool,
+                               where pred: (AXUIElement) -> Bool) -> [AXUIElement] {
         var found: [AXUIElement] = []
         func walk(_ e: AXUIElement, _ depth: Int) {
             if firstOnly && !found.isEmpty { return }
             if Date() > deadline { timedOut = true; return }
             visited += 1
-            if let id = identifier(e), pred(id) { found.append(e) }
+            if pred(e) { found.append(e) }
             if depth >= maxDepth { return }
             for c in children(e) { walk(c, depth + 1) }
         }
         for w in roots { walk(w, 0) }
         return found
     }
+
+    mutating func find(in roots: [AXUIElement], maxDepth: Int, firstOnly: Bool,
+                       where pred: (String) -> Bool) -> [AXUIElement] {
+        findElements(in: roots, maxDepth: maxDepth, firstOnly: firstOnly) {
+            if let id = identifier($0) { return pred(id) }
+            return false
+        }
+    }
 }
 
 let args = CommandLine.arguments
 guard args.count >= 4 else {
-    FileHandle.standardError.write("usage: ax-walk query|children|press <bundle-id> <target-id> ...\n".data(using: .utf8)!)
+    FileHandle.standardError.write("usage: ax-walk query|children|press|press-menu-item <bundle-id> <target-id> ...\n".data(using: .utf8)!)
     exit(1)
 }
 let (cmd, bundleId, target) = (args[1], args[2], args[3])
 guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleId).first else {
-    print(cmd == "press" ? "NOT_FOUND:proc_null" : "")
+    print((cmd == "press" || cmd == "press-menu-item") ? "NOT_FOUND:proc_null" : "")
     exit(0)
 }
-let windows = (attr(AXUIElementCreateApplication(app.processIdentifier), "AXWindows") as? [AXUIElement]) ?? []
+let appEl = AXUIElementCreateApplication(app.processIdentifier)
+let windows = (attr(appEl, "AXWindows") as? [AXUIElement]) ?? []
 func deadline(_ ms: String) -> Date { Date().addingTimeInterval((Double(ms) ?? 5000) / 1000) }
+func triggerElement(_ el: AXUIElement) -> Never {
+    // Text fields need keyboard focus rather than a press.
+    if (attr(el, "AXRole") as? String) == "AXTextField",
+       AXUIElementSetAttributeValue(el, "AXFocused" as CFString, kCFBooleanTrue) == .success {
+        print("FOCUSED"); exit(0)
+    }
+    if AXUIElementPerformAction(el, "AXPress" as CFString) == .success { print("PRESSED"); exit(0) }
+    var pos = CGPoint.zero, size = CGSize.zero
+    if let p = attr(el, "AXPosition"), let s = attr(el, "AXSize"),
+       AXValueGetValue(p as! AXValue, .cgPoint, &pos), AXValueGetValue(s as! AXValue, .cgSize, &size) {
+        print("COORDS:\(Int((pos.x + size.width / 2).rounded())):\(Int((pos.y + size.height / 2).rounded()))")
+        exit(0)
+    }
+    print("ACTION_FAILED")
+    exit(0)
+}
 
 switch cmd {
 case "query":
@@ -98,19 +124,24 @@ case "press":
         print("NOT_FOUND:wins=\(windows.count):visited=\(w.visited):maxDepth=\(maxDepth):timeoutMs=\(args[5]):timedOut=\(w.timedOut)")
         exit(0)
     }
-    // Text fields need keyboard focus rather than a press.
-    if (attr(el, "AXRole") as? String) == "AXTextField",
-       AXUIElementSetAttributeValue(el, "AXFocused" as CFString, kCFBooleanTrue) == .success {
-        print("FOCUSED"); exit(0)
-    }
-    if AXUIElementPerformAction(el, "AXPress" as CFString) == .success { print("PRESSED"); exit(0) }
-    var pos = CGPoint.zero, size = CGSize.zero
-    if let p = attr(el, "AXPosition"), let s = attr(el, "AXSize"),
-       AXValueGetValue(p as! AXValue, .cgPoint, &pos), AXValueGetValue(s as! AXValue, .cgSize, &size) {
-        print("COORDS:\(Int((pos.x + size.width / 2).rounded())):\(Int((pos.y + size.height / 2).rounded()))")
+    triggerElement(el)
+
+case "press-menu-item":
+    let maxDepth = Int(args[4]) ?? 6
+    var w = Walk(deadline: deadline(args[5]))
+    // Popup menus may live under AXWindows or directly under the application element as AXMenu.
+    let appMenus = children(appEl).filter { (attr($0, "AXRole") as? String) == "AXMenu" }
+    let roots = appMenus + windows
+    guard let el = w.findElements(in: roots, maxDepth: maxDepth, firstOnly: true, where: { e in
+        if let id = identifier(e), matches(id, target) { return true }
+        let role = (attr(e, "AXRole") as? String) ?? ""
+        let title = (attr(e, "AXTitle") as? String) ?? ""
+        return role == "AXMenuItem" && title == target
+    }).first else {
+        print("NOT_FOUND:wins=\(windows.count):menus=\(appMenus.count):visited=\(w.visited):maxDepth=\(maxDepth):timeoutMs=\(args[5]):timedOut=\(w.timedOut)")
         exit(0)
     }
-    print("ACTION_FAILED")
+    triggerElement(el)
 
 default:
     FileHandle.standardError.write("ax-walk: unknown command \(cmd)\n".data(using: .utf8)!)
