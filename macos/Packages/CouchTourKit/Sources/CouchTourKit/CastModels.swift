@@ -18,6 +18,54 @@ public struct CastDevice: Identifiable, Hashable, Equatable, Sendable {
         self.host = host
         self.port = port
     }
+
+    /// Builds a `CastDevice` from Bonjour discovery results.
+    ///
+    /// - Parameters:
+    ///   - serviceName: The raw Bonjour service instance name (e.g. `Chromecast-4581f47b...`),
+    ///     used as a fallback display name.
+    ///   - friendlyName: The `fn` TXT record value — the Google Home-assigned friendly name
+    ///     for a device or speaker group. Preferred when non-empty after trimming.
+    ///   - modelName: The `md` TXT record value (e.g. the model name, or `"Google Cast Group"`
+    ///     for speaker groups). Preserved as-is.
+    ///   - deviceId: The `id` TXT record value — the device/group UUID. Falls back to `host`
+    ///     when nil or blank after trimming.
+    ///   - host: The mDNS host name for the device.
+    ///   - port: The Cast port (default 8009).
+    public static func fromBonjour(
+        serviceName: String,
+        friendlyName: String?,
+        modelName: String?,
+        deviceId: String?,
+        host: String,
+        port: Int = 8009
+    ) -> CastDevice {
+        let service = serviceName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let friendly = friendlyName?.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        // Prefer the Google Home-assigned friendly name (fn) for both devices and
+        // speaker groups, falling back to the raw Bonjour service name, then
+        // "Cast Device", only when fn is nil or blank.
+        let name: String
+        if let friendly, !friendly.isEmpty {
+            name = friendly
+        } else if !service.isEmpty {
+            name = service
+        } else {
+            name = "Cast Device"
+        }
+
+        // Use the Cast device/group UUID (id) as the stable identifier, falling
+        // back to the mDNS host when no id is advertised.
+        let id: String
+        if let deviceId, !deviceId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            id = deviceId.trimmingCharacters(in: .whitespacesAndNewlines)
+        } else {
+            id = host
+        }
+
+        return CastDevice(id: id, name: name, modelName: modelName, host: host, port: port)
+    }
 }
 
 /// Custom data dictionary keys embedded in Cast `MediaInfo` items.
