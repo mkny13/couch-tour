@@ -650,9 +650,102 @@ final class ListenBrainzServiceTests: XCTestCase {
         try await waitUntil { service.tokenInvalid && self.server.requestCount == 1 }
         XCTAssertEqual(1, service.pendingCount)
     }
+
+    // Settings' onAppear re-assigns the stored token, which fires onChange -> setToken.
+    // That must not erase a 401's tokenInvalid or resubmit with the known-bad token (#1066).
+    func testSetTokenWithSameValuePreservesTokenInvalidAndDoesNotDrain() async throws {
+        let keychain = InMemoryKeychain()
+        keychain.set("bad-lb-token", forKey: "listenbrainz.token")
+        let service = makeService(keychain: keychain)
+        service.isEnabled = true
+
+        server.enqueue("", code: 401)
+        simulatePlay(service: service, start: Date(timeIntervalSince1970: 400), seconds: 35)
+        try await waitUntil { service.tokenInvalid && self.server.requestCount == 1 }
+
+        service.setToken("bad-lb-token")
+        service.setToken("  bad-lb-token\n")
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertTrue(service.tokenInvalid)
+        XCTAssertEqual(1, server.requestCount)
+        XCTAssertEqual(1, service.pendingCount)
+
+        server.enqueue(#"{"status":"ok"}"#, code: 200)
+        service.setToken("good-lb-token")
+        XCTAssertFalse(service.tokenInvalid)
+        try await waitUntil { self.server.requestCount == 2 && service.pendingCount == 0 }
+    }
+
+    func testReachabilityReconnectDuringBackoffDoesNotClearNewDrainTask() async throws {
+        let keychain = InMemoryKeychain()
+        keychain.set("secret-lb-token", forKey: "listenbrainz.token")
+        let gate = SleepGate()
+        let service = makeService(keychain: keychain) { _ in
+            try await gate.wait()
+        }
+        service.isEnabled = true
+
+        // Task A fails with 503 and suspends in backoff sleep.
+        server.enqueue("", code: 503)
+        simulatePlay(service: service, start: Date(timeIntervalSince1970: 100), seconds: 35)
+        try await waitUntil { self.server.requestCount == 1 && gate.count == 1 }
+
+        // Network drops and reconnects: cancels Task A and starts Task B, which also hits 503 and sleeps.
+        server.enqueue("", code: 503)
+        service.handleReachabilityChange(satisfied: false)
+        service.handleReachabilityChange(satisfied: true)
+        try await waitUntil { self.server.requestCount == 2 && gate.count == 2 }
+
+        // Task A wakes from sleep and runs its defer; Task B's drainTask handle must stay intact.
+        gate.resumeNext(throwing: CancellationError())
+        try await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertTrue(service.hasActiveDrainTask)
+
+        // Enqueueing another listen while Task B is sleeping must not start a duplicate Task C.
+        server.enqueue(#"{"status":"ok"}"#, code: 200)
+        simulatePlay(service: service, start: Date(timeIntervalSince1970: 200), seconds: 35)
+        try await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertEqual(2, server.requestCount)
+
+        // Resume Task B: it drains the queue in one batch and clears drainTask on exit.
+        gate.resumeNext()
+        try await waitUntil { self.server.requestCount == 3 && service.pendingCount == 0 }
+        try await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertEqual(3, server.requestCount)
+        XCTAssertFalse(service.hasActiveDrainTask)
+    }
 }
 
 private actor SleepRecorder {
     var values: [TimeInterval] = []
     func record(_ delay: TimeInterval) { values.append(delay) }
+}
+
+private final class SleepGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuations: [CheckedContinuation<Void, Error>] = []
+
+    var count: Int {
+        lock.withLock { continuations.count }
+    }
+
+    func wait() async throws {
+        try await withCheckedThrowingContinuation { continuation in
+            lock.withLock {
+                continuations.append(continuation)
+            }
+        }
+    }
+
+    func resumeNext(throwing error: Error? = nil) {
+        let next: CheckedContinuation<Void, Error>? = lock.withLock {
+            guard !continuations.isEmpty else { return nil }
+            return continuations.removeFirst()
+        }
+        if let error {
+            next?.resume(throwing: error)
+        } else {
+            next?.resume()
+        }
+    }
 }

@@ -512,7 +512,10 @@ public final class ListenBrainzService: ObservableObject {
     private var pathMonitor: NWPathMonitor?
     private var lastPathSatisfied: Bool?
     private var drainTask: Task<Void, Never>?
+    private var drainGeneration: UInt64 = 0
     private var backoffSeconds: TimeInterval = 0
+
+    var hasActiveDrainTask: Bool { drainTask != nil }
 
     @Published public var isEnabled: Bool {
         didSet {
@@ -520,8 +523,7 @@ public final class ListenBrainzService: ObservableObject {
             if isEnabled {
                 scheduleDrain()
             } else {
-                drainTask?.cancel()
-                drainTask = nil
+                cancelDrain()
                 backoffSeconds = 0
             }
         }
@@ -570,6 +572,9 @@ public final class ListenBrainzService: ObservableObject {
     public func setToken(_ newValue: String?) {
         let trimmed = newValue?.trimmingCharacters(in: .whitespacesAndNewlines)
         let normalized = (trimmed?.isEmpty == false) ? trimmed : nil
+        // Re-saving the stored token (e.g. Settings onAppear) must keep a 401's
+        // tokenInvalid and backoff, or the known-bad token gets resubmitted (#1066).
+        guard normalized != tokenStore.token else { return }
         tokenStore.token = normalized
         hasToken = normalized != nil
         tokenInvalid = false
@@ -605,21 +610,23 @@ public final class ListenBrainzService: ObservableObject {
             monitor.pathUpdateHandler = { [weak self] path in
                 let satisfied = path.status == .satisfied
                 Task { @MainActor [weak self] in
-                    guard let self else { return }
-                    let wasSatisfied = self.lastPathSatisfied
-                    self.lastPathSatisfied = satisfied
-                    if satisfied && wasSatisfied == false {
-                        self.backoffSeconds = 0
-                        self.drainTask?.cancel()
-                        self.drainTask = nil
-                        self.scheduleDrain()
-                    }
+                    self?.handleReachabilityChange(satisfied: satisfied)
                 }
             }
             monitor.start(queue: DispatchQueue(label: "dev.mike.couchtour.listenbrainz.network"))
             pathMonitor = monitor
         }
         scheduleDrain()
+    }
+
+    func handleReachabilityChange(satisfied: Bool) {
+        let wasSatisfied = lastPathSatisfied
+        lastPathSatisfied = satisfied
+        if satisfied && wasSatisfied == false {
+            backoffSeconds = 0
+            cancelDrain()
+            scheduleDrain()
+        }
     }
 
     public func trackStarted(_ track: ListenTrackInfo, startedAt: Date? = nil) {
@@ -639,6 +646,12 @@ public final class ListenBrainzService: ObservableObject {
         tracker.trackEnded()
     }
 
+    private func cancelDrain() {
+        drainGeneration &+= 1
+        drainTask?.cancel()
+        drainTask = nil
+    }
+
     public func scheduleDrain() {
         guard drainTask == nil,
               isEnabled,
@@ -647,8 +660,14 @@ public final class ListenBrainzService: ObservableObject {
               queue.count > 0 else {
             return
         }
+        drainGeneration &+= 1
+        let generation = drainGeneration
         drainTask = Task { [weak self] in
-            defer { self?.drainTask = nil }
+            defer {
+                if let self, self.drainGeneration == generation {
+                    self.drainTask = nil
+                }
+            }
             while !Task.isCancelled {
                 guard let self,
                       self.isEnabled,
