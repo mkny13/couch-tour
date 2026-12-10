@@ -137,6 +137,23 @@ class PlaybackService : MediaLibraryService() {
     private val levelingProcessor = LevelingAudioProcessor()
     private lateinit var volumeLeveler: VolumeLeveler
 
+    // ListenBrainz (#1051). The sink drops listens unless the feature is on with a token.
+    // The clocks are swappable so tests can play 35 s without waiting 35 s.
+    @androidx.annotation.VisibleForTesting
+    internal var listenElapsedMs: () -> Long = { android.os.SystemClock.elapsedRealtime() }
+    @androidx.annotation.VisibleForTesting
+    internal var listenEpochSec: () -> Long = { System.currentTimeMillis() / 1000 }
+    private val listenBrainz = ListenBrainzScrobbler(
+        elapsedMs = { listenElapsedMs() },
+        epochSec = { listenEpochSec() },
+        clientVersion = BuildConfig.VERSION_NAME,
+        sink = { listen ->
+            if (ListenBrainz.record(applicationContext, listen)) {
+                DiagnosticsLog.log("listenbrainz.listen", "listen" to listen.id)
+            }
+        },
+    )
+
     // -------------------------------------------------------------- audio focus / ducking
     // Cast doesn't touch phone audio, so focus is only ever requested for localPlayer.
 
@@ -321,7 +338,10 @@ class PlaybackService : MediaLibraryService() {
     private fun startProgressSaver() {
         // ...and on a slow tick while playing, so a crash or swipe-away loses at most 5s.
         scope.launch {
-            runWhilePlaying(playingFlag, 5_000) { saveNow(enqueuePrefetch = false) }
+            runWhilePlaying(playingFlag, 5_000) {
+                saveNow(enqueuePrefetch = false)
+                listenBrainz.onTick(session?.player?.isPlaying == true)
+            }
         }
     }
 
@@ -334,6 +354,7 @@ class PlaybackService : MediaLibraryService() {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             saveNow(enqueuePrefetch = !isPlaying)
             updatePlayingFlag()
+            listenBrainz.onIsPlayingChanged(isPlaying)
             SyncSession.requestDebouncedPush(progressDao())
             if (wasPlaying && !isPlaying) {
                 DiagnosticsLog.log("playback.stop")
@@ -367,6 +388,7 @@ class PlaybackService : MediaLibraryService() {
             saveNow(enqueuePrefetch = true)
             SyncSession.requestDebouncedPush(progressDao())
             updateLeveling(item)
+            listenBrainz.onMediaItemTransition(item, reason, session?.player?.isPlaying == true)
         }
 
         // Without this a stream that never starts (stuck buffering) leaves no trace in

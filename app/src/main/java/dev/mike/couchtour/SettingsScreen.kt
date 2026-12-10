@@ -37,6 +37,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.semantics.Role
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.text.font.FontWeight
@@ -242,6 +248,10 @@ fun SettingsScreen(vm: PlayerViewModel, nav: NavHostController) {
 
         Spacer(modifier = Modifier.height(14.dp))
 
+        ListenBrainzSection()
+
+        Spacer(modifier = Modifier.height(14.dp))
+
         // ACCOUNT Section
         SectionEyebrow("ACCOUNT")
         SettingsValueRow(
@@ -444,6 +454,7 @@ private fun SettingsToggleRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     help: String? = null,
+    tag: String? = null,
 ) {
     val ledger = LocalLedgerColors.current
     Column(
@@ -466,6 +477,7 @@ private fun SettingsToggleRow(
             Switch(
                 checked = checked,
                 onCheckedChange = onCheckedChange,
+                modifier = if (tag != null) Modifier.testTag(tag) else Modifier,
                 colors = SwitchDefaults.colors(
                     checkedThumbColor = if (ledger.isDark) Color(0xFFF3F5FE) else Color(0xFFFFFFFF),
                     checkedTrackColor = ledger.accentBase,
@@ -495,12 +507,14 @@ private fun SettingsToggleRow(
 private fun SettingsActionRow(
     label: String,
     status: String? = null,
+    tag: String? = null,
     onClick: () -> Unit,
 ) {
     val ledger = LocalLedgerColors.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .then(if (tag != null) Modifier.testTag(tag) else Modifier)
             .clickable(onClick = onClick)
             .padding(horizontal = 20.dp)
     ) {
@@ -531,4 +545,91 @@ private fun SettingsActionRow(
                 .background(ledger.listDivider)
         )
     }
+}
+
+/**
+ * ListenBrainz (#1051, D386): on/off, a paste-only token field that never shows the saved
+ * token back, a Test button against `GET /1/validate-token`, and the offline backlog size.
+ */
+@Composable
+private fun ListenBrainzSection() {
+    val ledger = LocalLedgerColors.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val enabled by ListenBrainz.enabled.collectAsState()
+    val hasToken by ListenBrainz.hasToken.collectAsState()
+    val validation by ListenBrainz.validation.collectAsState()
+    val pending by ListenBrainz.pending.collectAsState()
+    var draft by remember { mutableStateOf("") }
+    var testing by remember { mutableStateOf(false) }
+    var testFailure by remember { mutableStateOf<String?>(null) }
+
+    SectionEyebrow("LISTENBRAINZ")
+    SettingsToggleRow(
+        label = "Send plays to ListenBrainz",
+        checked = enabled,
+        onCheckedChange = { ListenBrainz.setEnabled(context, it) },
+        help = "Plays of 30 seconds or more. Your token stays encrypted on this device and is never synced.",
+        tag = A11yTags.SETTINGS_LISTENBRAINZ_TOGGLE,
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        OutlinedTextField(
+            value = draft,
+            onValueChange = { draft = it },
+            singleLine = true,
+            placeholder = {
+                Text(if (hasToken) "Token saved. Paste to replace" else "Paste user token")
+            },
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+            modifier = Modifier
+                .weight(1f)
+                .testTag(A11yTags.SETTINGS_LISTENBRAINZ_TOKEN),
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        TextButton(
+            onClick = {
+                ListenBrainz.setToken(context, draft.takeIf { it.isNotBlank() })
+                draft = ""
+                testFailure = null
+            },
+            enabled = draft.isNotBlank() || hasToken,
+            modifier = Modifier.testTag(A11yTags.SETTINGS_LISTENBRAINZ_SAVE),
+        ) {
+            Text(if (draft.isBlank() && hasToken) "Remove" else "Save")
+        }
+    }
+    SettingsActionRow(
+        label = "Test token",
+        status = when {
+            testing -> "Testing…"
+            !hasToken -> "No token"
+            else -> testFailure ?: validation
+        },
+        tag = A11yTags.SETTINGS_LISTENBRAINZ_TEST,
+        onClick = {
+            if (!testing && hasToken) {
+                testing = true
+                scope.launch {
+                    val r = ListenBrainz.testToken()
+                    testFailure = (r as? TokenCheck.Failed)?.let(::tokenCheckText)
+                    testing = false
+                }
+            }
+        },
+    )
+    Text(
+        text = if (pending == 1) "1 play waiting to send" else "$pending plays waiting to send",
+        fontSize = 12.sp,
+        color = ledger.textSubtle,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 6.dp)
+            .testTag(A11yTags.SETTINGS_LISTENBRAINZ_PENDING),
+    )
 }

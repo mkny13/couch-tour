@@ -54,6 +54,8 @@ class CouchTourApp : Application() {
         detectPreviousCrash()
         // Restore the session before any screen or the playback service issues a request.
         Session.init(this)
+        // Before the playback service, which records listens into its queue (#1051).
+        ListenBrainz.init(this)
         CuratedMatches.init(this)
         HeuristicMatches.init(this)
         Favorites.init(this)
