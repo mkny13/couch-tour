@@ -210,8 +210,15 @@ final class CouchTourUITests: XCTestCase {
 
     func testHomeShowsLoadingSpinnerUntilLoaded() {
         app.terminate()
+        // setUp launches the UI-test harness, which has no Home; the spinner lives on the real
+        // Home screen, so launch the app proper with only the loading hook set.
+        app.launchEnvironment.removeValue(forKey: "COUCHTOUR_UI_TEST_MODE")
         app.launchEnvironment["COUCHTOUR_UI_TEST_HOME_LOADING"] = "1"
         app.launch()
+
+        let homeNav = app.descendants(matching: .any)["sidebar.nav.home"].firstMatch
+        XCTAssertTrue(homeNav.waitForExistence(timeout: 10), "sidebar.nav.home not present after launch")
+        homeNav.click()
 
         let spinner = app.descendants(matching: .any)["home.loading"].firstMatch
         XCTAssertTrue(spinner.waitForExistence(timeout: 10), "Home should show a spinner while loading")
@@ -456,7 +463,10 @@ final class CouchTourUITests: XCTestCase {
     private func clickLink(_ identifier: String, expecting screen: String, file: StaticString = #filePath, line: UInt = #line) {
         let link = app.descendants(matching: .any)[identifier].firstMatch
         XCTAssertTrue(link.waitForExistence(timeout: 10), "\(identifier) not found", file: file, line: line)
-        link.click()
+        // Click the link's centre by coordinate: XCUITest's hittable check rejects these links
+        // because the row's clickableRow button sits behind them in the same frame. The
+        // destination assertion below still requires the link itself to navigate.
+        link.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
         let destination = app.descendants(matching: .any)[screen].firstMatch
         if !destination.waitForExistence(timeout: 10) {
             print("AXDUMP-BEGIN\n\(app.debugDescription)\nAXDUMP-END")
@@ -518,7 +528,8 @@ final class CouchTourUITests: XCTestCase {
         wait(for: [stacked], timeout: 5)
 
         // Badges and titles must stay single-line (no tall wrapped capsules).
-        let jamChartBadges = app.staticTexts.matching(NSPredicate(format: "label == 'JAM CHART'"))
+        // A SwiftUI Text surfaces its string as the element's value, not its label.
+        let jamChartBadges = app.staticTexts.matching(NSPredicate(format: "label == 'JAM CHART' OR value == 'JAM CHART'"))
         XCTAssertGreaterThan(jamChartBadges.count, 0, "Expected JAM CHART badge")
         for i in 0..<jamChartBadges.count {
             let badge = jamChartBadges.element(boundBy: i)

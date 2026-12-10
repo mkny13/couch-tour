@@ -499,7 +499,10 @@ struct HomeView: View {
                     }
                     .font(.system(size: 12))
                     .foregroundStyle(colors.textMuted)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    // Priority + a floor keep the venue link from collapsing to zero width (and
+                    // unclickable) when the fixed-width columns around it use up a narrow row.
+                    .layoutPriority(1)
+                    .frame(minWidth: 120, maxWidth: .infinity, alignment: .leading)
                     .lineLimit(1)
 
                     if show.rating > 0 {
@@ -511,7 +514,8 @@ struct HomeView: View {
                         Spacer().frame(width: 64)
                     }
                 }
-                .contentShape(Rectangle())
+                // No contentShape here: it made the HStack itself take clicks on the row's empty
+                // space, so they never reached the clickableRow button behind it (#938).
                 .clickableRow(identifier: "\(AXIdentifiers.homeNextStopChip).\(show.artist.backend.rawValue).\(show.artist.id)") {
                     appModel.path.append(.show(show))
                 }
