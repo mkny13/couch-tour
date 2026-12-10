@@ -570,6 +570,9 @@ public final class ListenBrainzService: ObservableObject {
     public func setToken(_ newValue: String?) {
         let trimmed = newValue?.trimmingCharacters(in: .whitespacesAndNewlines)
         let normalized = (trimmed?.isEmpty == false) ? trimmed : nil
+        // Re-saving the stored token (e.g. Settings onAppear) must keep a 401's
+        // tokenInvalid and backoff, or the known-bad token gets resubmitted (#1066).
+        guard normalized != tokenStore.token else { return }
         tokenStore.token = normalized
         hasToken = normalized != nil
         tokenInvalid = false

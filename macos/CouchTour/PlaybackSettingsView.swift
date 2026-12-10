@@ -66,6 +66,11 @@ struct PlaybackSettingsView: View {
                     .accessibilityIdentifier(AXIdentifiers.settingsListenBrainzToggle)
                 SecureField("User token", text: $listenBrainzToken)
                     .onChange(of: listenBrainzToken) { _, newValue in
+                        // onAppear loads the stored token, which lands here; re-saving it
+                        // would clear a 401's "Invalid token" status (#1066).
+                        let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let normalized: String? = trimmed.isEmpty ? nil : trimmed
+                        guard normalized != listenBrainz.token else { return }
                         listenBrainz.setToken(newValue)
                         tokenTestResult = nil
                     }
