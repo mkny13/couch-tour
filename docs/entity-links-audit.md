@@ -81,4 +81,13 @@ the artist; the venue destination is `PlayerBarDestination.venue` → `Route.ven
 | Library table (`LocalPlaylistsView`) | `LocalPlaylistsView.swift:~365,416` | artist, show subtitle | row-level click only | no | `LibrarySourceItem` carries display strings, not refs; needs structured fields. Follow-up |
 | Public playlists list | `PublicPlaylistsView.swift:~43` | author | n/a | no | Author is a phish.in user, not an artist |
 
-Verification: `EntityLink` hover underline / pointing-hand cursor and "a click on a link does not also trigger the row" are visual and need a human on the Mac. The XCUITest cases (`testDateLinkOpensTheShow`, `testArtistLinkOpensTheArtist`, `testVenueLinkOpensTheVenue`) and the `entity-links` smoke journey exercise the click-throughs, but could not run during the build because XCUITest automation mode timed out on the build host.
+Verification: `EntityLink` hover underline / pointing-hand cursor and "a click on a link does not also trigger the row" are visual and need a human on the Mac. The XCUITest cases (`testDateLinkOpensTheShow`, `testArtistLinkOpensTheArtist`, `testVenueLinkOpensTheVenue`) and the `entity-links` smoke journey exercise the click-throughs. XCUITest automation mode times out on the mini's build host, so CI's `macos-build` job (`macos-tests.yml`, hosted `macos-15`) is the run of record (#938).
+
+### Parent-evidence (#905 criterion, #938)
+
+- met: Mac XCUITest exercises a date link — `testDateLinkOpensTheShow` passed (9.362 s), CI run 48556203590, job `macos-build`.
+- met: Mac XCUITest exercises an artist link — `testArtistLinkOpensTheArtist` passed (10.152 s), CI run 48556203590, job `macos-build`.
+- met: Mac XCUITest exercises a venue link — `testVenueLinkOpensTheVenue` passed (8.903 s), CI run 48556203590, job `macos-build`.
+- met: Android Robolectric UI test exercises date, artist and venue links — `EntityLinkUiTest` 10 tests, 0 failures, in `./gradlew testDebugUnitTest` (exit 0) on the #938 branch rebased onto `main` 73661da.
+- met: the `entity-links` smoke journey exists on both platforms (`scripts/smoke/`).
+- pending: full `CouchTourUITests` suite green. Run 48556203590 showed `Executed 24 tests, with 3 failures`, none of them entity-link tests (rail width, external-source heart, show-detail wide layout). #938 fixes those; the `macos-build` result on the pushed head is the confirmation.
