@@ -386,6 +386,7 @@ private fun RecordingHeader(
                     .clip(RoundedCornerShape(18.dp))
                     .border(1.dp, ledger.accentIcon, RoundedCornerShape(18.dp))
                     .background(Color(0x299184D9))
+                    .testTag(A11yTags.SHOW_PLAY)
                     .clickable(enabled = onResume != null) { onResume?.invoke() }
                     .padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -910,6 +911,7 @@ private fun ShowHeader(
                     .clip(RoundedCornerShape(18.dp))
                     .border(1.dp, ledger.accentIcon, RoundedCornerShape(18.dp))
                     .background(Color(0x299184D9))
+                    .testTag(A11yTags.SHOW_PLAY)
                     .clickable(enabled = onResume != null) { onResume?.invoke() }
                     .padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,

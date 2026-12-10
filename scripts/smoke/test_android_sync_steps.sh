@@ -36,7 +36,13 @@ case "$1" in
     node nav.settings "[850,2186][1000,2300]"
     if [[ "$screen" == home ]]; then
       [[ -e "$S/fav" ]] && node "favorites.row.$STUB_KEY" "[40,1950][200,2000]"
+      [[ -e "$S/in_progress" ]] && node "home.section.in-progress.row.show1" "[40,500][1000,620]"
+      [[ -e "$S/menu_open" ]] && node "home.section.in-progress.clear" "[400,600][900,700]"
+      [[ -e "$S/next_stop" ]] && node "home.section.next-tour-stops.row.s1" "[40,800][500,900]"
+      [[ -e "$S/discover" ]] && node "home.section.discover.row.d1" "[40,1000][500,1100]"
       (( $(read_n hscroll) >= 2 && $(read_n hscroll) <= 5 )) && node home.browse-artists "[0,1000][1080,1100]"
+    elif [[ "$screen" == show ]]; then
+      node "show.play" "[40,400][300,480]"
     elif [[ "$screen" == settings ]]; then
       node settings.sync.status "[50,700][700,760]"
       node settings.sync.action "[800,700][1000,760]"
@@ -57,11 +63,17 @@ case "$1" in
     case "$2" in
       input)
         case "$3" in
-          swipe) screen="$(cat "$S/screen")"; k=hscroll; [[ "$screen" == artists ]] && k=ascroll
-                 # y2 < y1 is a finger moving up = list scrolls down; the reverse scrolls back up.
-                 d=1; (( $7 > $5 )) && d=-1
-                 n=$(( $(read_n $k) + d )); (( n < 0 )) && n=0
-                 echo "$n" > "$S/$k"; echo "swipe $screen" >> "$S/log" ;;
+          swipe) screen="$(cat "$S/screen")"
+                 if [[ "$screen" == home && "$4" == "$6" && "$5" == "$7" && -e "$S/in_progress" ]]; then
+                   : > "$S/menu_open"
+                   echo "longpress home.section.in-progress.row.show1" >> "$S/log"
+                 else
+                   k=hscroll; [[ "$screen" == artists ]] && k=ascroll
+                   # y2 < y1 is a finger moving up = list scrolls down; the reverse scrolls back up.
+                   d=1; (( $7 > $5 )) && d=-1
+                   n=$(( $(read_n $k) + d )); (( n < 0 )) && n=0
+                   echo "$n" > "$S/$k"; echo "swipe $screen" >> "$S/log"
+                 fi ;;
           keyevent) echo home > "$S/screen"; echo "back" >> "$S/log" ;;
           text)
             echo "$4" > "$S/typed"
@@ -79,6 +91,14 @@ case "$1" in
             elif [[ "$screen" == sync && ! -e "$S/paired" && "$xy" == 175,1150 ]]; then
               if [[ -e "$S/typed" && ! -e "$S/fail_join" ]]; then : > "$S/paired"; fi
               echo "tap sync.join" >> "$S/log"
+            elif [[ "$screen" == home && -e "$S/menu_open" && "$xy" == 650,650 ]]; then
+              rm -f "$S/in_progress" "$S/menu_open"; echo "tap home.section.in-progress.clear" >> "$S/log"
+            elif [[ "$screen" == home && -e "$S/next_stop" && "$xy" == 270,850 ]]; then
+              echo show > "$S/screen"; echo "tap home.section.next-tour-stops.row.s1" >> "$S/log"
+            elif [[ "$screen" == home && -e "$S/discover" && "$xy" == 270,1050 ]]; then
+              echo show > "$S/screen"; echo "tap home.section.discover.row.d1" >> "$S/log"
+            elif [[ "$screen" == show && "$xy" == 170,440 ]]; then
+              : > "$S/in_progress"; echo "tap show.play" >> "$S/log"
             elif [[ "$screen" == home && "$xy" == 540,1050 && $(read_n hscroll) -ge 2 && $(read_n hscroll) -le 5 ]]; then
               echo artists > "$S/screen"; echo 0 > "$S/ascroll"; echo "tap home.browse-artists" >> "$S/log"
             elif [[ "$screen" == artists && "$xy" == 950,1050 && $(read_n ascroll) -ge 3 ]]; then
@@ -177,5 +197,45 @@ check "pair-confirm (paired): exit 0" test "$RC" = 0
 
 pair_step confirm_fail pair-confirm "" no
 check "pair-confirm (unpaired timeout): exit 3" test "$RC" = 3
+
+# In-progress seed & clear steps (#1068).
+progress_step() {
+  local name="$1" syncstep="$2" in_prog="${3:-no}" next_stop="${4:-no}" discover="${5:-no}"
+  rm -f "$TMP/state/"*; echo home > "$TMP/state/screen"; : > "$TMP/state/log"
+  [[ "$in_prog" == yes ]] && : > "$TMP/state/in_progress"
+  [[ "$next_stop" == yes ]] && : > "$TMP/state/next_stop"
+  [[ "$discover" == yes ]] && : > "$TMP/state/discover"
+  PATH="$TMP/bin:$PATH" STUB_STATE="$TMP/state" STUB_KEY=moe CCTV_SMOKE_SERIAL=stub \
+    CCTV_SMOKE_ANDROID_PROGRESS_SEED_TAG="show.play" \
+    CCTV_SMOKE_ANDROID_PROGRESS_CLEAR_TAG="home.section.in-progress.clear" \
+    "$DIR/run-android.sh" --timeout 2 --sync-step "$syncstep" >/dev/null 2>"$TMP/$name.err"
+  RC=$?
+}
+
+progress_step prog_start_next progress-start no yes no
+check "progress-start (from Home via next-tour-stops): exit 0" test "$RC" = 0
+check "progress-start (from Home via next-tour-stops): opened show" tapped home.section.next-tour-stops.row.s1
+check "progress-start (from Home via next-tour-stops): tapped show.play" tapped show.play
+check "progress-start (from Home via next-tour-stops): progress created" test -e "$TMP/state/in_progress"
+
+progress_step prog_start_disc progress-start no no yes
+check "progress-start (from Home fallback discover): exit 0" test "$RC" = 0
+check "progress-start (from Home fallback discover): opened discover show" tapped home.section.discover.row.d1
+check "progress-start (from Home fallback discover): tapped show.play" tapped show.play
+
+progress_step prog_clear progress-clear yes no no
+check "progress-clear: exit 0" test "$RC" = 0
+check "progress-clear: long-pressed in-progress row" grep -qx "longpress home.section.in-progress.row.show1" "$TMP/state/log"
+check "progress-clear: tapped clear menu item" tapped home.section.in-progress.clear
+check "progress-clear: progress cleared" bash -c "! test -e '$TMP/state/in_progress'"
+
+progress_step prog_ensure_present progress-ensure-absent yes no no
+check "progress-ensure-absent (present): exit 0" test "$RC" = 0
+check "progress-ensure-absent (present): cleared via long-press" tapped home.section.in-progress.clear
+check "progress-ensure-absent (present): progress absent" bash -c "! test -e '$TMP/state/in_progress'"
+
+progress_step prog_ensure_absent progress-ensure-absent no no no
+check "progress-ensure-absent (already absent): exit 0" test "$RC" = 0
+check "progress-ensure-absent (already absent): no clear taps" bash -c "! grep -q 'home.section.in-progress.clear' '$TMP/state/log'"
 
 if [[ $failures -eq 0 ]]; then echo "All android sync-step tests passed."; else echo "$failures failure(s)."; exit 1; fi

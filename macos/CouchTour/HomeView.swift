@@ -340,6 +340,7 @@ struct HomeView: View {
                 Button("Play from start") { Task { await tapResume(item) } }
                 Button("Mark completed") { Task { await markResumeRowCompleted(item) } }
                 Button("Remove from in progress") { Task { await removeResumeRow(item) } }
+                    .accessibilityIdentifier(AXIdentifiers.homeInProgressClear)
             } label: {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 13))
@@ -348,6 +349,7 @@ struct HomeView: View {
             }
             .menuStyle(.borderlessButton)
             .frame(width: 26, height: 26)
+            .accessibilityIdentifier(AXIdentifiers.homeInProgressMenu)
         }
     }
 

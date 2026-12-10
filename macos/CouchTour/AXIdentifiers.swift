@@ -29,6 +29,8 @@ public enum AXIdentifiers {
 
     // Home cards (#520)
     public static let homeInProgressCard = "home.in_progress.card"
+    public static let homeInProgressMenu = "home.in_progress.menu"
+    public static let homeInProgressClear = "home.in_progress.clear"
     public static let homeNextStopChip = "home.next_tour_stops.chip"
 
     // Artists, artist screen, shows (#520)

@@ -288,10 +288,11 @@ JXA
 # Gated on confirming Couch Tour Beta is frontmost.
 # Dispatched through System Events or synthesized at runtime-derived element center.
 # No hardcoded screen coordinates anywhere.
-mac::click() {
-  local target_id="$1"
-  local max_depth="${2:-6}"
-  local timeout_ms="${3:-}"
+mac::_press_cmd() {
+  local subcmd="$1"
+  local target_id="$2"
+  local max_depth="${3:-6}"
+  local timeout_ms="${4:-}"
 
   if [[ -z "$timeout_ms" ]]; then
     if (( max_depth >= ${DEEP:-14} )); then
@@ -304,7 +305,7 @@ mac::click() {
   mac::focus
 
   local result
-  result="$("$AX_WALK" press "$BUNDLE_ID" "$target_id" "$max_depth" "$timeout_ms")"
+  result="$("$AX_WALK" "$subcmd" "$BUNDLE_ID" "$target_id" "$max_depth" "$timeout_ms")"
 
   if [[ "$result" == "CLICKED" || "$result" == "PRESSED" || "$result" == "FOCUSED" ]]; then
     return 0
@@ -340,6 +341,14 @@ SWIFTEOF
     smoke::log "mac::click could not locate or click element '$target_id' (status: $result)"
     return 1
   fi
+}
+
+mac::click() {
+  mac::_press_cmd press "$@"
+}
+
+mac::click_menu_item() {
+  mac::_press_cmd press-menu-item "$@"
 }
 
 # A single press can race the window still animating in or the app registering its handler
@@ -1498,7 +1507,14 @@ mac_clear_progress() {
   local clear="${CCTV_SMOKE_MAC_PROGRESS_CLEAR_ID:-}"
   [[ -n "$clear" ]] || mac_unavailable "CCTV_SMOKE_MAC_PROGRESS_CLEAR_ID (a control that clears In Progress) not set"
   mac::click "sidebar.nav.home" >/dev/null 2>&1 || true
-  mac::click "$clear" "$DEEP" || mac_unavailable "cannot click $clear"
+  if mac::click "$clear" "$DEEP" 2>/dev/null; then
+    return 0
+  fi
+  mac::click "home.in_progress.menu" "$DEEP" || mac_unavailable "cannot click home.in_progress.menu"
+  sleep 0.5
+  mac::click "$clear" "$DEEP" 2>/dev/null \
+    || mac::click_menu_item "Remove from in progress" "$DEEP" 2>/dev/null \
+    || mac_unavailable "cannot click $clear"
 }
 
 # Like sync steps (#993): the M3U fixture's current track, read through its Library rows.
@@ -1533,6 +1549,21 @@ mac_sync_step() {
     progress-start)
       local seed="${CCTV_SMOKE_MAC_PROGRESS_SEED_ID:-}"
       [[ -n "$seed" ]] || mac_unavailable "CCTV_SMOKE_MAC_PROGRESS_SEED_ID (a track row to play) not set"
+      if [[ -z "$(mac::ax_query "$seed" "$DEEP" "" first)" ]]; then
+        mac::click "sidebar.nav.home" >/dev/null 2>&1 || true
+        local chip=""
+        chip="$(mac::ax_query "home.next_tour_stops.chip" "$DEEP" "" first | head -n1 | cut -f1)"
+        if [[ -n "$chip" ]]; then
+          mac::click "$chip" "$DEEP" || mac_unavailable "cannot click $chip"
+        elif [[ -n "$(mac::ax_query "home.discover.link.date" "$DEEP" "" first)" ]]; then
+          mac::click "home.discover.link.date" "$DEEP" || mac_unavailable "cannot click home.discover.link.date"
+        elif [[ -n "$(mac::ax_query "home.discover" "$DEEP" "" first)" ]]; then
+          mac::click "home.discover" "$DEEP" || mac_unavailable "cannot click home.discover"
+        else
+          mac_unavailable "no show row on Home to open before $seed"
+        fi
+        mac::wait_for_id "show.detail" "$TIMEOUT" "$DEEP" >/dev/null || mac_unavailable "show.detail not shown"
+      fi
       mac::click "$seed" "$DEEP" || mac_unavailable "cannot click $seed"
       sleep 5 ;;
     progress-clear) mac_clear_progress ;;

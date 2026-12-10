@@ -965,6 +965,17 @@ android_run_playback_reaches_playing() {
 
   smoke::log "Starting playback via seed row $seed..."
   android::dump >/dev/null || true
+  if [[ "$(android::count "$seed")" -eq 0 ]]; then
+    local opened=false
+    if [[ "$(android::count "home.section.next-tour-stops.row.")" -gt 0 ]]; then
+      android::tap "home.section.next-tour-stops.row." && opened=true
+    elif [[ "$(android::count "home.section.discover.row.")" -gt 0 ]]; then
+      android::tap "home.section.discover.row." && opened=true
+    fi
+    if [[ "$opened" == "true" ]]; then
+      android::wait_for_tag "$seed" "$TIMEOUT" || true
+    fi
+  fi
   if ! android::tap "$seed"; then
     android_screenshot "$id"
     smoke::result "android" "$id" "FAIL" "cannot tap seed row $seed"
@@ -1386,6 +1397,16 @@ android_clear_progress() {
   [[ -n "$clear" ]] || android_unavailable "CCTV_SMOKE_ANDROID_PROGRESS_CLEAR_TAG (a control that clears In Progress) not set"
   android::tap "nav.home" 2>/dev/null || true
   android::dump >/dev/null || true
+  if [[ "$(android::count "$clear")" -eq 0 ]]; then
+    local center
+    center="$(android_parse "center" "home.section.in-progress.row." 2>/dev/null || true)"
+    if [[ -n "$center" ]]; then
+      local cx="${center%% *}"
+      local cy="${center##* }"
+      adb_cmd shell input swipe "$cx" "$cy" "$cx" "$cy" 800 >/dev/null 2>&1 || true
+      android::wait_for_tag "$clear" 3 >/dev/null 2>&1 || true
+    fi
+  fi
   android::tap "$clear" || android_unavailable "cannot tap $clear"
 }
 
@@ -1430,6 +1451,16 @@ android_sync_step() {
       local seed="${CCTV_SMOKE_ANDROID_PROGRESS_SEED_TAG:-}"
       [[ -n "$seed" ]] || android_unavailable "CCTV_SMOKE_ANDROID_PROGRESS_SEED_TAG (a track row to play) not set"
       android::dump >/dev/null || true
+      if [[ "$(android::count "$seed")" -eq 0 ]]; then
+        if [[ "$(android::count "home.section.next-tour-stops.row.")" -gt 0 ]]; then
+          android::tap "home.section.next-tour-stops.row." || android_unavailable "cannot tap home.section.next-tour-stops.row."
+        elif [[ "$(android::count "home.section.discover.row.")" -gt 0 ]]; then
+          android::tap "home.section.discover.row." || android_unavailable "cannot tap home.section.discover.row."
+        else
+          android_unavailable "no show row on Home to open before $seed"
+        fi
+        android::wait_for_tag "$seed" "$TIMEOUT" || android_unavailable "$seed not shown after opening show"
+      fi
       android::tap "$seed" || android_unavailable "cannot tap $seed"
       sleep 5 ;;
     progress-clear) android_clear_progress ;;

@@ -13,7 +13,7 @@ check() { local name="$1"; shift; if "$@"; then ok "$name"; else bad "$name"; fi
 
 extract() { awk -v n="$2" '$0 ~ "^"n"\\(\\)"{p=1} p{print} p&&/}$/{exit}' "$DIR/$1"; }
 fn_defs=""
-for fn in mac::row_present mac::row_absent mac_unavailable mac_open_settings_sync mac_sync_paired mac_sync_step; do
+for fn in mac::row_present mac::row_absent mac_unavailable mac_open_settings_sync mac_sync_paired mac_clear_progress mac_sync_step; do
   body="$(extract run-mac.sh "$fn")"
   if [[ -n "$body" ]]; then
     fn_defs+="$body"$'\n'
@@ -57,6 +57,14 @@ mac::ax_query() {
         printf 'sync.code\tAXStaticText\t%s\n' "$(cat "$S/code")"
       fi
       ;;
+    home.in_progress.card) [[ -e "$S/home_open" && -e "$S/in_progress" ]] && printf 'home.in_progress.card.show1\tAXGroup\t\n' ;;
+    home.in_progress.menu) [[ -e "$S/home_open" && -e "$S/in_progress" ]] && printf 'home.in_progress.menu\tAXPopUpButton\t\n' ;;
+    home.in_progress.clear) [[ -e "$S/home_open" && -e "$S/menu_open" ]] && printf 'home.in_progress.clear\tAXMenuItem\tRemove from in progress\n' ;;
+    home.next_tour_stops.chip) [[ -e "$S/home_open" && -e "$S/next_stop" ]] && printf 'home.next_tour_stops.chip.phish.1\tAXButton\t\n' ;;
+    home.discover) [[ -e "$S/home_open" && -e "$S/discover" ]] && printf 'home.discover\tAXGroup\t\n' ;;
+    home.discover.link.date) [[ -e "$S/home_open" && -e "$S/discover" ]] && printf 'home.discover.link.date\tAXButton\t\n' ;;
+    show.detail) [[ -e "$S/show_open" ]] && printf 'show.detail\tAXGroup\t\n' ;;
+    show.play) [[ -e "$S/show_open" ]] && printf 'show.play\tAXButton\tPlay\n' ;;
   esac
 }
 
@@ -91,7 +99,38 @@ mac::click() {
         printf '%s' "${STUB_CODE:-ABCD1234}" > "$S/code"
       fi
       return 0 ;;
+    sidebar.nav.home) rm -f "$S/show_open"; : > "$S/home_open"; return 0 ;;
+    home.in_progress.menu)
+      [[ -e "$S/home_open" && -e "$S/in_progress" ]] || return 1
+      : > "$S/menu_open"
+      return 0 ;;
+    home.in_progress.clear)
+      [[ -e "$S/home_open" && -e "$S/menu_open" && ! -e "$S/menu_title_only" ]] || return 1
+      rm -f "$S/in_progress" "$S/menu_open"
+      return 0 ;;
+    home.next_tour_stops.chip*)
+      [[ -e "$S/home_open" && -e "$S/next_stop" ]] || return 1
+      rm -f "$S/home_open"; : > "$S/show_open"
+      return 0 ;;
+    home.discover|home.discover.link.date)
+      [[ -e "$S/home_open" && -e "$S/discover" ]] || return 1
+      rm -f "$S/home_open"; : > "$S/show_open"
+      return 0 ;;
+    show.play)
+      [[ -e "$S/show_open" ]] || return 1
+      : > "$S/in_progress"
+      return 0 ;;
   esac
+  return 1
+}
+
+mac::click_menu_item() {
+  local title="$1"
+  echo "click_menu_item $title" >> "$LOG_FILE"
+  if [[ "$title" == "Remove from in progress" && -e "$S/menu_open" ]]; then
+    rm -f "$S/in_progress" "$S/menu_open"
+    return 0
+  fi
   return 1
 }
 
@@ -149,5 +188,52 @@ check "pair-confirm (paired): opened Settings" grep -qx "click sidebar.nav.setti
 # 6. pair-confirm when unpaired times out with exit $SMOKE_STEP_TIMEOUT (3)
 run_step confirm_timeout pair-confirm no yes
 check "pair-confirm (unpaired timeout): exit 3" test "$RC" = 3
+
+# 7. In-progress seed & clear steps (#1068)
+run_progress_step() {
+  local name="$1" step="$2" in_prog="${3:-no}" next_stop="${4:-no}" discover="${5:-no}" title_only="${6:-no}"
+  rm -f "$S/"* "$LOG_FILE"
+  : > "$LOG_FILE"
+  : > "$S/home_open"
+  [[ "$in_prog" == yes ]] && : > "$S/in_progress"
+  [[ "$next_stop" == yes ]] && : > "$S/next_stop"
+  [[ "$discover" == yes ]] && : > "$S/discover"
+  [[ "$title_only" == yes ]] && : > "$S/menu_title_only"
+  (
+    export CCTV_SMOKE_MAC_PROGRESS_SEED_ID="show.play"
+    export CCTV_SMOKE_MAC_PROGRESS_CLEAR_ID="home.in_progress.clear"
+    mac_sync_step "$step"
+  ) >"$TMP/$name.out" 2>"$TMP/$name.err"
+  RC=$?
+}
+
+run_progress_step prog_start_next progress-start no yes no
+check "progress-start (from Home via chip): exit 0" test "$RC" = 0
+check "progress-start (from Home via chip): clicked chip" grep -qx "click home.next_tour_stops.chip.phish.1" "$LOG_FILE"
+check "progress-start (from Home via chip): clicked show.play" grep -qx "click show.play" "$LOG_FILE"
+check "progress-start (from Home via chip): progress created" test -e "$S/in_progress"
+
+run_progress_step prog_start_disc progress-start no no yes
+check "progress-start (from Home fallback discover): exit 0" test "$RC" = 0
+check "progress-start (from Home fallback discover): clicked show.play" grep -qx "click show.play" "$LOG_FILE"
+
+run_progress_step prog_clear_id progress-clear yes no no no
+check "progress-clear (by AXIdentifier): exit 0" test "$RC" = 0
+check "progress-clear (by AXIdentifier): clicked menu" grep -qx "click home.in_progress.menu" "$LOG_FILE"
+check "progress-clear (by AXIdentifier): clicked clear" grep -qx "click home.in_progress.clear" "$LOG_FILE"
+check "progress-clear (by AXIdentifier): progress cleared" bash -c "! test -e '$S/in_progress'"
+
+run_progress_step prog_clear_title progress-clear yes no no yes
+check "progress-clear (fallback menu item title): exit 0" test "$RC" = 0
+check "progress-clear (fallback menu item title): clicked menu item by title" grep -qx "click_menu_item Remove from in progress" "$LOG_FILE"
+check "progress-clear (fallback menu item title): progress cleared" bash -c "! test -e '$S/in_progress'"
+
+run_progress_step prog_ensure_present progress-ensure-absent yes no no no
+check "progress-ensure-absent (present): exit 0" test "$RC" = 0
+check "progress-ensure-absent (present): progress absent" bash -c "! test -e '$S/in_progress'"
+
+run_progress_step prog_ensure_absent progress-ensure-absent no no no no
+check "progress-ensure-absent (already absent): exit 0" test "$RC" = 0
+check "progress-ensure-absent (already absent): no menu clicks" bash -c "! grep -q 'home.in_progress.menu' '$LOG_FILE'"
 
 if [[ $failures -eq 0 ]]; then echo "All mac sync-step tests passed."; else echo "$failures failure(s)."; exit 1; fi
