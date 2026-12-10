@@ -650,6 +650,31 @@ final class ListenBrainzServiceTests: XCTestCase {
         try await waitUntil { service.tokenInvalid && self.server.requestCount == 1 }
         XCTAssertEqual(1, service.pendingCount)
     }
+
+    // Settings' onAppear re-assigns the stored token, which fires onChange -> setToken.
+    // That must not erase a 401's tokenInvalid or resubmit with the known-bad token (#1066).
+    func testSetTokenWithSameValuePreservesTokenInvalidAndDoesNotDrain() async throws {
+        let keychain = InMemoryKeychain()
+        keychain.set("bad-lb-token", forKey: "listenbrainz.token")
+        let service = makeService(keychain: keychain)
+        service.isEnabled = true
+
+        server.enqueue("", code: 401)
+        simulatePlay(service: service, start: Date(timeIntervalSince1970: 400), seconds: 35)
+        try await waitUntil { service.tokenInvalid && self.server.requestCount == 1 }
+
+        service.setToken("bad-lb-token")
+        service.setToken("  bad-lb-token\n")
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertTrue(service.tokenInvalid)
+        XCTAssertEqual(1, server.requestCount)
+        XCTAssertEqual(1, service.pendingCount)
+
+        server.enqueue(#"{"status":"ok"}"#, code: 200)
+        service.setToken("good-lb-token")
+        XCTAssertFalse(service.tokenInvalid)
+        try await waitUntil { self.server.requestCount == 2 && service.pendingCount == 0 }
+    }
 }
 
 private actor SleepRecorder {
