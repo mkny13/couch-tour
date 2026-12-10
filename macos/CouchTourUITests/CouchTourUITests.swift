@@ -7,6 +7,7 @@ final class CouchTourUITests: XCTestCase {
         continueAfterFailure = false
         app = XCUIApplication()
         app.launchEnvironment["COUCHTOUR_UI_TEST_MODE"] = "1"
+        app.launchEnvironment["COUCHTOUR_IN_MEMORY_KEYCHAIN"] = "1"
         app.launch()
     }
 

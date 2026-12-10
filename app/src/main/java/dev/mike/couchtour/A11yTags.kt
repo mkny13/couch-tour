@@ -105,6 +105,13 @@ object A11yTags {
     const val SYNC_NOW = "sync.now"
     const val SYNC_CODE_INPUT = "sync.code_input"
     const val SYNC_JOIN = "sync.join"
+
+    // ListenBrainz (#1051).
+    const val SETTINGS_LISTENBRAINZ_TOGGLE = "settings.listenbrainz.toggle"
+    const val SETTINGS_LISTENBRAINZ_TOKEN = "settings.listenbrainz.token"
+    const val SETTINGS_LISTENBRAINZ_SAVE = "settings.listenbrainz.save"
+    const val SETTINGS_LISTENBRAINZ_TEST = "settings.listenbrainz.test"
+    const val SETTINGS_LISTENBRAINZ_PENDING = "settings.listenbrainz.pending"
 }
 
 /**
