@@ -1,7 +1,14 @@
 package dev.mike.couchtour
 
-import java.io.File
-import java.io.IOException
+import android.content.Context
+import android.content.SharedPreferences
+import android.security.keystore.KeyPermanentlyInvalidatedException
+import android.util.Log
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKey
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -18,6 +25,8 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.File
+import java.io.IOException
 
 // ListenBrainz core (D386): counting rule, payload, persistent retry queue, HTTP client.
 // Pure logic; nothing here is wired to playback or settings yet.
