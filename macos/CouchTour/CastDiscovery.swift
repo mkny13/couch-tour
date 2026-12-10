@@ -10,17 +10,38 @@ public final class CastDiscovery: ObservableObject {
     private var browser: NWBrowser?
     private var isBrowsing = false
 
+    /// Bonjour service type for Google Cast devices and speaker groups.
+    internal static let castServiceType = "_googlecast._tcp"
+    internal static let castDomain = "local."
+
+    /// Creates the browse descriptor used for discovery. Uses `bonjourWithTXTRecord`
+    /// so the browser requests Bonjour TXT records (`fn`, `md`, `id`) carrying the
+    /// Google Home-assigned friendly/group names. Internal for testing.
+    internal static func makeCastBrowserDescriptor() -> NWBrowser.Descriptor {
+        NWBrowser.Descriptor.bonjourWithTXTRecord(type: castServiceType, domain: castDomain)
+    }
+
+    /// Injects the browser constructor so tests can observe which descriptor
+    /// `startDiscovery` configures without touching the network.
+    private var makeBrowser: (NWBrowser.Descriptor, NWParameters) -> NWBrowser = {
+        NWBrowser(for: $0, using: $1)
+    }
+
     public init() {}
+
+    internal init(makeBrowser: @escaping (NWBrowser.Descriptor, NWParameters) -> NWBrowser) {
+        self.makeBrowser = makeBrowser
+    }
 
     public func startDiscovery() {
         guard !isBrowsing else { return }
         isBrowsing = true
 
-        let descriptor = NWBrowser.Descriptor.bonjour(type: "_googlecast._tcp", domain: "local.")
+        let descriptor = Self.makeCastBrowserDescriptor()
         let parameters = NWParameters()
         parameters.includePeerToPeer = true
 
-        let newBrowser = NWBrowser(for: descriptor, using: parameters)
+        let newBrowser = makeBrowser(descriptor, parameters)
         newBrowser.browseResultsChangedHandler = { [weak self] results, _ in
             Task { @MainActor [weak self] in
                 self?.handleBrowseResults(results)
@@ -70,11 +91,6 @@ public final class CastDiscovery: ObservableObject {
             switch result.endpoint {
             case let .service(name, _, _, _):
                 serviceName = name
-                // Use TXT "fn" as the display name; fall back to the raw service name only
-                // when it's absent so users see "Desk" not "Chromecast-4581f47b...".
-                if friendlyName?.isEmpty != false {
-                    friendlyName = name
-                }
                 host = "\(name)._googlecast._tcp.local."
             case let .hostPort(hostEndpoint, portEndpoint):
                 host = hostEndpoint.debugDescription
@@ -83,21 +99,19 @@ public final class CastDiscovery: ObservableObject {
                 break
             }
 
-            // Parentheses required: ?? has lower precedence than ?: so without them this
-            // becomes (friendlyName ?? serviceName).isEmpty ? "Cast Device" : serviceName.
-            let name = friendlyName ?? (serviceName.isEmpty ? "Cast Device" : serviceName)
-            let id = deviceId ?? host
+            // Retain every _googlecast._tcp result (devices and speaker groups alike),
+            // refreshing it whenever updated TXT records arrive.
+            guard !host.isEmpty else { continue }
 
-            if !host.isEmpty {
-                let device = CastDevice(
-                    id: id,
-                    name: name,
-                    modelName: modelName,
-                    host: host,
-                    port: port
-                )
-                discovered.append(device)
-            }
+            let device = CastDevice.fromBonjour(
+                serviceName: serviceName,
+                friendlyName: friendlyName,
+                modelName: modelName,
+                deviceId: deviceId,
+                host: host,
+                port: port
+            )
+            discovered.append(device)
         }
 
         self.devices = discovered.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
