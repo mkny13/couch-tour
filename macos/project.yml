@@ -9,6 +9,10 @@ options:
   deploymentTarget:
     macOS: "14.0"
   createIntermediateGroups: true
+  # Writes Generated/DebugSigning.xcconfig: Manual "Couch Tour Signing" when that cert is in
+  # the keychain, Automatic otherwise (CI, fresh machines). Stable Debug signatures stop TCC
+  # re-prompting for removable-volume access on every worktree build (#1072).
+  preGenCommand: ./scripts/detect-debug-signing.sh
 
 packages:
   CouchTourKit:
@@ -38,9 +42,15 @@ targets:
         CURRENT_PROJECT_VERSION: "1"
         GENERATE_INFOPLIST_FILE: YES
         SWIFT_VERSION: "5.0"
-        CODE_SIGN_STYLE: Automatic
         ENABLE_HARDENED_RUNTIME: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+      # Not in base: target-level settings override an xcconfig, so a base CODE_SIGN_STYLE
+      # would mask Generated/DebugSigning.xcconfig (#1072).
+      configs:
+        Release:
+          CODE_SIGN_STYLE: Automatic
+    configFiles:
+      Debug: Generated/DebugSigning.xcconfig
     scheme:
       testTargets:
         - CouchTourTests
@@ -94,10 +104,14 @@ targets:
         CURRENT_PROJECT_VERSION: "1"
         GENERATE_INFOPLIST_FILE: YES
         SWIFT_VERSION: "5.0"
-        CODE_SIGN_STYLE: Automatic
         ENABLE_HARDENED_RUNTIME: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon-Beta
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: "BETA"
+      configs:
+        Release:
+          CODE_SIGN_STYLE: Automatic
+    configFiles:
+      Debug: Generated/DebugSigning.xcconfig
     info:
       path: Generated/CouchTourBeta/Info.plist
       properties:
@@ -138,6 +152,8 @@ targets:
         SWIFT_VERSION: "5.0"
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Couch Tour.app/Contents/MacOS/Couch Tour"
         BUNDLE_LOADER: "$(TEST_HOST)"
+    configFiles:
+      Debug: Generated/DebugSigning.xcconfig
 
   CouchTourUITests:
     type: bundle.ui-testing
@@ -152,3 +168,5 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: dev.mike.couchtour.mac.ui-tests
         GENERATE_INFOPLIST_FILE: YES
         SWIFT_VERSION: "5.0"
+    configFiles:
+      Debug: Generated/DebugSigning.xcconfig
