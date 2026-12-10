@@ -9,7 +9,7 @@ import Network
 @MainActor
 final class CastDiscoveryTests: XCTestCase {
 
-    func testStartDiscoveryConfiguresBonjourWithTXTRecord() {
+    func testStartDiscoveryConfiguresBonjourWithTXTRecord() throws {
         var capturedDescriptor: NWBrowser.Descriptor?
         let discovery = CastDiscovery(makeBrowser: { descriptor, _ in
             capturedDescriptor = descriptor
@@ -19,7 +19,7 @@ final class CastDiscoveryTests: XCTestCase {
         discovery.startDiscovery()
         discovery.stopDiscovery()
 
-        let descriptor = XCTUnwrap(capturedDescriptor)
+        let descriptor = try XCTUnwrap(capturedDescriptor)
         // `NWBrowser.Descriptor` is a non-Equatable enum, so distinguish the
         // `bonjour` and `bonjourWithTXTRecord` cases via their associated-value
         // label, which is part of the public API surface.
