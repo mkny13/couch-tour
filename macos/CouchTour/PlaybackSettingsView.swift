@@ -6,9 +6,13 @@ struct PlaybackSettingsView: View {
     @ObservedObject var settings: PlaybackSettings
     @ObservedObject var updater: UpdaterViewModel
     @ObservedObject var themeSettings: ThemeSettings
+    @ObservedObject var listenBrainz: ListenBrainzService
     var onClearMeasuredLoudness: (() -> Void)? = nil
     @State private var loudnessCleared = false
     @State private var showDiagnostics = false
+    @State private var listenBrainzToken = ""
+    @State private var isTestingToken = false
+    @State private var tokenTestResult: TokenCheckResult?
 
     var body: some View {
         Form {
@@ -57,6 +61,41 @@ struct PlaybackSettingsView: View {
                     }
                 }
             }
+            Section("ListenBrainz") {
+                Toggle("Submit listens to ListenBrainz", isOn: $listenBrainz.isEnabled)
+                    .accessibilityIdentifier(AXIdentifiers.settingsListenBrainzToggle)
+                SecureField("User token", text: $listenBrainzToken)
+                    .onChange(of: listenBrainzToken) { _, newValue in
+                        listenBrainz.setToken(newValue)
+                        tokenTestResult = nil
+                    }
+                    .accessibilityIdentifier(AXIdentifiers.settingsListenBrainzToken)
+                HStack {
+                    Button("Test") {
+                        testListenBrainzToken()
+                    }
+                    .disabled(isTestingToken || listenBrainzToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .accessibilityIdentifier(AXIdentifiers.settingsListenBrainzTest)
+                    Spacer()
+                    if isTestingToken {
+                        ProgressView()
+                            .controlSize(.small)
+                    } else if let statusText = listenBrainzStatusText {
+                        Text(statusText)
+                            .font(.caption)
+                            .foregroundStyle(listenBrainzStatusColor)
+                            .accessibilityIdentifier(AXIdentifiers.settingsListenBrainzStatus)
+                    }
+                }
+                if listenBrainz.pendingCount > 0 {
+                    Text("\(listenBrainz.pendingCount) pending listen\(listenBrainz.pendingCount == 1 ? "" : "s")")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Text("Counts a listen after 30 seconds of playback. Your token is stored in the macOS Keychain and never synced.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             Section("Software Updates") {
                 Toggle("Automatically check for updates", isOn: $updater.automaticallyChecksForUpdates)
                 Button("Check for Updates...") {
@@ -80,5 +119,37 @@ struct PlaybackSettingsView: View {
         }
         .formStyle(.grouped)
         .sheet(isPresented: $showDiagnostics) { DiagnosticsView() }
+        .onAppear {
+            listenBrainzToken = listenBrainz.token ?? ""
+        }
+    }
+
+    private var listenBrainzStatusText: String? {
+        switch tokenTestResult {
+        case .valid(let userName):
+            return "Valid for \(userName)"
+        case .invalid:
+            return "Invalid token"
+        case .failed(let message):
+            return "Test failed (\(message))"
+        case nil:
+            return listenBrainz.tokenInvalid ? "Invalid token" : nil
+        }
+    }
+
+    private var listenBrainzStatusColor: Color {
+        if case .valid = tokenTestResult { return .green }
+        return .red
+    }
+
+    private func testListenBrainzToken() {
+        guard !isTestingToken else { return }
+        isTestingToken = true
+        tokenTestResult = nil
+        let candidate = listenBrainzToken
+        Task {
+            tokenTestResult = await listenBrainz.validateToken(candidate)
+            isTestingToken = false
+        }
     }
 }

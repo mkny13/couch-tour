@@ -122,6 +122,12 @@ public enum AXIdentifiers {
     public static let settingsDiagnosticsClear = "settings.diagnostics.clear"
     public static let settingsDiagnosticsDone = "settings.diagnostics.done"
 
+    // Settings ListenBrainz (#1052)
+    public static let settingsListenBrainzToggle = "settings.listenbrainz.toggle"
+    public static let settingsListenBrainzToken = "settings.listenbrainz.token"
+    public static let settingsListenBrainzTest = "settings.listenbrainz.test"
+    public static let settingsListenBrainzStatus = "settings.listenbrainz.status"
+
     // Sync (#997)
     public static let syncPair = "sync.pair"
     public static let syncCode = "sync.code"

@@ -147,6 +147,10 @@ final class Player: NSObject, ObservableObject {
     private let localPlaylistStore: LocalPlaylistStore?
     private let likedTracks: LikedTracks?
     private let externalSources: ExternalSourcesStore?
+    private let listenBrainz: ListenBrainzService?
+    /// Tracks the `AVPlayerItem` we already called `trackStarted` for so `currentItemDidChange`
+    /// doesn't double-notify for the initial item or a same-track cast handoff.
+    private var lastNotifiedListenItem: ObjectIdentifier?
     /// Feeds sync pulls to `applyRemoteProgressIfIdle`, whichever path ran the sync (the debounced
     /// push after a pause included).
     private var syncObservation: AnyCancellable?
@@ -201,9 +205,11 @@ final class Player: NSObject, ObservableObject {
         localPlaylistStore: LocalPlaylistStore? = nil,
         likedTracks: LikedTracks? = nil,
         externalSources: ExternalSourcesStore? = nil,
-        startupGate: StartupGate? = nil
+        startupGate: StartupGate? = nil,
+        listenBrainz: ListenBrainzService? = nil
     ) {
         self.startupGate = startupGate
+        self.listenBrainz = listenBrainz
         recorder = ProgressRecorder(store: progressStore)
         self.progressStore = progressStore
         self.syncSession = syncSession
@@ -324,7 +330,7 @@ final class Player: NSObject, ObservableObject {
         // D62: Coming back from the TV lands paused
         isPlaying = false
         if let currentTrack, let currentIndex {
-            startQueue(tracks: tracks, startIndex: currentIndex, resumePositionMs: currentPos)
+            startQueue(tracks: tracks, startIndex: currentIndex, resumePositionMs: currentPos, isCastHandoff: true)
             queuePlayer.pause()
         }
         updateNowPlayingInfo()
@@ -344,6 +350,8 @@ final class Player: NSObject, ObservableObject {
             }
             self.currentIndex = nil
             self.isPlaying = false
+            listenBrainz?.trackEnded()
+            lastNotifiedListenItem = nil
             showDidEnd()
             MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
             MPNowPlayingInfoCenter.default().playbackState = .stopped
@@ -543,6 +551,7 @@ final class Player: NSObject, ObservableObject {
             )
             updateNowPlayingInfo()
             claimNowPlaying(playing: true)
+            notifyListenTrackStarted()
             saveProgress(force: true)
         } else {
             startQueue(tracks: detail.tracks, startIndex: startIndex, resumePositionMs: resumePositionMs, autoplay: autoplay)
@@ -651,6 +660,8 @@ final class Player: NSObject, ObservableObject {
     /// Tears the local queue down without the show-finished side effects of a drained
     /// queue — used when leaving show playback for a different media kind.
     private func stopAudio() {
+        listenBrainz?.trackEnded()
+        lastNotifiedListenItem = nil
         queueGeneration += 1
         itemStatusObservations.removeAll()
         preparedItems.removeAll()
@@ -747,6 +758,7 @@ final class Player: NSObject, ObservableObject {
                 castClient.load(track: track, show: show, queueKey: queueKey, resumePositionMs: 0)
             }
             updateNowPlayingInfo()
+            notifyListenTrackStarted()
             saveProgress(force: true)
         } else {
             startQueue(tracks: tracks, startIndex: index)
@@ -771,7 +783,13 @@ final class Player: NSObject, ObservableObject {
     /// Offset of the current track's excerpt inside its file; 0 for whole tracks.
     private var clipStartMs: Int64 { currentTrack?.clipStartMs ?? 0 }
 
-    func startQueue(tracks: [PlayableTrack], startIndex: Int, resumePositionMs: Int64 = 0, autoplay: Bool = true) {
+    func startQueue(
+        tracks: [PlayableTrack],
+        startIndex: Int,
+        resumePositionMs: Int64 = 0,
+        autoplay: Bool = true,
+        isCastHandoff: Bool = false
+    ) {
         guard tracks.indices.contains(startIndex) else { return }
         let filtered = filterPlaybackTracks(
             tracks: tracks,
@@ -825,6 +843,10 @@ final class Player: NSObject, ObservableObject {
         if pendingReadyPlayback == nil && autoplay { queuePlayer.play() }
         updateNowPlayingInfo()
         claimNowPlaying(playing: autoplay)
+        lastNotifiedListenItem = ObjectIdentifier(firstItem)
+        if !isCastHandoff {
+            notifyListenTrackStarted()
+        }
         // A paused refresh just mirrors another device's row; saving would restamp it as ours.
         if autoplay { saveProgress(force: true) }
     }
@@ -910,6 +932,8 @@ final class Player: NSObject, ObservableObject {
             currentIndex = nil
             isPlaying = false
             isBuffering = false
+            listenBrainz?.trackEnded()
+            lastNotifiedListenItem = nil
             showDidEnd()
             MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
             MPNowPlayingInfoCenter.default().playbackState = .stopped
@@ -930,6 +954,11 @@ final class Player: NSObject, ObservableObject {
         scheduleLeveling()
         positionMs = pendingReadyPlayback === item ? (pendingResumeMs ?? 0) : 0
         updateNowPlayingInfo()
+        let itemId = ObjectIdentifier(item)
+        if lastNotifiedListenItem != itemId {
+            lastNotifiedListenItem = itemId
+            notifyListenTrackStarted()
+        }
         saveProgress(force: true)
     }
 
@@ -980,6 +1009,7 @@ final class Player: NSObject, ObservableObject {
     }
 
     private func saveProgress(force: Bool) {
+        listenBrainz?.tick(isPlaying: isPlaying)
         let didSave = recorder.saveTick(
             queueKey: queueKey, show: show, track: currentTrack, trackIndex: currentIndex,
             positionMs: positionMs, artURL: artURL, force: force
@@ -988,6 +1018,30 @@ final class Player: NSObject, ObservableObject {
             syncSession.requestDebouncedPush(progressStore)
         }
         if didSave && force { onProgressForceSaved?() }
+    }
+
+    private func notifyListenTrackStarted() {
+        guard let listenBrainz else { return }
+        guard let track = currentTrack else {
+            listenBrainz.trackEnded()
+            return
+        }
+        let backend = show?.artist.backend ?? (queueKey?.hasPrefix("relisten:") == true ? .relisten : .phishin)
+        let source = backend == .relisten ? "relisten" : "phish.in"
+        let trackId = queueKey.map { "\($0):\(track.id)" } ?? track.id
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+        listenBrainz.trackStarted(ListenTrackInfo(
+            id: trackId,
+            artistName: show?.artist.name ?? "Phish",
+            trackName: track.title,
+            showDate: track.showDate ?? show?.date,
+            venue: track.venueName ?? show?.venue,
+            source: source,
+            durationMs: track.durationMs > 0 ? track.durationMs : nil,
+            trackNumber: track.position > 0 ? track.position : nil,
+            musicServiceName: source,
+            clientVersion: version
+        ))
     }
 
     // MARK: - Now Playing / media keys
