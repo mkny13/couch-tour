@@ -186,7 +186,9 @@ final class CouchTourUITests: XCTestCase {
         XCTAssertLessThanOrEqual(header.frame.maxX, rail.frame.maxX, "rail header extends past the rail")
     }
 
-    func testPlayerRailHidesLikeForExternalSources() {
+    // External archive/M3U tracks get a local like (#1027, #1039: `likeTargetFor` returns
+    // `.external` and `playerLikeInfo` supplies an `externalLikeKey`), so the heart stays.
+    func testPlayerRailShowsLocalLikeForExternalSources() {
         for source in ["archive", "m3u"] {
             app.terminate()
             app.launchEnvironment["COUCHTOUR_UI_TEST_SCREEN"] = "external_rail"
@@ -204,7 +206,7 @@ final class CouchTourUITests: XCTestCase {
             XCTAssertTrue(play.waitForExistence(timeout: 10))
             play.click()
             XCTAssertTrue(rail.staticTexts["External fixture track"].waitForExistence(timeout: 10))
-            XCTAssertFalse(like.exists, "\(source) track should not show a like heart")
+            XCTAssertTrue(like.waitForExistence(timeout: 10), "\(source) track should show a local like heart")
         }
     }
 
@@ -555,6 +557,10 @@ final class CouchTourUITests: XCTestCase {
             },
             evaluatedWith: nil
         )
-        wait(for: [sideBySide], timeout: 5)
+        if XCTWaiter().wait(for: [sideBySide], timeout: 5) != .completed {
+            print("SIDE_BY_SIDE set1=\(set1.frame) set2=\(set2.frame) encore=\(encore.frame)")
+            print("AXDUMP:\n\(app.debugDescription)")
+            XCTFail("sets did not move side by side at wide width")
+        }
     }
 }

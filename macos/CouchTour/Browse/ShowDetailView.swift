@@ -86,7 +86,11 @@ struct ShowDetailView: View {
                 headerSection(detail, groups: groups)
 
                 // Track Sets Multi-Column Grid
+                // Fill the available width so the measurement follows the container, not the
+                // content: a stacked, leading-aligned section is only as wide as its rows, so it
+                // never reached the side-by-side threshold after the window widened (#938).
                 trackSetsSection(detail, groups: groups)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .background(
                         GeometryReader { proxy in
                             Color.clear
