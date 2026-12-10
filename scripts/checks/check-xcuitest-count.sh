@@ -20,8 +20,9 @@ if [[ ! -f "$test_file" ]]; then
   exit 1
 fi
 
-# Extract documented count from README.md, e.g. "XCUITest suite (11 tests)"
-documented_count="$(sed -nE 's/.*XCUITest suite \(([0-9]+) tests\).*/\1/p' "$readme" | head -n 1)"
+# Extract documented count from README.md, e.g. "XCUITest suite (11 tests)" or
+# "XCUITest suite (`CouchTourUITests`, 11 tests)"
+documented_count="$(sed -nE 's/.*XCUITest suite \(([^()]*, *)?([0-9]+) tests\).*/\2/p' "$readme" | head -n 1)"
 if [[ -z "$documented_count" ]]; then
   echo "FAIL: could not parse XCUITest count from $readme" >&2
   exit 1

@@ -15,6 +15,13 @@ README_FILE="$tmp/README.md" TEST_FILE="$tmp/CouchTourUITests.swift" "$check" >/
   exit 1
 }
 
+# 1b. Named-suite form should also pass
+printf 'deterministic XCUITest suite (`CouchTourUITests`, 2 tests):\n' > "$tmp/README.md"
+README_FILE="$tmp/README.md" TEST_FILE="$tmp/CouchTourUITests.swift" "$check" >/dev/null || {
+  echo "FAIL: named-suite form should pass" >&2
+  exit 1
+}
+
 # 2. Mismatched mock files should fail
 printf 'XCUITest suite (3 tests)\n' > "$tmp/README.md"
 if README_FILE="$tmp/README.md" TEST_FILE="$tmp/CouchTourUITests.swift" "$check" 2>/dev/null; then
