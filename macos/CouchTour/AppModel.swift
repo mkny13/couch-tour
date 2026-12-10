@@ -34,11 +34,7 @@ final class AppModel: ObservableObject {
     let externalSources: ExternalSourcesStore
     let playbackSettings: PlaybackSettings
     let themeSettings: ThemeSettings
-    #if BETA
-    let phishInSession = PhishInSession(store: PhishInTokenStore(keychain: SystemKeychain(service: "dev.mike.couchtour.beta.phishin")))
-    #else
-    let phishInSession = PhishInSession()
-    #endif
+    let phishInSession: PhishInSession
     let updater = UpdaterViewModel()
     /// Opens once startup restore has run (or failed). Sync, favorites, Home discovery, the
     /// Sparkle check and loudness measurement all wait on it so Now Playing is ready first (#963).
@@ -78,7 +74,32 @@ final class AppModel: ObservableObject {
     @Published var taperPreferences: [String: String] = [:]
     private var themeCancellable: AnyCancellable?
 
-    init() {
+    /// Whether the current launch should use the in-memory keychain instead of the real
+    /// system keychain. UI-test and unit-test launches never touch the login keychain, so
+    /// they don't trigger macOS password prompts on every token read (#1053).
+    static func shouldUseInMemoryKeychain(environment: [String: String] = ProcessInfo.processInfo.environment) -> Bool {
+        environment["COUCHTOUR_UI_TEST_MODE"] == "1"
+        || environment["COUCHTOUR_IN_MEMORY_KEYCHAIN"] == "1"
+        || environment["XCTestConfigurationFilePath"] != nil
+    }
+
+    /// Returns the `KeychainStoring` for the phish.in and sync token stores for `environment`.
+    /// Test-mode launches (`COUCHTOUR_UI_TEST_MODE == "1"`, `COUCHTOUR_IN_MEMORY_KEYCHAIN == "1"`,
+    /// or an `XCTestConfigurationFilePath`) use `InMemoryKeychain`; normal launches use
+    /// `SystemKeychain` with the same service names as before (#1053).
+    static func makeKeychains(environment: [String: String]) -> (phishIn: KeychainStoring, sync: KeychainStoring) {
+        let inMemory = shouldUseInMemoryKeychain(environment: environment)
+        #if BETA
+        let phishIn: KeychainStoring = inMemory ? InMemoryKeychain() : SystemKeychain(service: "dev.mike.couchtour.beta.phishin")
+        let sync: KeychainStoring = inMemory ? InMemoryKeychain() : SystemKeychain(service: "dev.mike.couchtour.beta.sync")
+        #else
+        let phishIn: KeychainStoring = inMemory ? InMemoryKeychain() : SystemKeychain(service: "dev.mike.couchtour.phishin")
+        let sync: KeychainStoring = inMemory ? InMemoryKeychain() : SystemKeychain(service: "dev.mike.couchtour.sync")
+        #endif
+        return (phishIn, sync)
+    }
+
+    init(environment: [String: String] = ProcessInfo.processInfo.environment) {
         #if BETA
         let appSupportDirName = "dev.mike.couchtour.beta"
         let bundleID = "dev.mike.couchtour.mac.beta"
@@ -103,13 +124,15 @@ final class AppModel: ObservableObject {
         externalSources = ExternalSourcesStore()
         playbackSettings = PlaybackSettings()
         themeSettings = ThemeSettings()
+
+        let keychains = Self.makeKeychains(environment: environment)
+        phishInSession = PhishInSession(store: PhishInTokenStore(keychain: keychains.phishIn))
         #if BETA
         SyncAPI.baseURL = SyncConfig.resolveBaseURL(defaultBase: SyncConfig.stagingBaseURL)
-        syncSession = SyncSession(store: SyncTokenStore(keychain: SystemKeychain(service: "dev.mike.couchtour.beta.sync")))
         #else
         SyncAPI.baseURL = SyncConfig.resolveBaseURL(defaultBase: SyncConfig.prodBaseURL)
-        syncSession = SyncSession()
         #endif
+        syncSession = SyncSession(store: SyncTokenStore(keychain: keychains.sync))
         syncSession.favorites = favorites
         syncSession.favoriteShows = favoriteShows
         syncSession.likedTracks = likedTracks
