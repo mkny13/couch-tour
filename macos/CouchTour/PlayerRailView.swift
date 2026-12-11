@@ -157,17 +157,10 @@ struct PlayerRailView: View {
                                 if let taper = rec.taper, !taper.isEmpty {
                                     parts.append(taper)
                                 }
-                                if rec.hasFlac && player.audioQuality == .lossless {
-                                    parts.append("FLAC")
-                                }
                                 return parts.joined(separator: " · ")
                             }
                             let isSbd = show.tags.contains { $0.name.localizedCaseInsensitiveContains("sbd") }
-                            let hasFlac = player.playsFlac(player.currentTrack)
-                            var parts: [String] = []
-                            parts.append(isSbd ? "SBD" : "AUD")
-                            if hasFlac { parts.append("FLAC") }
-                            return parts.joined(separator: " · ")
+                            return isSbd ? "SBD" : "AUD"
                         }()
 
                         // TAPE & SHOW RATING Row
@@ -183,6 +176,13 @@ struct PlayerRailView: View {
                                         .font(.system(size: 14))
                                         .foregroundStyle(colors.textPrimary)
                                         .lineLimit(1)
+                                    // The codec of the stream actually playing, MP3 included (#1079).
+                                    if player.currentTrack != nil {
+                                        StatusPill.codec(isFlac: player.playsFlac(player.currentTrack))
+                                            .fixedSize()
+                                            .accessibilityElement(children: .combine)
+                                            .accessibilityIdentifier(AXIdentifiers.playerRailCodec)
+                                    }
                                     Image(systemName: "chevron.down")
                                         .font(.system(size: 10))
                                         .foregroundStyle(colors.textMuted)

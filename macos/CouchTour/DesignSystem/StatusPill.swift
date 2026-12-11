@@ -39,8 +39,9 @@ struct StatusPill: View {
 }
 
 extension StatusPill {
-    /// FLAC or MP3 for the track currently playing. Both the player bar and the Now Playing
-    /// inspector drew their own version of this; they now draw the same one.
+    /// FLAC or MP3 for the track currently playing — the stream `Player.playsFlac` says will
+    /// play, not whether the tape merely offers FLAC. Drawn by the player rail and expanded
+    /// Now Playing (#1079), the only codec indicator on either surface.
     static func codec(isFlac: Bool) -> StatusPill {
         StatusPill(
             text: isFlac ? "FLAC" : "MP3",

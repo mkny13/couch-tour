@@ -146,6 +146,9 @@ public enum AXIdentifiers {
     // Spinner on the play buttons from press until audio starts (#903).
     public static let playerRailBuffering = "player.rail.buffering"
     public static let playerExpandedBuffering = "player.expanded.buffering"
+    // FLAC/MP3 pill for the stream actually playing (#1079).
+    public static let playerRailCodec = "player.rail.codec"
+    public static let playerExpandedCodec = "player.expanded.codec"
     // Spinner shown until Home's artist catalog resolves (#903); mirrors Android home.loading.
     public static let homeLoading = "home.loading"
 
