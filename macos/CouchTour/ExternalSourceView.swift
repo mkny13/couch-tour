@@ -50,9 +50,15 @@ struct ExternalSourceView: View {
                             let isCurrent = player.queueKey == queueKey && player.currentTrack?.position == track.position
                             Button { play(startingAt: track) } label: {
                                 HStack {
-                                    Text(track.title)
-                                        .fontWeight(isCurrent ? .medium : .regular)
-                                        .foregroundStyle(isCurrent ? colors.accent : colors.textPrimary)
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(track.title)
+                                            .fontWeight(isCurrent ? .medium : .regular)
+                                            .foregroundStyle(isCurrent ? colors.accent : colors.textPrimary)
+                                        // Mixed-artist items (#1082) name the performer per track.
+                                        if let artist = track.artist, !artist.isEmpty {
+                                            Text(artist).font(.caption).foregroundStyle(.secondary)
+                                        }
+                                    }
                                     if isCurrent && player.isPlaying {
                                         Text("PLAYING")
                                             .font(.system(size: 9, weight: .semibold))
