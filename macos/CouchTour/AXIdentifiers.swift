@@ -11,6 +11,10 @@ public enum AXIdentifiers {
     public static let sidebarFavoritesList = "sidebar.favorites.list"
     public static let sidebarFavoritesRow = "sidebar.favorites.row"
 
+    // Toolbar Back / Forward (#1083)
+    public static let navBack = "nav.back"
+    public static let navForward = "nav.forward"
+
     // Home
     public static let homeInProgress = "home.in_progress"
     public static let homeNextTourStops = "home.next_tour_stops"
