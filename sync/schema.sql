@@ -143,6 +143,26 @@ CREATE TABLE IF NOT EXISTS liked_tracks (
 CREATE INDEX IF NOT EXISTS liked_tracks_seq ON liked_tracks(groupId, seq);
 CREATE INDEX IF NOT EXISTS liked_tracks_deletedAt_seq ON liked_tracks(deletedAt, groupId, seq);
 
+-- Synced external sources (archive.org items and M3U playlist URLs, #1085).
+-- m3u: progress rows only carry a SHA-256 hash of the playlist URL as queueKey, so syncing
+-- external_sources lets other signed-in devices resolve the hash back to the URL.
+CREATE TABLE IF NOT EXISTS external_sources (
+    groupId TEXT NOT NULL REFERENCES groups(id),
+    queueKey TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    value TEXT NOT NULL,
+    title TEXT NOT NULL,
+    saved INTEGER NOT NULL,
+    addedAt INTEGER NOT NULL,
+    updatedAt INTEGER NOT NULL,
+    deletedAt INTEGER,
+    seq INTEGER NOT NULL,
+    lastWriterDeviceId TEXT,
+    PRIMARY KEY (groupId, queueKey)
+);
+CREATE INDEX IF NOT EXISTS external_sources_seq ON external_sources(groupId, seq);
+CREATE INDEX IF NOT EXISTS external_sources_deletedAt_seq ON external_sources(deletedAt, groupId, seq);
+
 -- The seq counter itself, one row per group. Allocated with a single
 -- `UPDATE seqs SET next = next + ? WHERE groupId = ? RETURNING next` — D1 has no interactive
 -- transactions, so the counter bump and the row writes it labels both go in one db.batch()

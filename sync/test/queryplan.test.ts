@@ -6,7 +6,7 @@ import schemaSql from "../schema.sql?raw";
 // (#507, report in docs/DB_QUERY_EFFICIENCY.md). Seeded so the planner sees real rows, then
 // each plan is asserted to use an index and not a full scan or a temp B-tree sort.
 
-const TABLES = ["liked_tracks", "favorite_shows", "favorite_artists", "progress", "pairings", "devices", "seqs", "groups"];
+const TABLES = ["external_sources", "liked_tracks", "favorite_shows", "favorite_artists", "progress", "pairings", "devices", "seqs", "groups"];
 
 beforeAll(async () => {
   for (const table of TABLES) await env.DB.exec(`DROP TABLE IF EXISTS ${table}`);
@@ -49,6 +49,13 @@ beforeAll(async () => {
              durationMs, likedAt, updatedAt, deletedAt, seq)
            VALUES (?, ?, 'relisten', 't', '1997-11-17', 'Phish', 1000, ?, ?, ?, ?)`
         ).bind(`g${g}`, `t${i}`, i, i, i % 10 === 0 ? 5 : null, i + 1)
+      );
+      seed.push(
+        env.DB.prepare(
+          `INSERT INTO external_sources (groupId, queueKey, kind, value, title, saved, addedAt,
+             updatedAt, deletedAt, seq)
+           VALUES (?, ?, 'm3u', 'https://example.com/a.m3u', 't', 1, ?, ?, ?, ?)`
+        ).bind(`g${g}`, `m3u:k${i}`, i, i, i % 10 === 0 ? 5 : null, i + 1)
       );
     }
   }
@@ -145,5 +152,20 @@ describe("query plans", () => {
     expect(steps.some((s) => s.includes("USING") && s.includes("INDEX liked_tracks_deletedAt_seq"))).toBe(true);
     expect(steps.filter((s) => s.includes("TEMP B-TREE"))).toEqual(["USE TEMP B-TREE FOR GROUP BY"]);
     await expectIndexBacked("DELETE FROM liked_tracks WHERE groupId = ? AND deletedAt IS NOT NULL AND deletedAt < ?", "g0", 100);
+  });
+
+  test("external_sources pull, existing-key lookup, and tombstone purge", async () => {
+    await expectIndexBacked("SELECT * FROM external_sources WHERE groupId = ? ORDER BY seq ASC", "g0");
+    await expectIndexBacked(
+      "SELECT queueKey, updatedAt FROM external_sources WHERE groupId = ? AND queueKey IN (?,?,?)",
+      "g0", "m3u:k1", "m3u:k2", "m3u:k3"
+    );
+    const steps = await plan(
+      `SELECT groupId, MAX(seq) as maxSeq FROM external_sources WHERE deletedAt IS NOT NULL AND deletedAt < ? GROUP BY groupId`,
+      100
+    );
+    expect(steps.some((s) => s.includes("USING") && s.includes("INDEX external_sources_deletedAt_seq"))).toBe(true);
+    expect(steps.filter((s) => s.includes("TEMP B-TREE"))).toEqual(["USE TEMP B-TREE FOR GROUP BY"]);
+    await expectIndexBacked("DELETE FROM external_sources WHERE groupId = ? AND deletedAt IS NOT NULL AND deletedAt < ?", "g0", 100);
   });
 });

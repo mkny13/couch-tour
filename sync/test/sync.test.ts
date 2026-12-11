@@ -14,6 +14,7 @@ import schemaSql from "../schema.sql?raw";
 // Tables in child-before-parent order, so DROP TABLE never trips a foreign key still
 // pointing at a not-yet-dropped table.
 const TABLES = [
+  "external_sources",
   "liked_tracks",
   "favorite_shows",
   "favorite_artists",
@@ -1633,6 +1634,321 @@ describe("progress/favorite_artists write-time guards (#1028)", () => {
       env.DB.prepare = originalPrepare;
     }
     const second = (await (await sync(tokenA, first.seq, [])).json()) as typeof first;
+    const seen = [...first.changes, ...second.changes].map((c) => c.queueKey);
+    expect(seen).toContain("late");
+  });
+});
+
+// ---------------------------------------------------------------- external sources (#1085)
+
+function externalSourceChange(
+  overrides: Partial<Record<string, unknown>> = {}
+): Record<string, unknown> {
+  return {
+    queueKey: `m3u:${"b".repeat(64)}`,
+    kind: "m3u",
+    value: "https://gist.githubusercontent.com/mkny13/d754cdf26d3e2ab7d3019f00f25ee49c/raw/lilsaintjerry.m3u",
+    title: "Lil' Saint Jerry",
+    saved: true,
+    addedAt: 1000,
+    updatedAt: 1000,
+    deletedAt: null,
+    ...overrides,
+  };
+}
+
+async function syncExternalSources(
+  token: string,
+  since: number,
+  externalSourceChanges: Record<string, unknown>[] | undefined
+) {
+  const body: Record<string, unknown> = { since, changes: [] };
+  if (externalSourceChanges !== undefined) body.externalSourceChanges = externalSourceChanges;
+  return call(
+    req("/sync", {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}` },
+      body: JSON.stringify(body),
+    })
+  );
+}
+
+type ExternalSourceWire = {
+  queueKey: string;
+  kind: string;
+  value: string;
+  title: string;
+  saved: boolean;
+  addedAt: number;
+  updatedAt: number;
+  deletedAt: number | null;
+};
+
+describe("external sources (#1085)", () => {
+  test("push+pull round trip for m3u: and archive: keys, and tombstone propagates", async () => {
+    const { tokenA, tokenB } = await pairTwoDevices();
+    const m3uSource = externalSourceChange();
+    const archiveSource = externalSourceChange({
+      queueKey: "archive:gd1977-05-08.sbd",
+      kind: "archive",
+      value: "gd1977-05-08.sbd",
+      title: "Grateful Dead Live at Barton Hall",
+      saved: false,
+      addedAt: 1100,
+      updatedAt: 1100,
+    });
+
+    const push = await syncExternalSources(tokenA, 0, [m3uSource, archiveSource]);
+    expect(push.status).toBe(200);
+
+    const pull = (await (await syncExternalSources(tokenB, 0, [])).json()) as {
+      externalSourceChanges: ExternalSourceWire[];
+    };
+    expect(pull.externalSourceChanges).toHaveLength(2);
+    expect(pull.externalSourceChanges).toEqual([m3uSource, archiveSource]);
+
+    await syncExternalSources(tokenA, 0, [
+      externalSourceChange({
+        queueKey: archiveSource.queueKey,
+        kind: "archive",
+        value: archiveSource.value,
+        updatedAt: 2000,
+        deletedAt: 2000,
+      }),
+    ]);
+    const after = (await (await syncExternalSources(tokenB, 0, [])).json()) as {
+      externalSourceChanges: ExternalSourceWire[];
+    };
+    expect(after.externalSourceChanges).toHaveLength(2);
+    const updatedArchive = after.externalSourceChanges.find(
+      (s) => s.queueKey === archiveSource.queueKey
+    );
+    expect(updatedArchive).toMatchObject({ deletedAt: 2000, updatedAt: 2000 });
+  });
+
+  test("an older updatedAt loses last-writer-wins and equal updatedAt ties go to later arrival", async () => {
+    const { tokenA, tokenB } = await pairTwoDevices();
+    await syncExternalSources(tokenA, 0, [
+      externalSourceChange({ updatedAt: 2000, title: "New Title" }),
+    ]);
+    await syncExternalSources(tokenB, 0, [
+      externalSourceChange({ updatedAt: 1500, title: "Stale Title", deletedAt: 1500 }),
+    ]);
+    const body = (await (await syncExternalSources(tokenA, 0, [])).json()) as {
+      externalSourceChanges: ExternalSourceWire[];
+    };
+    expect(body.externalSourceChanges).toHaveLength(1);
+    expect(body.externalSourceChanges[0]).toMatchObject({
+      updatedAt: 2000,
+      title: "New Title",
+      deletedAt: null,
+    });
+
+    // Equal updatedAt: later arrival wins (seq tie-break).
+    await syncExternalSources(tokenB, 0, [
+      externalSourceChange({ updatedAt: 2000, title: "Tie Winner", saved: false }),
+    ]);
+    const afterTie = (await (await syncExternalSources(tokenA, 0, [])).json()) as {
+      externalSourceChanges: ExternalSourceWire[];
+    };
+    expect(afterTie.externalSourceChanges[0]).toMatchObject({
+      updatedAt: 2000,
+      title: "Tie Winner",
+      saved: false,
+    });
+  });
+
+  test("a stale tombstone cannot overwrite a newer external source committed after the lookup", async () => {
+    const { tokenA } = await pairTwoDevices();
+    const device = await deviceRowForToken(tokenA);
+    await syncExternalSources(tokenA, 0, [externalSourceChange({ updatedAt: 500 })]);
+
+    const originalBatch = env.DB.batch.bind(env.DB);
+    (env.DB as any).batch = async (stmts: D1PreparedStatement[]) => {
+      await env.DB.prepare(
+        "UPDATE external_sources SET updatedAt = 2000, deletedAt = NULL WHERE groupId = ?"
+      )
+        .bind(device.groupId)
+        .run();
+      return originalBatch(stmts);
+    };
+    try {
+      await syncExternalSources(tokenA, 0, [
+        externalSourceChange({ updatedAt: 1000, deletedAt: 1000 }),
+      ]);
+    } finally {
+      env.DB.batch = originalBatch;
+    }
+    const row = await env.DB.prepare(
+      "SELECT updatedAt, deletedAt FROM external_sources WHERE groupId = ?"
+    )
+      .bind(device.groupId)
+      .first<{ updatedAt: number; deletedAt: number | null }>();
+    expect(row).toEqual({ updatedAt: 2000, deletedAt: null });
+  });
+
+  test("a client omitting externalSourceChanges gets no externalSourceChanges, and receives them once upgraded", async () => {
+    const { tokenA, tokenB } = await pairTwoDevices();
+    await syncExternalSources(tokenA, 0, [externalSourceChange()]);
+    await sync(tokenA, 0, [change({ queueKey: "q1" })], [favoriteChange()]);
+
+    // Legacy client omitting externalSourceChanges
+    const legacyRes = await sync(tokenB, 0, []);
+    expect(legacyRes.status).toBe(200);
+    const legacyBody = (await legacyRes.json()) as Record<string, unknown>;
+    expect("externalSourceChanges" in legacyBody).toBe(false);
+    expect((legacyBody.changes as unknown[]).length).toBe(1);
+    expect((legacyBody.favoriteArtistChanges as unknown[]).length).toBe(1);
+
+    // Liked-track-aware client omitting externalSourceChanges still gets no externalSourceChanges
+    const likedOnlyRes = await syncLikedTracks(tokenB, 0, []);
+    expect(likedOnlyRes.status).toBe(200);
+    const likedOnlyBody = (await likedOnlyRes.json()) as Record<string, unknown>;
+    expect("externalSourceChanges" in likedOnlyBody).toBe(false);
+
+    // Upgraded client receives the external source even though its since cursor already advanced
+    const awareBody = (await (await syncExternalSources(tokenB, 1, [])).json()) as {
+      externalSourceChanges: ExternalSourceWire[];
+    };
+    expect(awareBody.externalSourceChanges).toEqual([externalSourceChange()]);
+  });
+
+  test("validation rejects kind/prefix mismatches and malformed fields with 400/413", async () => {
+    const { tokenA } = await pairTwoDevices();
+    const cases: [Record<string, unknown>, string][] = [
+      [externalSourceChange({ kind: "archive" }), "externalSourceChanges[0].queueKey"],
+      [externalSourceChange({ kind: "m3u", queueKey: "archive:id" }), "externalSourceChanges[0].queueKey"],
+      [externalSourceChange({ kind: "relisten" }), "externalSourceChanges[0].kind"],
+      [externalSourceChange({ queueKey: "" }), "externalSourceChanges[0].queueKey"],
+      [externalSourceChange({ queueKey: `m3u:${"x".repeat(510)}` }), "externalSourceChanges[0].queueKey"],
+      [externalSourceChange({ value: "" }), "externalSourceChanges[0].value"],
+      [externalSourceChange({ value: `https://example.com/${"a".repeat(2000)}` }), "externalSourceChanges[0].value"],
+      [externalSourceChange({ saved: 1 }), "externalSourceChanges[0].saved"],
+      [externalSourceChange({ addedAt: -1 }), "externalSourceChanges[0].addedAt"],
+      [externalSourceChange({ addedAt: 1.5 }), "externalSourceChanges[0].addedAt"],
+      [externalSourceChange({ updatedAt: -5 }), "externalSourceChanges[0].updatedAt"],
+    ];
+    for (const [bad, expected] of cases) {
+      const res = await syncExternalSources(tokenA, 0, [bad]);
+      expect(res.status, expected).toBe(400);
+      expect(((await res.json()) as { error: string }).error).toContain(expected);
+    }
+
+    const nonArray = await call(
+      req("/sync", {
+        method: "POST",
+        headers: { authorization: `Bearer ${tokenA}` },
+        body: JSON.stringify({ since: 0, changes: [], externalSourceChanges: "x" }),
+      })
+    );
+    expect(nonArray.status).toBe(400);
+
+    const tooMany = await syncExternalSources(
+      tokenA,
+      0,
+      Array.from({ length: 501 }, () => externalSourceChange())
+    );
+    expect(tooMany.status).toBe(413);
+  });
+
+  test("tombstones older than 180 days are purged from external_sources", async () => {
+    const { tokenA } = await pairTwoDevices();
+    const device = await deviceRowForToken(tokenA);
+    const now = Date.now();
+    const old = now - 181 * 24 * 60 * 60 * 1000;
+    await syncExternalSources(tokenA, 0, [
+      externalSourceChange({ updatedAt: old, deletedAt: old }),
+    ]);
+    const stats = await purgeOldTombstones(env, now);
+    expect(stats.rowsPurged).toBe(1);
+    const left = await env.DB.prepare("SELECT COUNT(*) as c FROM external_sources WHERE groupId = ?")
+      .bind(device.groupId)
+      .first<{ c: number }>();
+    expect(left!.c).toBe(0);
+  });
+
+  test("external sources require auth and never cross groups", async () => {
+    const { tokenA } = await pairTwoDevices();
+    await syncExternalSources(tokenA, 0, [externalSourceChange()]);
+
+    const unauth = await call(
+      req("/sync", {
+        method: "POST",
+        body: JSON.stringify({
+          since: 0,
+          changes: [],
+          externalSourceChanges: [externalSourceChange()],
+        }),
+      })
+    );
+    expect(unauth.status).toBe(401);
+
+    const other = await pairStart("other-group");
+    const otherPull = (await (await syncExternalSources(other.deviceToken, 0, [])).json()) as {
+      externalSourceChanges: unknown[];
+    };
+    expect(otherPull.externalSourceChanges).toEqual([]);
+
+    // The other group writing the same queueKey must not touch group A's row.
+    await syncExternalSources(other.deviceToken, 0, [
+      externalSourceChange({ updatedAt: 9000, deletedAt: 9000 }),
+    ]);
+    const aPull = (await (await syncExternalSources(tokenA, 0, [])).json()) as {
+      externalSourceChanges: ExternalSourceWire[];
+    };
+    expect(aPull.externalSourceChanges).toHaveLength(1);
+    expect(aPull.externalSourceChanges[0]).toMatchObject({ updatedAt: 1000, deletedAt: null });
+  });
+
+  test("an external source written by another device mid-pull does not hide that device's progress", async () => {
+    const { tokenA, tokenB } = await pairTwoDevices();
+    const deviceB = await deviceRowForToken(tokenB);
+    const originalPrepare = env.DB.prepare.bind(env.DB);
+    let injected = false;
+    (env.DB as any).prepare = (sql: string) => {
+      const stmt = originalPrepare(sql);
+      if (!sql.startsWith("SELECT * FROM external_sources")) return stmt;
+      return {
+        bind: (...args: unknown[]) => ({
+          all: async () => {
+            if (!injected) {
+              injected = true;
+              await originalPrepare("UPDATE seqs SET next = next + 2 WHERE groupId = ?")
+                .bind(deviceB.groupId)
+                .run();
+              const next = (
+                await originalPrepare("SELECT next FROM seqs WHERE groupId = ?")
+                  .bind(deviceB.groupId)
+                  .first<{ next: number }>()
+              )!.next;
+              await originalPrepare(
+                `INSERT INTO progress
+                   (groupId, queueKey, title, subtitle, artUrl, trackIndex, positionMs, trackTitle,
+                    updatedAt, finished, dismissed, artist, deletedAt, seq, lastWriterDeviceId)
+                 VALUES (?, 'late', 't', 's', NULL, 0, 0, 't', 5, 0, 0, 'a', NULL, ?, ?)`
+              )
+                .bind(deviceB.groupId, next - 2, deviceB.id)
+                .run();
+              await originalPrepare(
+                `INSERT INTO external_sources
+                   (groupId, queueKey, kind, value, title, saved, addedAt, updatedAt, deletedAt, seq, lastWriterDeviceId)
+                 VALUES (?, ?, 'm3u', 'https://example.com/a.m3u', 'A', 1, 5, 5, NULL, ?, ?)`
+              )
+                .bind(deviceB.groupId, `m3u:${"c".repeat(64)}`, next - 1, deviceB.id)
+                .run();
+            }
+            return stmt.bind(...args).all();
+          },
+        }),
+      } as unknown as D1PreparedStatement;
+    };
+    let first: { seq: number; changes: { queueKey: string }[] };
+    try {
+      first = (await (await syncExternalSources(tokenA, 0, [])).json()) as typeof first;
+    } finally {
+      env.DB.prepare = originalPrepare;
+    }
+    const second = (await (await syncExternalSources(tokenA, first.seq, [])).json()) as typeof first;
     const seen = [...first.changes, ...second.changes].map((c) => c.queueKey);
     expect(seen).toContain("late");
   });
