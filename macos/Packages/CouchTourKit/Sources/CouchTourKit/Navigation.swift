@@ -96,3 +96,81 @@ public func routes(for destination: PlayerBarDestination) -> [Route] {
         return [.artists, .artist(PHISH), .tag(tag)]
     }
 }
+
+/// Browser-style Back/Forward over the window's one path (#1083).
+///
+/// Back used to pop `path` and throw the screen away. This keeps what Back pops on `forward`
+/// so Forward can restore it, and any other change to the path (a push, a breadcrumb jump, a
+/// ⌘1–⌘4 jump) is new navigation and clears `forward`, as a browser does. Pure, so the stack
+/// rules are tested here rather than through the app target.
+public struct NavigationHistory: Equatable {
+    /// The current trail; empty is Home.
+    public private(set) var path: [Route]
+    /// Screens Back has left, nearest first: `forward[0]` is where Forward goes.
+    public private(set) var forward: [Route]
+
+    /// One entry in a Back or Forward history menu. `index` is what to pass back to
+    /// `jumpBack(toDepth:)` / `jumpForward(toOffset:)`.
+    public struct MenuItem: Equatable {
+        public let index: Int
+        public let title: String
+    }
+
+    public init(path: [Route], forward: [Route] = []) {
+        self.path = path
+        self.forward = forward
+    }
+
+    public var canGoBack: Bool { !path.isEmpty }
+    public var canGoForward: Bool { !forward.isEmpty }
+
+    @discardableResult
+    public mutating func goBack() -> Bool {
+        guard let top = path.popLast() else { return false }
+        forward.insert(top, at: 0)
+        return true
+    }
+
+    @discardableResult
+    public mutating func goForward() -> Bool {
+        guard !forward.isEmpty else { return false }
+        path.append(forward.removeFirst())
+        return true
+    }
+
+    /// Truncates to `depth` levels (0 is Home), keeping every skipped screen on `forward` in
+    /// order so Forward walks back through them one at a time.
+    public mutating func jumpBack(toDepth depth: Int) {
+        guard depth >= 0, depth < path.count else { return }
+        forward = Array(path[depth...]) + forward
+        path.removeSubrange(depth...)
+    }
+
+    /// Moves forward to the screen at `offset` in `forward`, landing on it with the screens in
+    /// between pushed on the path, and leaving later ones on `forward`.
+    public mutating func jumpForward(toOffset offset: Int) {
+        guard offset >= 0, offset < forward.count else { return }
+        path += forward[...offset]
+        forward.removeFirst(offset + 1)
+    }
+
+    /// Any path change that isn't Back/Forward. An unchanged path isn't navigation — SwiftUI
+    /// can write the same value back through the stack's binding — so it keeps `forward`.
+    public mutating func navigate(to newPath: [Route]) {
+        guard newPath != path else { return }
+        path = newPath
+        forward = []
+    }
+
+    /// Earlier screens, nearest first, ending at Home.
+    public var backMenuItems: [MenuItem] {
+        (0..<path.count).reversed().map { depth in
+            MenuItem(index: depth, title: depth == 0 ? "Home" : path[depth - 1].crumbTitle)
+        }
+    }
+
+    /// Later screens, nearest first.
+    public var forwardMenuItems: [MenuItem] {
+        forward.enumerated().map { MenuItem(index: $0.offset, title: $0.element.crumbTitle) }
+    }
+}

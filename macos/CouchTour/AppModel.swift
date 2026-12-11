@@ -57,7 +57,19 @@ final class AppModel: ObservableObject {
     ///
     /// A typed `[Route]` rather than a `NavigationPath` because the toolbar breadcrumb has to
     /// read the trail back out, and `NavigationPath` is type-erased.
-    @Published var path: [Route] = []
+    @Published var path: [Route] = [] {
+        // Every write that isn't Back/Forward is new navigation — views push with
+        // `path.append` directly, so this is the one place that sees all of them (#1083).
+        didSet {
+            guard !applyingHistory else { return }
+            var history = NavigationHistory(path: oldValue, forward: forwardStack)
+            history.navigate(to: path)
+            if history.forward != forwardStack { forwardStack = history.forward }
+        }
+    }
+    /// Screens Back has left, nearest first (#1083). Cleared by any other navigation.
+    @Published private(set) var forwardStack: [Route] = []
+    private var applyingHistory = false
     /// The persistent toolbar search field's text. Shared rather than owned by SearchView
     /// because the field is now chrome that outlives the results screen it pushes.
     @Published var searchQuery = ""
@@ -315,6 +327,32 @@ final class AppModel: ObservableObject {
     func popTo(depth count: Int) {
         guard count < path.count else { return }
         path = Array(path.prefix(count))
+    }
+
+    // MARK: Back / Forward (#1083)
+
+    var canGoBack: Bool { !path.isEmpty }
+    var canGoForward: Bool { !forwardStack.isEmpty }
+    var backHistoryItems: [NavigationHistory.MenuItem] { history.backMenuItems }
+    var forwardHistoryItems: [NavigationHistory.MenuItem] { history.forwardMenuItems }
+
+    func goBack() { applyHistory { $0.goBack() } }
+    func goForward() { applyHistory { $0.goForward() } }
+    /// A Back history-menu choice: `depth` levels, 0 being Home.
+    func jumpBack(to depth: Int) { applyHistory { $0.jumpBack(toDepth: depth) } }
+    /// A Forward history-menu choice: `offset` into `forwardStack`.
+    func jumpForward(to offset: Int) { applyHistory { $0.jumpForward(toOffset: offset) } }
+
+    private var history: NavigationHistory { NavigationHistory(path: path, forward: forwardStack) }
+
+    private func applyHistory(_ step: (inout NavigationHistory) -> Void) {
+        var next = history
+        step(&next)
+        guard next != history else { return }
+        applyingHistory = true
+        defer { applyingHistory = false }
+        forwardStack = next.forward
+        path = next.path
     }
 
     static func launchUpdateScript() {
