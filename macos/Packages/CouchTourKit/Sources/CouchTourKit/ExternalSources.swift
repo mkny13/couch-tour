@@ -67,7 +67,9 @@ private struct ArchiveMetadata: Decodable {
         let track: String?
         let format: String?
         let original: String?
-        enum CodingKeys: String, CodingKey { case name, title, length, track, format, original }
+        let artist: String?
+        let creator: String?
+        enum CodingKeys: String, CodingKey { case name, title, length, track, format, original, artist, creator }
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             name = try c.decode(String.self, forKey: .name)
@@ -77,6 +79,8 @@ private struct ArchiveMetadata: Decodable {
             track = Self.flexible(c, .track)
             format = try? c.decode(String.self, forKey: .format)
             original = try? c.decode(String.self, forKey: .original)
+            artist = try? c.decode(String.self, forKey: .artist)
+            creator = try? c.decode(String.self, forKey: .creator)
         }
         private static func flexible(_ c: KeyedDecodingContainer<CodingKeys>, _ k: CodingKeys) -> String? {
             if let s = try? c.decode(String.self, forKey: k) { return s }
@@ -168,7 +172,8 @@ public func parseArchiveMetadata(identifier: String, data: Data) throws -> Exter
             position: i,
             durationMs: parseArchiveLength(f.length),
             url: url,
-            waveformURL: WaveformLoader.archiveOrgWaveformURL(from: url)
+            waveformURL: WaveformLoader.archiveOrgWaveformURL(from: url),
+            artist: nonBlank(f.artist) ?? nonBlank(f.creator)
         )
     }
     let itemTitle = doc.metadata?.title.flatMap { $0.isEmpty ? nil : $0 } ?? identifier
@@ -203,17 +208,36 @@ public func parseM3u(_ text: String) -> M3uResult {
         }
         defer { pendingMs = 0; pendingLabel = "" }
         guard isHttpsUrl(line) else { rejected += 1; continue }
-        let title = pendingLabel.isEmpty ? titleFromUrl(line) : pendingLabel
+        let split = splitArtistTitle(pendingLabel)
+        let title = pendingLabel.isEmpty ? titleFromUrl(line) : (split?.title ?? pendingLabel)
         entries.append(PlayableTrack(
             id: line,
             title: title,
             position: entries.count,
             durationMs: pendingMs,
             url: line,
-            waveformURL: WaveformLoader.archiveOrgWaveformURL(from: line)
+            waveformURL: WaveformLoader.archiveOrgWaveformURL(from: line),
+            artist: split?.artist
         ))
     }
     return M3uResult(entries: entries, rejectedCount: rejected, unsupportedHls: false)
+}
+
+private func nonBlank(_ s: String?) -> String? {
+    guard let t = s?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty else { return nil }
+    return t
+}
+
+private let dateToken = try! NSRegularExpression(pattern: "\\b\\d{4}-\\d{1,2}-\\d{1,2}\\b|\\b\\d{1,2}/\\d{1,2}/\\d{2,4}\\b")
+
+/// `Artist - Title` (the common #EXTINF convention) → parts, split at the first ` - `. A label
+/// carrying a date (`Phish - 1997-12-31 Set 2`) names a show, not a song, so it stays whole.
+func splitArtistTitle(_ label: String) -> (artist: String, title: String)? {
+    guard let sep = label.range(of: " - ") else { return nil }
+    if dateToken.firstMatch(in: label, range: NSRange(label.startIndex..., in: label)) != nil { return nil }
+    guard let artist = nonBlank(String(label[..<sep.lowerBound])),
+          let title = nonBlank(String(label[sep.upperBound...])) else { return nil }
+    return (artist, title)
 }
 
 private func titleFromUrl(_ url: String) -> String {

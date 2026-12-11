@@ -69,9 +69,33 @@ final class ExternalSourcesTests: XCTestCase {
         XCTAssertEqual(4, r.entries.count)
         XCTAssertEqual(0, r.rejectedCount)
         XCTAssertFalse(r.unsupportedHls)
-        XCTAssertEqual(["Artist - One", "Two", "th ree", "Four"], r.entries.map(\.title))
+        // #1082: an `Artist - Title` label splits so the artist shows per track.
+        XCTAssertEqual(["One", "Two", "th ree", "Four"], r.entries.map(\.title))
+        XCTAssertEqual(["Artist", nil, nil, nil], r.entries.map(\.artist))
         XCTAssertEqual([120_000, 0, 0, 0], r.entries.map(\.durationMs))
         XCTAssertEqual("https://a.example/x/one.mp3", r.entries[0].url)
+    }
+
+    func testM3uArtistSplitSkipsDatesAndEmptyParts() {
+        let r = parseM3u("#EXTINF:1,Phish - 1997-12-31 Set 2\nhttps://a.example/a.mp3\n#EXTINF:1, - Lonely\nhttps://a.example/b.mp3\n#EXTINF:1,Band Name - Song - Live\nhttps://a.example/c.mp3\n")
+        XCTAssertEqual(["Phish - 1997-12-31 Set 2", "- Lonely", "Song - Live"], r.entries.map(\.title))
+        XCTAssertEqual([nil, nil, "Band Name"], r.entries.map(\.artist))
+    }
+
+    // #1082: Mistletapes-style items carry the artist per file, not in the title.
+    func testArchivePerFileArtistThenCreatorThenNil() throws {
+        let q = try parseArchiveMetadata(identifier: "x", data: meta(
+            "{\"name\":\"01.mp3\",\"track\":\"1\",\"title\":\"Song A\",\"artist\":\" Band A \",\"creator\":\"Ignored\"}," +
+            "{\"name\":\"02.mp3\",\"track\":\"2\",\"title\":\"Song B\",\"creator\":\"Band B\"}," +
+            "{\"name\":\"03.mp3\",\"track\":\"3\",\"title\":\"Song C\",\"artist\":\"  \"}," +
+            "{\"name\":\"04.mp3\",\"track\":\"4\",\"title\":\"Song D\"}"))
+        XCTAssertEqual(["Song A", "Song B", "Song C", "Song D"], q.tracks.map(\.title))
+        XCTAssertEqual(["Band A", "Band B", nil, nil], q.tracks.map(\.artist))
+    }
+
+    func testFixtureFallsBackToPerFileCreator() throws {
+        // stnickspicks has no per-file `artist`, only `creator`.
+        XCTAssertEqual(["Saint Nick Picks"], Set(try fixtureQueue().tracks.map(\.artist)).map { $0 })
     }
 
     func testM3uCrlfAndBom() {
