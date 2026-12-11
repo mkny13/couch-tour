@@ -102,7 +102,12 @@ struct ExpandedNowPlayingView: View {
                 .padding(.bottom, 12)
     }
 
-    private var artistName: String { player.show?.artist.name ?? "" }
+    private var artistName: String { trackArtist ?? player.show?.artist.name ?? "" }
+    /// The playing track's own performer (mixed-artist archive.org/M3U items, #1082), nil otherwise.
+    private var trackArtist: String? {
+        guard let a = player.currentTrack?.artist, !a.isEmpty else { return nil }
+        return a
+    }
     private var showDate: String { player.show?.date ?? "" }
     private var venueName: String { player.show?.where_.isEmpty == false ? player.show!.where_ : "" }
     private var trackTitle: String { player.currentTrack?.title ?? "No track playing" }
@@ -182,9 +187,16 @@ struct ExpandedNowPlayingView: View {
         VStack(alignment: .leading, spacing: 0) {
                         HStack(spacing: 14) {
                             if let show = player.show {
-                                EntityLink.artist(show.artist, id: AXIdentifiers.nowplayingLinkArtist, appModel: appModel)
-                                    .font(.system(size: 34, weight: .medium))
-                                    .foregroundStyle(colors.textPrimary)
+                                // A per-track artist (#1082) isn't the show's artist, so it isn't a link.
+                                if let trackArtist {
+                                    Text(trackArtist)
+                                        .font(.system(size: 34, weight: .medium))
+                                        .foregroundStyle(colors.textPrimary)
+                                } else {
+                                    EntityLink.artist(show.artist, id: AXIdentifiers.nowplayingLinkArtist, appModel: appModel)
+                                        .font(.system(size: 34, weight: .medium))
+                                        .foregroundStyle(colors.textPrimary)
+                                }
                                 EntityLink.date(show, id: AXIdentifiers.nowplayingLinkDate, appModel: appModel)
                                     .font(.system(size: 34, weight: .medium))
                                     .foregroundStyle(colors.textPrimary)

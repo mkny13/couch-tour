@@ -1032,7 +1032,7 @@ final class Player: NSObject, ObservableObject {
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
         listenBrainz.trackStarted(ListenTrackInfo(
             id: trackId,
-            artistName: show?.artist.name ?? "Phish",
+            artistName: track.artist ?? show?.artist.name ?? "Phish",
             trackName: track.title,
             showDate: track.showDate ?? show?.date,
             venue: track.venueName ?? show?.venue,
@@ -1137,7 +1137,7 @@ final class Player: NSObject, ObservableObject {
         }
         var info: [String: Any] = [:]
         info[MPMediaItemPropertyTitle] = track.title
-        info[MPMediaItemPropertyArtist] = show.artist.name
+        info[MPMediaItemPropertyArtist] = track.artist ?? show.artist.name
         info[MPMediaItemPropertyAlbumTitle] = albumTitle(for: track, show: show)
         info[MPMediaItemPropertyPlaybackDuration] = Double(track.durationMs) / 1000
         info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = Double(positionMs) / 1000

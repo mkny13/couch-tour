@@ -561,6 +561,9 @@ public struct PlayableTrack: Equatable, Sendable, Codable {
     /// `clipEndMs` (nil = play to the file's end). `durationMs` is already the clipped span.
     public let clipStartMs: Int64
     public let clipEndMs: Int64?
+    /// Per-track performer for mixed-artist sources (archive.org compilations, M3U `Artist - Title`
+    /// labels, #1082). nil means "use the show's artist".
+    public let artist: String?
 
     public init(
         id: String,
@@ -581,8 +584,10 @@ public struct PlayableTrack: Equatable, Sendable, Codable {
         popularity: RelistenPopularity? = nil,
         recordingId: RecordingId? = nil,
         clipStartMs: Int64 = 0,
-        clipEndMs: Int64? = nil
+        clipEndMs: Int64? = nil,
+        artist: String? = nil
     ) {
+        self.artist = artist
         self.clipStartMs = clipStartMs
         self.clipEndMs = clipEndMs
         self.id = id

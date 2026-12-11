@@ -23,7 +23,7 @@ struct PlayerRailView: View {
                 if let show = player.show {
                     ConicGlowArtwork(
                         url: player.artURL,
-                        artist: show.artist.name,
+                        artist: trackArtist ?? show.artist.name,
                         date: show.date,
                         size: 344,
                         cornerRadius: 14,
@@ -128,12 +128,25 @@ struct PlayerRailView: View {
                 .padding(.top, 14)
     }
 
+    /// The playing track's own performer (mixed-artist archive.org/M3U items, #1082), nil otherwise.
+    private var trackArtist: String? {
+        guard let a = player.currentTrack?.artist, !a.isEmpty else { return nil }
+        return a
+    }
+
     private func showMetadata(_ show: ShowSummary) -> some View {
                     VStack(alignment: .leading, spacing: 0) {
                         HStack(spacing: 10) {
-                            EntityLink.artist(show.artist, id: AXIdentifiers.playerbarLinkArtist, appModel: appModel)
-                                .font(.system(size: 24, weight: .medium))
-                                .foregroundStyle(colors.textPrimary)
+                            // A per-track artist (#1082) isn't the show's artist, so it isn't a link.
+                            if let trackArtist {
+                                Text(trackArtist)
+                                    .font(.system(size: 24, weight: .medium))
+                                    .foregroundStyle(colors.textPrimary)
+                            } else {
+                                EntityLink.artist(show.artist, id: AXIdentifiers.playerbarLinkArtist, appModel: appModel)
+                                    .font(.system(size: 24, weight: .medium))
+                                    .foregroundStyle(colors.textPrimary)
+                            }
                             EntityLink.date(show, id: AXIdentifiers.playerbarLinkDate, appModel: appModel)
                                 .font(.system(size: 24, weight: .medium))
                                 .foregroundStyle(colors.textPrimary)
