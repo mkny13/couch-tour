@@ -757,6 +757,58 @@ final class SyncSessionTests: XCTestCase {
     }
 
     @MainActor
+    func testExternalSourceChangesArePushedAndPulledRecordsResolveM3uKeys() async throws {
+        try await claim()
+        let externals = ExternalSourcesStore(defaults: UserDefaults(suiteName: suiteName)!)
+        session.externalSources = externals
+        _ = externals.upsert(.archive("stnickspicks2024.flac16"), title: "St. Nick's", now: 1_000)
+        let remoteURL = "https://gist.example.com/raw/lilsaintjerry.m3u"
+        let remoteKey = m3uQueueKey(playlistURL: remoteURL)
+        server.enqueue(#"{"seq":4,"changes":[],"externalSourceChanges":[{"queueKey":"\#(remoteKey)","kind":"m3u","value":"\#(remoteURL)","title":"lilsaintjerry","saved":false,"addedAt":10,"updatedAt":20,"deletedAt":null}]}"#)
+
+        try await session.sync(store)
+
+        let body = server.takeRequest()!.bodyString!
+        let json = try JSONSerialization.jsonObject(with: Data(body.utf8)) as! [String: Any]
+        let pushed = try XCTUnwrap(json["externalSourceChanges"] as? [[String: Any]])
+        XCTAssertEqual(1, pushed.count)
+        XCTAssertEqual("archive:stnickspicks2024.flac16", pushed[0]["queueKey"] as? String)
+        XCTAssertEqual("archive", pushed[0]["kind"] as? String)
+        XCTAssertEqual("stnickspicks2024.flac16", pushed[0]["value"] as? String)
+        XCTAssertEqual("St. Nick's", pushed[0]["title"] as? String)
+        XCTAssertEqual(false, pushed[0]["saved"] as? Bool)
+        XCTAssertEqual(1_000, pushed[0]["updatedAt"] as? Int)
+        XCTAssertTrue(pushed[0].keys.contains("deletedAt"))
+
+        XCTAssertEqual(externals.record(queueKey: remoteKey)?.ref, .m3u(remoteURL))
+        XCTAssertFalse(externals.isMissingM3uRecord(queueKey: remoteKey))
+        let reloaded = SyncTokenStore(keychain: InMemoryKeychain(), defaults: UserDefaults(suiteName: suiteName)!)
+        XCTAssertEqual(1_000, reloaded.lastExternalSourcesPushWatermark)
+
+        // Neither the pushed nor the pulled record is sent again.
+        server.enqueue(#"{"seq":4,"changes":[]}"#)
+        try await session.sync(store)
+        let second = try JSONSerialization.jsonObject(with: Data(server.takeRequest()!.bodyString!.utf8)) as! [String: Any]
+        XCTAssertEqual(0, (second["externalSourceChanges"] as? [[String: Any]])?.count ?? -1)
+    }
+
+    func testResponseWithoutExternalSourceChangesDecodes() throws {
+        let r = try JSONDecoder().decode(SyncResponse.self, from: Data(#"{"seq":1,"changes":[]}"#.utf8))
+        XCTAssertTrue(r.externalSourceChanges.isEmpty)
+    }
+
+    func testClaimAndClearResetTheExternalSourcesWatermark() async throws {
+        let defaults = UserDefaults(suiteName: suiteName)!
+        let tokens = SyncTokenStore(keychain: InMemoryKeychain(), defaults: defaults)
+        tokens.lastExternalSourcesPushWatermark = 77
+        tokens.clear()
+        XCTAssertEqual(0, tokens.lastExternalSourcesPushWatermark)
+        tokens.lastExternalSourcesPushWatermark = 77
+        try await claim()
+        XCTAssertEqual(0, SyncTokenStore(keychain: InMemoryKeychain(), defaults: defaults).lastExternalSourcesPushWatermark)
+    }
+
+    @MainActor
     func testLikedTrackWireRoundTripPreservesArtistName() throws {
         let oldJson = #"{"trackId":"legacy-1","backend":"relisten","showDate":"1977-05-08","artistSlug":"grateful-dead","title":"Scarlet Begonias","durationMs":540000}"#
         let decodedOld = try JSONDecoder().decode(LikedTrackRecord.self, from: Data(oldJson.utf8))
