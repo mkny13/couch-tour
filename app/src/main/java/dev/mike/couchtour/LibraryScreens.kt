@@ -535,6 +535,7 @@ fun MyTracksScreen(vm: PlayerViewModel, nav: NavHostController) {
 @Composable
 fun HistoryScreen(vm: PlayerViewModel, nav: NavHostController) {
     val history by vm.progressDao.history().collectAsState(initial = emptyList())
+    val externalRecords by ExternalSourcesStore.records.collectAsState()
 
     Column(Modifier.fillMaxSize()) {
         Header("History", nav)
@@ -549,11 +550,14 @@ fun HistoryScreen(vm: PlayerViewModel, nav: NavHostController) {
         LazyColumn {
             items(history, key = { it.queueKey }) { p ->
                 val displayTitle = historyDisplayTitle(p.title, p.queueKey)
+                val missingRecord = remember(externalRecords, p.queueKey) {
+                    ExternalSourcesStore.isMissingM3uRecord(p.queueKey)
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) {
                         RowItem(
                             title = displayTitle,
-                            subtitle = p.subtitle,
+                            subtitle = if (missingRecord) M3U_MISSING_RECORD_MESSAGE else p.subtitle,
                             artUrl = p.artUrl,
                             artistName = p.artist,
                             date = displayTitle,

@@ -728,6 +728,11 @@ internal fun InProgressLedgerRow(progress: Progress, vm: PlayerViewModel, nav: N
     }
     var menuOpen by remember { mutableStateOf(false) }
     val isPlaylist = progress.queueKey.startsWith("playlist:") || progress.queueKey.startsWith("local-playlist:")
+    // Collected so the row turns resumable the moment the playlist record syncs in (#1087).
+    val externalRecords by ExternalSourcesStore.records.collectAsState()
+    val missingRecord = remember(externalRecords, progress.queueKey) {
+        ExternalSourcesStore.isMissingM3uRecord(progress.queueKey)
+    }
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -803,10 +808,10 @@ internal fun InProgressLedgerRow(progress: Progress, vm: PlayerViewModel, nav: N
                 }
             }
             Text(
-                text = progress.trackTitle,
+                text = if (missingRecord) M3U_MISSING_RECORD_MESSAGE else progress.trackTitle,
                 fontSize = 14.sp,
                 color = ledger.textSecondary,
-                maxLines = 1,
+                maxLines = if (missingRecord) 2 else 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.End,
                 modifier = Modifier

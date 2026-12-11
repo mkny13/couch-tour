@@ -111,8 +111,9 @@ suspend fun loadExternalSource(ref: ExternalSourceRef): LoadedExternal = when (r
 }
 
 /**
- * Rebuilds an `archive:`/`m3u:` queue for resume (phone and Auto). An m3u hash this device
- * never opened has no URL to fetch, so it is unresumable: empty, not a crash.
+ * Rebuilds an `archive:`/`m3u:` queue for resume (phone and Auto). An m3u hash with no local or
+ * synced record has no URL to fetch, so it is unresumable: empty, not a crash. The phone UI
+ * shows [M3U_MISSING_RECORD_MESSAGE] instead of reaching here.
  */
 internal suspend fun externalResumeItems(ref: QueueRef): List<MediaItem> =
     externalResumeQueue(ref, null).items
@@ -163,6 +164,8 @@ fun ExternalSourceScreen(ref: ExternalSourceRef, vm: PlayerViewModel, nav: NavHo
         value = try {
             val data = loadExternalSource(ref)
             ExternalSourcesStore.upsert(ref, data.title)
+            // Other devices need this record to resume the m3u hash key (#1087).
+            SyncSession.requestDebouncedPush(vm.progressDao)
             ExternalUi.Ready(data)
         } catch (e: CancellationException) {
             throw e
@@ -236,7 +239,10 @@ private fun ExternalTrackList(ref: ExternalSourceRef, data: LoadedExternal, save
                         modifier = Modifier.testTag(A11yTags.EXTERNAL_PLAY),
                     ) { Text("Play") }
                     OutlinedButton(
-                        onClick = { ExternalSourcesStore.setSaved(key, !saved) },
+                        onClick = {
+                            ExternalSourcesStore.setSaved(key, !saved)
+                            SyncSession.requestDebouncedPush(vm.progressDao)
+                        },
                         modifier = Modifier.testTag(A11yTags.EXTERNAL_SAVE),
                     ) { Text(if (saved) "Saved" else "Save") }
                 }

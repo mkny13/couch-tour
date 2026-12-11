@@ -5,6 +5,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -247,6 +248,48 @@ class ExternalSourceUiTest {
         ui.compose.onNodeWithTag(A11yTags.externalTrack(0)).performTouchInput { longClick() }
         ui.compose.onNodeWithText("Unfavorite").performClick()
         ui.waitFor { LikedTracks.ids.value.isEmpty() }
+    }
+
+    // #1087: an m3u row synced from another device before its playlist record arrived.
+    private val orphanKey = "m3u:" + "1".repeat(64)
+    private val orphanProgress = Progress(
+        queueKey = orphanKey, title = "Lil Saint Jerry", subtitle = "M3U playlist", artUrl = null,
+        trackIndex = 2, positionMs = 30_000L, trackTitle = "Deal", updatedAt = 5L, artist = "Lil Saint Jerry",
+    )
+
+    @Test
+    fun `continue listening m3u row without a record says how to resume and tapping it explains`() {
+        org.robolectric.shadows.ShadowToast.reset()
+        val nav = ui.setScreen { InProgressLedgerRow(orphanProgress, vm, it, androidx.compose.ui.Modifier.testTag("orphan.row")) }
+        ui.compose.onNodeWithText(M3U_MISSING_RECORD_MESSAGE).assertExists()
+
+        ui.compose.onNodeWithTag("orphan.row").performClick()
+        ui.compose.waitForIdle()
+        assertEquals(M3U_MISSING_RECORD_MESSAGE, org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
+        assertEquals("start", nav().currentRoute)
+
+        // Once the record syncs in, the row turns back into a normal resumable row.
+        ui.compose.runOnUiThread {
+            ExternalSourcesStore.applyFromSync(
+                listOf(ExternalSourceRecord(orphanKey, "m3u", ExternalServers.M3U_URL, "Lil Saint Jerry", false, 1L, 2L))
+            )
+        }
+        ui.compose.waitForIdle()
+        ui.compose.onNodeWithText(M3U_MISSING_RECORD_MESSAGE).assertDoesNotExist()
+        ui.compose.onNodeWithText("Deal").assertExists()
+    }
+
+    @Test
+    fun `history m3u row without a record says how to resume`() {
+        runBlocking { vm.progressDao.put(orphanProgress) }
+        org.robolectric.shadows.ShadowToast.reset()
+        val nav = ui.setScreen { HistoryScreen(vm, it) }
+        ui.waitFor { ui.compose.onAllNodes(hasText(M3U_MISSING_RECORD_MESSAGE)).fetchSemanticsNodes().isNotEmpty() }
+        ui.compose.onNodeWithText(M3U_MISSING_RECORD_MESSAGE).performClick()
+        ui.compose.waitForIdle()
+        assertEquals(M3U_MISSING_RECORD_MESSAGE, org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
+        assertEquals("start", nav().currentRoute)
+        runBlocking { vm.progressDao.clear(orphanKey, 10L) }
     }
 
     private fun hasTestTagStartingWith(prefix: String) = androidx.compose.ui.test.SemanticsMatcher(

@@ -943,8 +943,10 @@ internal fun openQueueKey(
         }
         QueueKind.LOCAL_PLAYLIST -> nav.navigate("local-playlist/${ref.id}")
         QueueKind.ARCHIVE -> nav.navigate(externalRoute(ExternalSourceRef.Archive(ref.id)))
-        // An m3u key is a hash; a device that never opened the URL has nothing to open.
-        QueueKind.M3U -> ExternalSourcesStore.m3uUrlFor(ref.key)?.let { nav.navigate(externalRoute(ExternalSourceRef.M3u(it))) }
+        // An m3u key is a hash; until its record syncs in there's no URL to open, so say so.
+        QueueKind.M3U -> ExternalSourcesStore.m3uUrlFor(ref.key)
+            ?.let { nav.navigate(externalRoute(ExternalSourceRef.M3u(it))) }
+            ?: showMissingM3uRecordNotice(nav.context)
         QueueKind.YOUTUBE -> nav.navigate(
             youtubeRoute(ref.id, trackTitle, artUrl, artistName, artistId = "")
         )
