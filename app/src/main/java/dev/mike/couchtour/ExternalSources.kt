@@ -90,8 +90,16 @@ private fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)
 fun parseArchiveMetadata(identifier: String, json: String): ExternalQueue {
     val root = Json.parseToJsonElement(json) as? JsonObject ?: return ExternalQueue(identifier, emptyList())
     val title = (root["metadata"] as? JsonObject)?.str("title")?.trim()?.takeIf { it.isNotEmpty() } ?: identifier
-    val files = (root["files"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
-        .filter { it.str("name")?.endsWith(".mp3", ignoreCase = true) == true }
+    val allFiles = (root["files"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+    val files = allFiles.filter { it.str("name")?.endsWith(".mp3", ignoreCase = true) == true }
+    // Tracks stay MP3-led (ids key listening progress); a FLAC only adds the lossless URL (#1080).
+    val flacNames = allFiles.mapNotNull { it.str("name") }.filter { it.endsWith(".flac", ignoreCase = true) }.toSet()
+    val flacByStem = flacNames.sorted().groupBy { it.substringBeforeLast('.') }.mapValues { it.value.first() }
+    fun flacFor(file: JsonObject): String? {
+        file.str("original")?.takeIf { it in flacNames }?.let { return it }
+        val stem = file.str("name")!!.substringBeforeLast('.')
+        return flacByStem[if (stem.endsWith("_64kb", ignoreCase = true)) stem.dropLast(5) else stem]
+    }
 
     // Drop lower-quality derivatives of the same source file, keeping the VBR one.
     val kept = files.groupBy { it.str("original") ?: it.str("name")!! }.values.flatMap { group ->
@@ -118,6 +126,7 @@ fun parseArchiveMetadata(identifier: String, json: String): ExternalQueue {
             position = index,
             durationMs = parseLength(file.str("length")),
             url = url,
+            flacUrl = flacFor(file)?.let { "https://archive.org/download/$identifier/${encodePathSegment(it)}" },
             waveformUrl = archiveWaveformUrl(url),
             // Compilations like mistletapes2026 name the performer per file, not in the title (#1081).
             artist = file.str("artist")?.trim()?.takeIf { it.isNotEmpty() }
