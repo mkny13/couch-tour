@@ -102,6 +102,46 @@ public struct SyncFavoriteShowWire: Codable, Equatable {
     public let deletedAt: Int64?
 }
 
+/// Wire shape of an opened archive.org item or M3U (#1086); mirrors `ExternalSourceFields` in
+/// sync/src/types.ts. Syncing it lets another device turn an `m3u:<sha256>` progress key back
+/// into its URL.
+public struct SyncExternalSourceWire: Codable, Equatable {
+    public let queueKey: String
+    public let kind: String
+    public let value: String
+    public let title: String
+    public let saved: Bool
+    public let addedAt: Int64
+    public let updatedAt: Int64
+    public let deletedAt: Int64?
+
+    enum CodingKeys: String, CodingKey { case queueKey, kind, value, title, saved, addedAt, updatedAt, deletedAt }
+
+    public init(queueKey: String, kind: String, value: String, title: String, saved: Bool, addedAt: Int64, updatedAt: Int64, deletedAt: Int64?) {
+        self.queueKey = queueKey
+        self.kind = kind
+        self.value = value
+        self.title = title
+        self.saved = saved
+        self.addedAt = addedAt
+        self.updatedAt = updatedAt
+        self.deletedAt = deletedAt
+    }
+
+    /// `deletedAt` is always written, as an explicit null when live, like the other wires.
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(queueKey, forKey: .queueKey)
+        try c.encode(kind, forKey: .kind)
+        try c.encode(value, forKey: .value)
+        try c.encode(title, forKey: .title)
+        try c.encode(saved, forKey: .saved)
+        try c.encode(addedAt, forKey: .addedAt)
+        try c.encode(updatedAt, forKey: .updatedAt)
+        try c.encode(deletedAt, forKey: .deletedAt)
+    }
+}
+
 public struct SyncLikedTrackWire: Codable, Equatable {
     public let trackKey: String
     public let backend: String
@@ -232,6 +272,7 @@ private struct SyncRequest: Encodable {
     let favoriteArtistChanges: [SyncFavoriteArtistWire]
     let favoriteShowChanges: [SyncFavoriteShowWire]
     let likedTrackChanges: [SyncLikedTrackWire]
+    let externalSourceChanges: [SyncExternalSourceWire]
 }
 
 public struct SyncResponse: Decodable {
@@ -242,8 +283,10 @@ public struct SyncResponse: Decodable {
     public let favoriteShowChanges: [SyncFavoriteShowWire]
     /// Optional on the wire so responses from a Worker predating #972 still decode.
     public let likedTrackChanges: [SyncLikedTrackWire]
+    /// Optional on the wire so responses from a Worker predating #1085 still decode.
+    public let externalSourceChanges: [SyncExternalSourceWire]
 
-    enum CodingKeys: String, CodingKey { case seq, changes, favoriteArtistChanges, favoriteShowChanges, likedTrackChanges }
+    enum CodingKeys: String, CodingKey { case seq, changes, favoriteArtistChanges, favoriteShowChanges, likedTrackChanges, externalSourceChanges }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -252,6 +295,7 @@ public struct SyncResponse: Decodable {
         favoriteArtistChanges = try c.decodeIfPresent([SyncFavoriteArtistWire].self, forKey: .favoriteArtistChanges) ?? []
         favoriteShowChanges = try c.decodeIfPresent([SyncFavoriteShowWire].self, forKey: .favoriteShowChanges) ?? []
         likedTrackChanges = try c.decodeIfPresent([SyncLikedTrackWire].self, forKey: .likedTrackChanges) ?? []
+        externalSourceChanges = try c.decodeIfPresent([SyncExternalSourceWire].self, forKey: .externalSourceChanges) ?? []
     }
 }
 
@@ -430,12 +474,14 @@ public enum SyncAPI {
         changes: [SyncProgressWire],
         favoriteArtistChanges: [SyncFavoriteArtistWire] = [],
         favoriteShowChanges: [SyncFavoriteShowWire] = [],
-        likedTrackChanges: [SyncLikedTrackWire] = []
+        likedTrackChanges: [SyncLikedTrackWire] = [],
+        externalSourceChanges: [SyncExternalSourceWire] = []
     ) async throws -> (SyncResponse, String?) {
         let body = try encoder.encode(
             SyncRequest(
                 since: since, changes: changes, favoriteArtistChanges: favoriteArtistChanges,
-                favoriteShowChanges: favoriteShowChanges, likedTrackChanges: likedTrackChanges)
+                favoriteShowChanges: favoriteShowChanges, likedTrackChanges: likedTrackChanges,
+                externalSourceChanges: externalSourceChanges)
         )
         let result = try orThrow(try await execute(request(path("sync"), method: "POST", token: token, body: body)))
         return (try decoder.decode(SyncResponse.self, from: result.data), result.rotatedToken)
@@ -474,6 +520,7 @@ public final class SyncTokenStore {
         static let lastFavoritesPushWatermark = "sync.lastFavoritesPushWatermark"
         static let lastFavoriteShowsPushWatermark = "sync.lastFavoriteShowsPushWatermark"
         static let lastLikedTracksPushWatermark = "sync.lastLikedTracksPushWatermark"
+        static let lastExternalSourcesPushWatermark = "sync.lastExternalSourcesPushWatermark"
         static let lastSyncedAt = "sync.lastSyncedAt"
     }
 
@@ -532,6 +579,12 @@ public final class SyncTokenStore {
         set { defaults.set(Int(newValue), forKey: Key.lastLikedTracksPushWatermark) }
     }
 
+    /// The push watermark for `ExternalSourcesStore.changedSince` (#1086).
+    public var lastExternalSourcesPushWatermark: Int64 {
+        get { Int64(defaults.integer(forKey: Key.lastExternalSourcesPushWatermark)) }
+        set { defaults.set(Int(newValue), forKey: Key.lastExternalSourcesPushWatermark) }
+    }
+
     /// The push watermark for `Favorites.changedSince`.
     public var lastFavoritesPushWatermark: Int64 {
         get { Int64(defaults.integer(forKey: Key.lastFavoritesPushWatermark)) }
@@ -554,6 +607,7 @@ public final class SyncTokenStore {
         defaults.removeObject(forKey: Key.lastFavoritesPushWatermark)
         defaults.removeObject(forKey: Key.lastFavoriteShowsPushWatermark)
         defaults.removeObject(forKey: Key.lastLikedTracksPushWatermark)
+        defaults.removeObject(forKey: Key.lastExternalSourcesPushWatermark)
         defaults.removeObject(forKey: Key.lastSyncedAt)
     }
 }
@@ -593,6 +647,9 @@ public final class SyncSession: ObservableObject {
     public var favoriteShows: FavoriteShows?
     /// Same role as `favorites`, for liked tracks (#974).
     public var likedTracks: LikedTracks?
+    /// Same role as `favorites`, for opened archive.org items and M3Us (#1086): without it an
+    /// `m3u:` row started on another device can't map its hash back to a URL here.
+    public var externalSources: ExternalSourcesStore?
 
     public init(store: SyncTokenStore = SyncTokenStore()) {
         self.store = store
@@ -638,6 +695,7 @@ public final class SyncSession: ObservableObject {
         store.lastFavoritesPushWatermark = 0
         store.lastFavoriteShowsPushWatermark = 0
         store.lastLikedTracksPushWatermark = 0
+        store.lastExternalSourcesPushWatermark = 0
         paired = true
     }
 
@@ -790,6 +848,10 @@ public final class SyncSession: ObservableObject {
         let pendingLikedTracks = await MainActor.run { likedTracks?.changedSince(store.lastLikedTracksPushWatermark, onlyLocalDirty: true) ?? [] }
         let chunkLikedTracks = Self.chunkToPushLikedTracks(pendingLikedTracks)
         let toPushLikedTracks = chunkLikedTracks.map { $0.toWire() }
+        let externalSources = self.externalSources
+        let pendingExternal = await MainActor.run { externalSources?.changedSince(store.lastExternalSourcesPushWatermark, onlyLocalDirty: true) ?? [] }
+        let chunkExternal = Self.chunkToPushExternalSources(pendingExternal)
+        let toPushExternal = chunkExternal.map { $0.toWire() }
 
         let (response, rotatedToken) = try await SyncAPI.sync(
             token: token,
@@ -797,7 +859,8 @@ public final class SyncSession: ObservableObject {
             changes: toPush,
             favoriteArtistChanges: toPushFavorites,
             favoriteShowChanges: toPushShows,
-            likedTrackChanges: toPushLikedTracks
+            likedTrackChanges: toPushLikedTracks,
+            externalSourceChanges: toPushExternal
         )
         if let rotatedToken {
             store.tokenHost = SyncAPI.baseURL.host
@@ -814,9 +877,11 @@ public final class SyncSession: ObservableObject {
         _ = await MainActor.run { favorites?.markPushed(chunkFavorites) }
         _ = await MainActor.run { favoriteShows?.markPushed(chunkShows) }
         _ = await MainActor.run { likedTracks?.markPushed(chunkLikedTracks) }
+        await MainActor.run { externalSources?.markPushed(chunkExternal) }
         _ = await MainActor.run { favorites?.applyFromSync(response.favoriteArtistChanges.map { $0.toEntity() }) ?? 0 }
         _ = await MainActor.run { favoriteShows?.applyFromSync(response.favoriteShowChanges.map { $0.toEntity() }) ?? 0 }
         _ = await MainActor.run { likedTracks?.applyRemote(response.likedTrackChanges.map { $0.toEntity() }) ?? 0 }
+        _ = await MainActor.run { externalSources?.applyFromSync(response.externalSourceChanges.map { $0.toEntity() }) ?? 0 }
         diagnostics.pulled += response.changes.count
         diagnostics.pushed += toPush.count
         store.lastSeq = response.seq
@@ -832,6 +897,9 @@ public final class SyncSession: ObservableObject {
         if let maxUpdatedAt = toPushLikedTracks.map({ $0.updatedAt }).max() {
             store.lastLikedTracksPushWatermark = maxUpdatedAt
         }
+        if let maxUpdatedAt = toPushExternal.map({ $0.updatedAt }).max() {
+            store.lastExternalSourcesPushWatermark = maxUpdatedAt
+        }
 
         let now = Int64(Date().timeIntervalSince1970 * 1000)
         store.lastSyncedAt = now
@@ -839,6 +907,7 @@ public final class SyncSession: ObservableObject {
 
         return pending.count > chunk.count || pendingFavorites.count > chunkFavorites.count
             || pendingShows.count > chunkShows.count || pendingLikedTracks.count > chunkLikedTracks.count
+            || pendingExternal.count > chunkExternal.count
     }
 
     /// How many rows one push may carry. Deliberately under the server's own 500-entry cap
@@ -886,6 +955,15 @@ public final class SyncSession: ObservableObject {
     }
 
     static func chunkToPushLikedTracks(_ pending: [LikedTrackRecord]) -> [LikedTrackRecord] {
+        guard pending.count > maxPushBatch else { return pending }
+        let capped = pending.prefix(maxPushBatch)
+        guard let lastAt = capped.last?.updatedAt else { return Array(capped) }
+        guard pending[maxPushBatch].updatedAt == lastAt else { return Array(capped) }
+        let trimmed = capped.prefix { $0.updatedAt != lastAt }
+        return trimmed.isEmpty ? Array(pending.prefix { $0.updatedAt == lastAt }) : Array(trimmed)
+    }
+
+    static func chunkToPushExternalSources(_ pending: [ExternalSourceRecord]) -> [ExternalSourceRecord] {
         guard pending.count > maxPushBatch else { return pending }
         let capped = pending.prefix(maxPushBatch)
         guard let lastAt = capped.last?.updatedAt else { return Array(capped) }
@@ -1032,5 +1110,21 @@ extension SyncLikedTrackWire {
             sourceUrl: sourceUrl,
             sourceTitle: sourceTitle
         )
+    }
+}
+
+private extension ExternalSourceRecord {
+    func toWire() -> SyncExternalSourceWire {
+        SyncExternalSourceWire(
+            queueKey: queueKey, kind: kind, value: value, title: title, saved: saved,
+            addedAt: addedAt, updatedAt: updatedAt, deletedAt: deletedAt)
+    }
+}
+
+private extension SyncExternalSourceWire {
+    func toEntity() -> ExternalSourceRecord {
+        ExternalSourceRecord(
+            queueKey: queueKey, kind: kind, value: value, title: title, saved: saved,
+            addedAt: addedAt, updatedAt: updatedAt, deletedAt: deletedAt)
     }
 }

@@ -83,6 +83,34 @@ final class CouchTourUITests: XCTestCase {
         XCTAssertTrue(row.exists)
     }
 
+    /// #1086: an M3U started on another device resumes from a synced record alone, and one
+    /// with no record anywhere tells the user to open it here instead of failing silently.
+    func testM3uRowResumesFromSyncedRecordAndExplainsAMissingOne() {
+        app.terminate()
+        app.launchEnvironment["COUCHTOUR_UI_TEST_SCREEN"] = "m3u_resume"
+        app.launch()
+
+        let message = "Open this playlist once on this device to resume it"
+        for (id, expected) in [
+            ("uih.m3u_synced_resume", "resolved:true:2"),
+            ("uih.m3u_missing_resume", message),
+            ("uih.m3u_missing_open", message),
+        ] {
+            let text = app.staticTexts[id]
+            XCTAssertTrue(text.waitForExistence(timeout: 10), "\(id) not found")
+            let resolved = XCTNSPredicateExpectation(
+                predicate: NSPredicate { _, _ in ((text.value as? String) ?? text.label) == expected },
+                object: nil)
+            XCTAssertEqual(XCTWaiter().wait(for: [resolved], timeout: 10), .completed,
+                           "\(id) was: \((text.value as? String) ?? text.label)")
+        }
+        // The row itself carries the message, once: only the record-less playlist shows it.
+        let notices = app.staticTexts.matching(identifier: "listening.missing_m3u_record")
+        XCTAssertTrue(notices.firstMatch.waitForExistence(timeout: 10))
+        XCTAssertEqual(notices.count, 1)
+        XCTAssertEqual((notices.firstMatch.value as? String) ?? notices.firstMatch.label, message)
+    }
+
     func testLikedTrackResolutionPreservesTransientRequestError() {
         app.terminate()
         app.launchEnvironment["COUCHTOUR_UI_TEST_SCREEN"] = "resume_transient_error"

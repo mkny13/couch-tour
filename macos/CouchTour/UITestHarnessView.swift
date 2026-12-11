@@ -65,6 +65,8 @@ struct UITestHarnessView: View {
             ResumeStartIndexHarnessView()
         } else if ProcessInfo.processInfo.environment["COUCHTOUR_UI_TEST_SCREEN"] == "idle_sync" {
             IdleSyncHarnessView()
+        } else if ProcessInfo.processInfo.environment["COUCHTOUR_UI_TEST_SCREEN"] == "m3u_resume" {
+            M3uResumeHarnessView()
         } else if ProcessInfo.processInfo.environment["COUCHTOUR_UI_TEST_SCREEN"] == "external_rail" {
             ExternalRailHarnessView()
         } else if ProcessInfo.processInfo.environment["COUCHTOUR_UI_TEST_SCREEN"] == "show_tag" {
@@ -333,6 +335,81 @@ private struct ResumeTransientErrorHarnessView: View {
     }
 }
 
+
+/// An `m3u:` progress row from another device (#1086): one whose record arrived only through
+/// sync must resume, and one with no record anywhere must say to open the playlist here.
+private struct M3uResumeHarnessView: View {
+    @StateObject private var store: ExternalSourcesStore = {
+        let suite = "dev.mike.couchtour.uitest-m3u-resume"
+        UserDefaults(suiteName: suite)!.removePersistentDomain(forName: suite)
+        return ExternalSourcesStore(defaults: UserDefaults(suiteName: suite)!)
+    }()
+    @State private var syncedResult = "pending"
+    @State private var missingResult = "pending"
+    @State private var missingOpenResult = "pending"
+
+    private let syncedURL = "https://example.com/synced/lilsaintjerry.m3u"
+    private let missingURL = "https://example.com/never-opened.m3u"
+
+    private func row(_ url: String, title: String) -> PlaybackProgress {
+        PlaybackProgress(
+            queueKey: m3uQueueKey(playlistURL: url), title: title, subtitle: "", artUrl: nil,
+            trackIndex: 1, positionMs: 5_000, trackTitle: "Track 2",
+            updatedAt: 1000, finished: false, dismissed: false, artist: title)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("M3U Resume Harness").font(.title2.weight(.semibold))
+            Text(syncedResult).accessibilityIdentifier("uih.m3u_synced_resume")
+            Text(missingResult).accessibilityIdentifier("uih.m3u_missing_resume")
+            Text(missingOpenResult).accessibilityIdentifier("uih.m3u_missing_open")
+            ForEach([row(syncedURL, title: "Synced list"), row(missingURL, title: "Missing list")], id: \.queueKey) { r in
+                ProgressRow(
+                    row: r, isResolvingNavigation: false,
+                    missingRecordNotice: store.isMissingM3uRecord(queueKey: r.queueKey) ? m3uMissingRecordMessage : nil,
+                    onOpen: {}, onPlay: {}, onLink: { _ in })
+            }
+        }
+        .padding(20)
+        .task { await run() }
+    }
+
+    private func run() async {
+        // Only ever pulled from sync: this device never opened the playlist.
+        store.applyFromSync([ExternalSourceRecord(
+            queueKey: m3uQueueKey(playlistURL: syncedURL), kind: "m3u", value: syncedURL,
+            title: "lilsaintjerry", saved: false, addedAt: 10, updatedAt: 20)])
+        let fixture: (ExternalSourceRef) async throws -> (title: String, tracks: [PlayableTrack], skipped: Int) = { ref in
+            guard case .m3u(let url) = ref, url == syncedURL else { throw URLError(.badURL) }
+            let parsed = parseM3u("#EXTM3U\n#EXTINF:60,Track 1\nhttps://example.com/1.mp3\n#EXTINF:60,Track 2\nhttps://example.com/2.mp3")
+            return ("lilsaintjerry", parsed.entries, 0)
+        }
+        do {
+            let synced = row(syncedURL, title: "Synced list")
+            let detail = try await resolveShowDetail(
+                for: synced, localPlaylistStore: nil, externalSources: store, loadSource: fixture)
+            syncedResult = "resolved:\(detail.queueKey == synced.queueKey):\(detail.tracks.count)"
+        } catch {
+            syncedResult = "error:\(error)"
+        }
+        do {
+            _ = try await resolveShowDetail(
+                for: row(missingURL, title: "Missing list"), localPlaylistStore: nil, externalSources: store,
+                loadSource: fixture)
+            missingResult = "unexpected_success"
+        } catch {
+            missingResult = error.localizedDescription
+        }
+        do {
+            _ = try await resolveNavigationTarget(
+                for: row(missingURL, title: "Missing list"), localPlaylistStore: nil, externalSources: store)
+            missingOpenResult = "unexpected_success"
+        } catch {
+            missingOpenResult = error.localizedDescription
+        }
+    }
+}
 
 /// Exercises `resumeStartIndex` against an edited (re-fetched) queue (#886).
 private struct ResumeStartIndexHarnessView: View {

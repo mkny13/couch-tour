@@ -71,6 +71,115 @@ final class ExternalSourcesStoreTests: XCTestCase {
         defaults.set(Data("not json".utf8), forKey: "external_sources_json")
         XCTAssertTrue(ExternalSourcesStore(defaults: defaults).records.isEmpty)
     }
+
+    // MARK: - Sync (#1086)
+
+    /// Rows written before records synced carry no updatedAt; they decode with updatedAt =
+    /// addedAt and are queued for their first push, so a source already opened here reaches
+    /// the other devices once this build syncs.
+    func testLegacyJsonDecodesWithUpdatedAtFromAddedAtAndIsQueuedForPush() throws {
+        let key = m3uQueueKey(playlistURL: url)
+        let legacy = #"[{"queueKey":"\#(key)","kind":"m3u","value":"\#(url)","title":"Picks","saved":true,"addedAt":42}]"#
+        defaults.set(Data(legacy.utf8), forKey: "external_sources_json")
+        let store = ExternalSourcesStore(defaults: defaults)
+        let r = try XCTUnwrap(store.record(queueKey: key))
+        XCTAssertEqual(r.updatedAt, 42)
+        XCTAssertNil(r.deletedAt)
+        XCTAssertTrue(r.saved)
+        XCTAssertEqual(store.changedSince(0, onlyLocalDirty: true).map(\.queueKey), [key])
+    }
+
+    func testUpsertAndSetSavedBumpUpdatedAtOnlyOnRealChanges() {
+        let store = ExternalSourcesStore(defaults: defaults)
+        let key = m3uQueueKey(playlistURL: url)
+        XCTAssertEqual(store.upsert(.m3u(url), title: "Picks", now: 100).updatedAt, 100)
+        // Reopening with the same title is not a change and must not queue a push.
+        XCTAssertEqual(store.upsert(.m3u(url), title: "Picks", now: 200).updatedAt, 100)
+        XCTAssertEqual(store.upsert(.m3u(url), title: "Renamed", now: 300).updatedAt, 300)
+        store.setSaved(queueKey: key, true, now: 400)
+        XCTAssertEqual(store.record(queueKey: key)?.updatedAt, 400)
+        store.setSaved(queueKey: key, true, now: 500)
+        XCTAssertEqual(store.record(queueKey: key)?.updatedAt, 400)
+        XCTAssertEqual(store.changedSince(300).map(\.queueKey), [key])
+        XCTAssertTrue(store.changedSince(400).isEmpty)
+    }
+
+    func testMarkPushedClearsDirtyOnlyForTheVersionPushed() {
+        let store = ExternalSourcesStore(defaults: defaults)
+        _ = store.upsert(.archive("a"), title: "A", now: 10)
+        let pushed = store.changedSince(0, onlyLocalDirty: true)
+        _ = store.upsert(.archive("a"), title: "A2", now: 20) // edited while the push was in flight
+        store.markPushed(pushed)
+        XCTAssertEqual(store.changedSince(0, onlyLocalDirty: true).map(\.title), ["A2"])
+        store.markPushed(store.changedSince(0, onlyLocalDirty: true))
+        XCTAssertTrue(store.changedSince(0, onlyLocalDirty: true).isEmpty)
+        // Dirty state survives a relaunch.
+        XCTAssertTrue(ExternalSourcesStore(defaults: defaults).changedSince(0, onlyLocalDirty: true).isEmpty)
+    }
+
+    /// The bug: an m3u row started on another device had no record here, so its hash could
+    /// never turn back into a URL. A synced record has to be enough on its own.
+    func testSyncedRecordResolvesM3uKeyWithNoLocalOpen() {
+        let store = ExternalSourcesStore(defaults: defaults)
+        let key = m3uQueueKey(playlistURL: url)
+        XCTAssertTrue(store.isMissingM3uRecord(queueKey: key))
+        let accepted = store.applyFromSync([
+            ExternalSourceRecord(queueKey: key, kind: "m3u", value: url, title: "Picks", saved: false, addedAt: 5, updatedAt: 9),
+        ])
+        XCTAssertEqual(accepted, 1)
+        XCTAssertEqual(store.record(queueKey: key)?.ref, .m3u(url))
+        XCTAssertFalse(store.isMissingM3uRecord(queueKey: key))
+        // A pulled row is not echoed back.
+        XCTAssertTrue(store.changedSince(0, onlyLocalDirty: true).isEmpty)
+        XCTAssertEqual(ExternalSourcesStore(defaults: defaults).record(queueKey: key)?.value, url)
+    }
+
+    func testApplyFromSyncIsLastWriteWinsAndHonoursTombstones() {
+        let store = ExternalSourcesStore(defaults: defaults)
+        let key = m3uQueueKey(playlistURL: url)
+        _ = store.upsert(.m3u(url), title: "Local", now: 100)
+        XCTAssertEqual(store.applyFromSync([
+            ExternalSourceRecord(queueKey: key, kind: "m3u", value: url, title: "Older", saved: true, addedAt: 1, updatedAt: 50),
+        ]), 0)
+        XCTAssertEqual(store.record(queueKey: key)?.title, "Local")
+        XCTAssertEqual(store.applyFromSync([
+            ExternalSourceRecord(queueKey: key, kind: "m3u", value: url, title: "Newer", saved: true, addedAt: 1, updatedAt: 150),
+        ]), 1)
+        XCTAssertEqual(store.record(queueKey: key)?.title, "Newer")
+        XCTAssertEqual(store.savedRecords.count, 1)
+        _ = store.applyFromSync([
+            ExternalSourceRecord(queueKey: key, kind: "m3u", value: url, title: "Newer", saved: true, addedAt: 1, updatedAt: 200, deletedAt: 200),
+        ])
+        XCTAssertNil(store.record(queueKey: key))
+        XCTAssertTrue(store.records.isEmpty)
+        XCTAssertTrue(store.isMissingM3uRecord(queueKey: key))
+        // Reopening resurrects it with a fresh clock that beats the tombstone.
+        let r = store.upsert(.m3u(url), title: "Back", now: 300)
+        XCTAssertNil(r.deletedAt)
+        XCTAssertEqual(r.updatedAt, 300)
+        XCTAssertEqual(store.record(queueKey: key)?.title, "Back")
+    }
+
+    func testIsMissingM3uRecordIgnoresOtherKinds() {
+        let store = ExternalSourcesStore(defaults: defaults)
+        XCTAssertFalse(store.isMissingM3uRecord(queueKey: "archive:x"))
+        XCTAssertFalse(store.isMissingM3uRecord(queueKey: "show:1997-11-22"))
+        XCTAssertEqual(m3uMissingRecordMessage, "Open this playlist once on this device to resume it")
+    }
+
+    func testOnLocalChangeFiresForUpsertAndSaveButNotForPulledRows() {
+        let store = ExternalSourcesStore(defaults: defaults)
+        var fired = 0
+        store.onLocalChange = { fired += 1 }
+        _ = store.upsert(.archive("a"), title: "A", now: 1)
+        _ = store.upsert(.archive("a"), title: "A", now: 2)
+        store.setSaved(queueKey: "archive:a", true, now: 3)
+        XCTAssertEqual(fired, 2)
+        _ = store.applyFromSync([
+            ExternalSourceRecord(queueKey: "archive:b", kind: "archive", value: "b", title: "B", saved: false, addedAt: 1, updatedAt: 1),
+        ])
+        XCTAssertEqual(fired, 2)
+    }
 }
 
 final class ExternalSourceShowDetailTests: XCTestCase {

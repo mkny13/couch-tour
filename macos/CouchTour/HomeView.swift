@@ -277,6 +277,10 @@ struct HomeView: View {
                         EntityLink(item.subtitle, identifier: AXIdentifiers.homeInProgressLinkVenue) {
                             Task { alertMessage = await appModel.open(.venue, of: item) }
                         }
+                    } else if appModel.externalSources.isMissingM3uRecord(queueKey: item.queueKey) {
+                        // An M3U started on another device whose record hasn't synced in (#1086).
+                        Text(m3uMissingRecordMessage)
+                            .accessibilityIdentifier(AXIdentifiers.homeInProgressMissingM3uRecord)
                     } else {
                         Text("Live recording")
                     }

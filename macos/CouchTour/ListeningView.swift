@@ -109,6 +109,8 @@ struct ListeningView: View {
                         ProgressRow(
                             row: row,
                             isResolvingNavigation: resolvingRow == row.queueKey,
+                            missingRecordNotice: appModel.externalSources.isMissingM3uRecord(queueKey: row.queueKey)
+                                ? m3uMissingRecordMessage : nil,
                             onOpen: { Task { await openRow(row) } },
                             onPlay: { Task { await tapResume(row) } },
                             onLink: { entity in Task { resumeError = await appModel.open(entity, of: row) } }
@@ -246,6 +248,8 @@ struct ListeningView: View {
 struct ProgressRow: View {
     let row: PlaybackProgress
     let isResolvingNavigation: Bool
+    /// Replaces the subtitle for an `m3u:` row with no record on this device yet (#1086).
+    var missingRecordNotice: String? = nil
     let onOpen: () -> Void
     let onPlay: () -> Void
     /// A date, artist or venue was clicked (#909). Only called for show and recording queues.
@@ -272,9 +276,16 @@ struct ProgressRow: View {
                     }
                 } else {
                     Text(row.artist.isEmpty ? row.title : "\(row.artist) · \(row.title)")
-                    Text(row.subtitle)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    if let missingRecordNotice {
+                        Text(missingRecordNotice)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .accessibilityIdentifier(AXIdentifiers.listeningMissingM3uRecord)
+                    } else {
+                        Text(row.subtitle)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 Text(row.trackTitle)
                     .font(.caption)
