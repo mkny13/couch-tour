@@ -681,6 +681,51 @@ class SyncSessionTest {
         assertFalse(server.takeRequest().body.readUtf8().contains("relisten-uuid-1"))
     }
 
+    // #1087: an m3u progress key is only a hash; the record carrying its URL has to travel too.
+    @Test
+    fun `sync pushes external source records and applies pulled ones`() = runBlocking {
+        claim()
+        ExternalSourcesStore.init(ApplicationProvider.getApplicationContext())
+        ExternalSourcesStore.clearForTest()
+        val local = ExternalSourceRef.M3u("https://x.test/local.m3u")
+        ExternalSourcesStore.upsert(local, "Local Mix", now = 1_000L)
+        val remoteUrl = "https://gist.example/lilsaintjerry.m3u"
+        val remoteKey = m3uQueueKey(remoteUrl)
+        enqueue(
+            """{"seq":2,"changes":[],"externalSourceChanges":[{"queueKey":"$remoteKey","kind":"m3u",""" +
+                """"value":"$remoteUrl","title":"Lil Saint Jerry","saved":false,"addedAt":5,"updatedAt":9000000000000,""" +
+                """"deletedAt":null}]}"""
+        )
+
+        SyncSession.sync(db.progressDao())
+
+        val pushed = server.takeRequest().body.readUtf8()
+        assertTrue(pushed.contains(""""externalSourceChanges":["""))
+        assertTrue(pushed.contains(""""queueKey":"${m3uQueueKey(local.url)}""""))
+        assertTrue(pushed.contains(""""value":"${local.url}""""))
+        assertTrue(pushed.contains(""""updatedAt":1000"""))
+        assertEquals(remoteUrl, ExternalSourcesStore.m3uUrlFor(remoteKey))
+
+        // Watermark advanced, and the pulled record is not echoed back as a local change.
+        enqueue("""{"seq":2,"changes":[]}""")
+        SyncSession.sync(db.progressDao())
+        val second = server.takeRequest().body.readUtf8()
+        assertFalse(second.contains(local.url))
+        assertFalse(second.contains(remoteUrl))
+    }
+
+    @Test
+    fun `claiming a pairing resets the external sources watermark for a full push`() = runBlocking {
+        ExternalSourcesStore.init(ApplicationProvider.getApplicationContext())
+        ExternalSourcesStore.clearForTest()
+        SyncSession.currentStore().lastExternalSourcesPushWatermark = 9_999L
+        ExternalSourcesStore.upsert(ExternalSourceRef.M3u("https://x.test/old.m3u"), "Old", now = 10L)
+        claim()
+        enqueue("""{"seq":1,"changes":[]}""")
+        SyncSession.sync(db.progressDao())
+        assertTrue(server.takeRequest().body.readUtf8().contains("https://x.test/old.m3u"))
+    }
+
     @Test
     fun `sync applies pulled rows into the local database`() = runBlocking {
         claim()

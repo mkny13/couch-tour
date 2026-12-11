@@ -316,6 +316,64 @@ class PlaybackServiceResumeTest {
             ext.shutdown()
         }
     }
+    // #1087: the record arrived through /sync; this device never opened the playlist itself.
+    @Test
+    fun `an m3u row resumes from a synced record with no local open`() {
+        val ext = ExternalServers()
+        ext.start()
+        try {
+            ext.m3uBody = ExternalServers.M3U_V2
+            ExternalSourcesStore.init(ApplicationProvider.getApplicationContext())
+            ExternalSourcesStore.clearForTest()
+            val m3uKey = m3uQueueKey(ExternalServers.M3U_URL)
+            ExternalSourcesStore.applyFromSync(
+                listOf(ExternalSourceRecord(m3uKey, "m3u", ExternalServers.M3U_URL, "Christmas", false, 1L, 2L))
+            )
+
+            val app = ApplicationProvider.getApplicationContext<Application>()
+            val vm = PlayerViewModel(app)
+            vm.attach(controller)
+            vm.resume(
+                Progress(
+                    queueKey = m3uKey, title = "Christmas", subtitle = "M3U playlist", artUrl = null,
+                    trackIndex = 1, positionMs = 12_000L, trackTitle = "Gamma Song", updatedAt = 1L, artist = "Christmas",
+                )
+            )
+            val deadline = System.currentTimeMillis() + 5_000
+            while (controller.mediaItemCount == 0 && System.currentTimeMillis() < deadline) {
+                Thread.sleep(20)
+                shadowOf(Looper.getMainLooper()).idle()
+            }
+            assertEquals(2, controller.mediaItemCount)
+            assertEquals(1, controller.currentMediaItemIndex)
+        } finally {
+            ext.shutdown()
+        }
+    }
+
+    @Test
+    fun `an m3u row with neither a local nor a synced record says so instead of failing silently`() {
+        ExternalSourcesStore.init(ApplicationProvider.getApplicationContext())
+        ExternalSourcesStore.clearForTest()
+        org.robolectric.shadows.ShadowToast.reset()
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val vm = PlayerViewModel(app)
+        vm.attach(controller)
+        vm.resume(
+            Progress(
+                queueKey = "m3u:" + "0".repeat(64), title = "Christmas", subtitle = "M3U playlist", artUrl = null,
+                trackIndex = 1, positionMs = 12_000L, trackTitle = "Gamma Song", updatedAt = 1L, artist = "Christmas",
+            )
+        )
+        val deadline = System.currentTimeMillis() + 5_000
+        while (org.robolectric.shadows.ShadowToast.getTextOfLatestToast() == null && System.currentTimeMillis() < deadline) {
+            Thread.sleep(20)
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        assertEquals(M3U_MISSING_RECORD_MESSAGE, org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
+        assertEquals(0, controller.mediaItemCount)
+    }
+
     private fun withEditedM3u(block: (m3uKey: String) -> Unit) {
         val ext = ExternalServers()
         ext.start()
