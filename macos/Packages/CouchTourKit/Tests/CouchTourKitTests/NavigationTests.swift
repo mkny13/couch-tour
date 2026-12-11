@@ -99,4 +99,105 @@ final class NavigationTests: XCTestCase {
         XCTAssertEqual("Tags", Route.tagsIndex.crumbTitle)
         XCTAssertEqual(routes(for: .tag(tag)), [.artists, .artist(PHISH), .tag(tag)])
     }
+
+    // ---------------------------------------------------------------- back/forward history (#1083)
+
+    private var trail: [Route] {
+        [.artists, .artist(dead), .show(ShowSummary(artist: dead, date: "1977-05-08"))]
+    }
+
+    func testGoBackMovesTheTopScreenOntoForward() {
+        var history = NavigationHistory(path: trail)
+        XCTAssertTrue(history.goBack())
+        XCTAssertEqual(history.path, Array(trail.prefix(2)))
+        XCTAssertEqual(history.forward, [trail[2]])
+        XCTAssertTrue(history.canGoForward)
+    }
+
+    func testGoBackOnHomeDoesNothing() {
+        var history = NavigationHistory(path: [])
+        XCTAssertFalse(history.canGoBack)
+        XCTAssertFalse(history.goBack())
+        XCTAssertEqual(history, NavigationHistory(path: []))
+    }
+
+    func testGoForwardRestoresWhatBackPopped() {
+        var history = NavigationHistory(path: trail)
+        history.goBack()
+        history.goBack()
+        XCTAssertEqual(history.path, [.artists])
+        XCTAssertEqual(history.forward, [trail[1], trail[2]], "nearest first")
+
+        XCTAssertTrue(history.goForward())
+        XCTAssertEqual(history.path, Array(trail.prefix(2)))
+        XCTAssertTrue(history.goForward())
+        XCTAssertEqual(history.path, trail)
+        XCTAssertFalse(history.canGoForward)
+        XCTAssertFalse(history.goForward())
+    }
+
+    func testNewNavigationClearsForward() {
+        var history = NavigationHistory(path: trail)
+        history.goBack()
+        history.navigate(to: Array(trail.prefix(2)) + [.artist(wsp)])
+        XCTAssertEqual(history.path, Array(trail.prefix(2)) + [.artist(wsp)])
+        XCTAssertTrue(history.forward.isEmpty)
+    }
+
+    func testBreadcrumbJumpClearsForward() {
+        var history = NavigationHistory(path: trail)
+        history.goBack()
+        history.navigate(to: [.artists])
+        XCTAssertTrue(history.forward.isEmpty)
+    }
+
+    func testNavigatingToTheSamePathKeepsForward() {
+        // SwiftUI can write an unchanged path back through the stack's binding; that is not a
+        // new navigation and must not wipe the forward history.
+        var history = NavigationHistory(path: trail)
+        history.goBack()
+        history.navigate(to: history.path)
+        XCTAssertEqual(history.forward, [trail[2]])
+    }
+
+    func testBackMenuListsEarlierScreensNearestFirstEndingAtHome() {
+        let history = NavigationHistory(path: trail)
+        XCTAssertEqual(history.backMenuItems.map(\.title), ["Grateful Dead", "Artists", "Home"])
+        XCTAssertEqual(history.backMenuItems.map(\.index), [2, 1, 0])
+        XCTAssertTrue(NavigationHistory(path: []).backMenuItems.isEmpty)
+    }
+
+    func testJumpBackPushesSkippedScreensOntoForwardInOrder() {
+        var history = NavigationHistory(path: trail)
+        history.jumpBack(toDepth: 0)
+        XCTAssertEqual(history.path, [])
+        XCTAssertEqual(history.forward, trail, "Forward walks back through them in order")
+        history.goForward()
+        XCTAssertEqual(history.path, [.artists])
+    }
+
+    func testForwardMenuListsLaterScreensNearestFirst() {
+        var history = NavigationHistory(path: trail)
+        history.jumpBack(toDepth: 0)
+        XCTAssertEqual(history.forwardMenuItems.map(\.title), ["Artists", "Grateful Dead", "1977-05-08"])
+        XCTAssertEqual(history.forwardMenuItems.map(\.index), [0, 1, 2])
+    }
+
+    func testJumpForwardLeavesRemainingLaterScreensOnForward() {
+        var history = NavigationHistory(path: trail)
+        history.jumpBack(toDepth: 0)
+        history.jumpForward(toOffset: 1)
+        XCTAssertEqual(history.path, Array(trail.prefix(2)))
+        XCTAssertEqual(history.forward, [trail[2]])
+    }
+
+    func testOutOfRangeJumpsAreIgnored() {
+        var history = NavigationHistory(path: trail)
+        history.goBack()
+        let before = history
+        history.jumpBack(toDepth: 5)
+        history.jumpForward(toOffset: 3)
+        history.jumpForward(toOffset: -1)
+        XCTAssertEqual(history, before)
+    }
 }
