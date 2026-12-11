@@ -332,6 +332,9 @@ data class PlayableTrack(
      *  and the loudness-leveling cache key (#265). */
     val recordingId: RecordingId? = null,
     val slug: String? = null,
+    /** Per-track performer for external sources whose tracks differ in artist (archive.org
+     *  per-file `artist`/`creator`, M3U `Artist - Title`); null = use the queue-level artist (#1081). */
+    val artist: String? = null,
 )
 
 @Serializable

@@ -35,6 +35,16 @@ internal fun parseTitleParts(title: String): TitleParts? {
     }?.takeIf { it.song.isNotEmpty() && it.artist.isNotEmpty() }
 }
 
+/**
+ * The common `#EXTINF` convention "Artist - Title" as (artist, title) (#1081). Only exactly two
+ * parts split, and never when either is a date, so #966's date-bearing titles stay whole.
+ */
+internal fun splitArtistTitle(label: String): Pair<String, String>? {
+    val parts = label.split(" - ").map { it.trim() }
+    if (parts.size != 2 || parts.any { it.isEmpty() || DATE_RE.containsMatchIn(it) }) return null
+    return parts[0] to parts[1]
+}
+
 internal sealed interface ExternalLayout {
     /** Titles don't follow a recognized shape: show them as they are. */
     data object Plain : ExternalLayout

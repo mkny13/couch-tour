@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.MediaItem
@@ -290,26 +291,25 @@ private fun ExternalTrackList(ref: ExternalSourceRef, data: LoadedExternal, save
                                     fontSize = 13.sp,
                                 )
                             }
-                            parts != null -> Text(
-                                parts.song,
-                                modifier = Modifier.weight(1f),
-                                fontWeight = if (isCurrent) FontWeight.Medium else FontWeight.Normal,
-                                color = if (isCurrent) ledger.textHeadline else Color.Unspecified,
-                            )
-                            // In a structured list a title that didn't parse is shown whole, so nothing is cut off.
-                            layout !is ExternalLayout.Plain -> Text(
-                                t.title,
-                                modifier = Modifier.weight(1f),
-                                fontWeight = if (isCurrent) FontWeight.Medium else FontWeight.Normal,
-                                color = if (isCurrent) ledger.textHeadline else Color.Unspecified,
-                            )
-                            else -> Text(
-                                t.title,
-                                modifier = Modifier.weight(1f),
-                                maxLines = 2,
-                                fontWeight = if (isCurrent) FontWeight.Medium else FontWeight.Normal,
-                                color = if (isCurrent) ledger.textHeadline else Color.Unspecified,
-                            )
+                            else -> Column(Modifier.weight(1f)) {
+                                Text(
+                                    parts?.song ?: t.title,
+                                    // In a structured list a title that didn't parse is shown whole, so nothing is cut off.
+                                    maxLines = if (layout is ExternalLayout.Plain) 2 else Int.MAX_VALUE,
+                                    fontWeight = if (isCurrent) FontWeight.Medium else FontWeight.Normal,
+                                    color = if (isCurrent) ledger.textHeadline else Color.Unspecified,
+                                )
+                                // Per-file performer (#1081); Compilation rows already show the title's artist.
+                                t.artist?.takeIf { it.isNotBlank() }?.let { artist ->
+                                    Text(
+                                        artist,
+                                        fontSize = 14.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
                         }
                         if (isPlaying) {
                             Text(

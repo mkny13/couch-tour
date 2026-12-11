@@ -444,6 +444,8 @@ internal fun externalTrackItems(queueKey: String, title: String, subtitle: Strin
             trackPosition = it.position + 1,
             durationMs = it.durationMs,
             levelingKey = it.id,
+            // Per-track performer when the source names one (#1081), else the item title.
+            artist = it.artist ?: info.artist,
         )
     }
 }
