@@ -43,6 +43,34 @@ class ExternalSourcesTest {
     private fun f(name: String, length: String? = null, extra: String = "") =
         """{"name":"$name"${length?.let { ",\"length\":\"$it\"" } ?: ""}$extra}"""
 
+    // #1080: each MP3 track carries its FLAC original so Lossless plays it.
+    @Test
+    fun `mp3 tracks pair with their flac by stem or original`() {
+        val q = parseArchiveMetadata(
+            "my.id",
+            item(
+                f("t01.flac", extra = ",\"format\":\"Flac\""),
+                f("t01.mp3", extra = ",\"format\":\"VBR MP3\",\"track\":\"1\""),
+                f("x.flac", extra = ",\"format\":\"Flac\""),
+                f("y.mp3", extra = ",\"format\":\"VBR MP3\",\"original\":\"x.flac\",\"track\":\"2\""),
+                f("z.mp3", extra = ",\"format\":\"VBR MP3\",\"track\":\"3\""),
+                f("w.flac", extra = ",\"format\":\"Flac\""),
+                f("w_64kb.mp3", extra = ",\"format\":\"64Kbps MP3\",\"original\":\"w.flac\",\"track\":\"4\""),
+                f("w.mp3", extra = ",\"format\":\"VBR MP3\",\"original\":\"w.flac\",\"track\":\"4\""),
+                f("a b.flac", extra = ",\"format\":\"Flac\""),
+                f("a b.mp3", extra = ",\"format\":\"VBR MP3\",\"track\":\"5\""),
+            ),
+        )
+        val names = listOf("t01.mp3", "y.mp3", "z.mp3", "w.mp3", "a b.mp3")
+        assertEquals(names.map { "archive:my.id/$it" }, q.tracks.map { it.id })
+        val base = "https://archive.org/download/my.id/"
+        assertEquals(listOf("t01.mp3", "y.mp3", "z.mp3", "w.mp3", "a%20b.mp3").map { base + it }, q.tracks.map { it.url })
+        assertEquals(
+            listOf(base + "t01.flac", base + "x.flac", null, base + "w.flac", base + "a%20b.flac"),
+            q.tracks.map { it.flacUrl },
+        )
+    }
+
     @Test
     fun `length formats`() {
         fun ms(l: String?) = parseArchiveMetadata("x", item(f("a.mp3", l))).tracks.single().durationMs

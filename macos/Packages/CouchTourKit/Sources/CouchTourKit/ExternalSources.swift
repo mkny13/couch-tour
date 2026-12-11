@@ -129,6 +129,16 @@ public func parseArchiveMetadata(identifier: String, data: Data) throws -> Exter
     do { doc = try JSONDecoder().decode(ArchiveMetadata.self, from: data) } catch { throw ExternalSourceError.malformedMetadata }
 
     let mp3 = (doc.files ?? []).filter { $0.name.lowercased().hasSuffix(".mp3") }
+    // Tracks stay MP3-led (ids key listening progress); a FLAC only adds the lossless URL (#1080).
+    let flacNames = Set((doc.files ?? []).map(\.name).filter { $0.lowercased().hasSuffix(".flac") })
+    var flacByStem: [String: String] = [:]
+    for n in flacNames.sorted() where flacByStem[stem(n)] == nil { flacByStem[stem(n)] = n }
+    func flacFor(_ f: ArchiveMetadata.File) -> String? {
+        if let o = f.original, flacNames.contains(o) { return o }
+        var s = stem(f.name)
+        if s.lowercased().hasSuffix("_64kb") { s = String(s.dropLast(5)) }
+        return flacByStem[s]
+    }
     // One stem can appear as both a VBR MP3 and a 64Kbps MP3 derivative; keep the VBR.
     var chosen: [String: ArchiveMetadata.File] = [:]
     var order: [String] = []
@@ -165,6 +175,9 @@ public func parseArchiveMetadata(identifier: String, data: Data) throws -> Exter
         let encoded = f.name.addingPercentEncoding(withAllowedCharacters: allowed) ?? f.name
         let url = "https://archive.org/download/\(identifier)/\(encoded)"
         let title = f.title.flatMap { $0.isEmpty ? nil : $0 } ?? stem(f.name)
+        let flacUrl = flacFor(f).map {
+            "https://archive.org/download/\(identifier)/\($0.addingPercentEncoding(withAllowedCharacters: allowed) ?? $0)"
+        }
         return PlayableTrack(
             id: f.name,
             title: title,
@@ -173,6 +186,7 @@ public func parseArchiveMetadata(identifier: String, data: Data) throws -> Exter
             durationMs: parseArchiveLength(f.length),
             url: url,
             waveformURL: WaveformLoader.archiveOrgWaveformURL(from: url),
+            flacUrl: flacUrl,
             artist: nonBlank(f.artist) ?? nonBlank(f.creator)
         )
     }

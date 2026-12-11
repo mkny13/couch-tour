@@ -51,6 +51,21 @@ final class ExternalSourcesTests: XCTestCase {
         XCTAssertEqual("https://archive.org/download/my.id/b%20b.MP3", q.tracks[1].url)
     }
 
+    // #1080: each MP3 track carries its FLAC original so Lossless plays it.
+    func testFlacPairing() throws {
+        let q = try parseArchiveMetadata(identifier: "my.id", data: meta("""
+            {"name":"t01.flac","format":"Flac","track":"1"},{"name":"t01.mp3","format":"VBR MP3","track":"1"},\
+            {"name":"x.flac","format":"Flac"},{"name":"y.mp3","format":"VBR MP3","original":"x.flac","track":"2"},\
+            {"name":"z.mp3","format":"VBR MP3","track":"3"},\
+            {"name":"w.flac","format":"Flac"},{"name":"w_64kb.mp3","format":"64Kbps MP3","track":"4"},{"name":"w.mp3","format":"VBR MP3","track":"4"},\
+            {"name":"a b.flac","format":"Flac"},{"name":"a b.mp3","format":"VBR MP3","track":"5"}
+            """))
+        XCTAssertEqual(["t01.mp3", "y.mp3", "z.mp3", "w.mp3", "a b.mp3"], q.tracks.map(\.id))
+        let base = "https://archive.org/download/my.id/"
+        XCTAssertEqual(["t01.mp3", "y.mp3", "z.mp3", "w.mp3", "a%20b.mp3"].map { base + $0 }, q.tracks.map(\.url))
+        XCTAssertEqual([base + "t01.flac", base + "x.flac", nil, base + "w.flac", base + "a%20b.flac"], q.tracks.map(\.flacUrl))
+    }
+
     func testPrefersVbrOver64Kbps() throws {
         let q = try parseArchiveMetadata(identifier: "x", data: meta(
             "{\"name\":\"s1t01_64kb.mp3\",\"format\":\"64Kbps MP3\",\"original\":\"s1t01.flac\"},{\"name\":\"s1t01.mp3\",\"format\":\"VBR MP3\",\"original\":\"s1t01.flac\"}"))
