@@ -146,6 +146,7 @@ final class AppModel: ObservableObject {
         syncSession.favorites = favorites
         syncSession.favoriteShows = favoriteShows
         syncSession.likedTracks = likedTracks
+        syncSession.externalSources = externalSources
 
         do {
             progressStore = try ProgressStore(url: databaseURL)
@@ -161,6 +162,11 @@ final class AppModel: ObservableObject {
         // Wired after every stored property is set: the closure captures self.
         favoriteShows.onLocalChange = { [weak self] in self?.syncNow() }
         likedTracks.onLocalChange = { [weak self] in self?.syncNow() }
+        // Debounced: opening a source upserts it, and a save follows right behind.
+        externalSources.onLocalChange = { [weak self] in
+            guard let self, let progressStore = self.progressStore else { return }
+            self.syncSession.requestDebouncedPush(progressStore)
+        }
         reloadTaperPreferences()
         Task { [updater, listenBrainz, startupGate] in
             await startupGate.wait()

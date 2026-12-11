@@ -8,11 +8,15 @@ import Foundation
 /// (#59) are handled below.
 enum ResumeError: LocalizedError {
     case unresumable
+    /// An `m3u:` row whose hash no local or synced record maps back to a URL yet (#1086).
+    case missingM3uRecord
 
     var errorDescription: String? {
         switch self {
         case .unresumable:
             return "This item can no longer be resumed."
+        case .missingM3uRecord:
+            return m3uMissingRecordMessage
         }
     }
 }
@@ -23,7 +27,8 @@ func resolveShowDetail(
     localPlaylistStore: LocalPlaylistStore?,
     likedTracks: LikedTracks? = nil,
     externalSources: ExternalSourcesStore? = nil,
-    fetchPhishInLikedTracks: (@Sendable () async throws -> [Track]) = { try await PhishInAPI.likedTracks() }
+    fetchPhishInLikedTracks: (@Sendable () async throws -> [Track]) = { try await PhishInAPI.likedTracks() },
+    loadSource: (ExternalSourceRef) async throws -> (title: String, tracks: [PlayableTrack], skipped: Int) = loadExternalSource
 ) async throws -> ShowDetail {
     guard let ref = parseQueueKey(progress.queueKey) else { throw ResumeError.unresumable }
     switch ref.kind {
@@ -48,17 +53,18 @@ func resolveShowDetail(
         throw ResumeError.unresumable
 
     // Re-fetched on every resume so an edited M3U shows its current entries (#882). An m3u key
-    // is only a hash, so the URL comes from the store; an unknown hash can't be resumed.
+    // is only a hash, so the URL comes from the store (opened here or synced from another
+    // device, #1086); until the record arrives, say so rather than a generic failure.
     case .archive:
         let source = ExternalSourceRef.archive(ref.id)
-        let loaded = try await loadExternalSource(source)
+        let loaded = try await loadSource(source)
         return externalSourceShowDetail(source, title: loaded.title, tracks: loaded.tracks)
 
     case .m3u:
         guard let record = externalSources?.record(queueKey: progress.queueKey), record.kind == "m3u" else {
-            throw ResumeError.unresumable
+            throw ResumeError.missingM3uRecord
         }
-        let loaded = try await loadExternalSource(record.ref)
+        let loaded = try await loadSource(record.ref)
         return externalSourceShowDetail(record.ref, title: loaded.title, tracks: loaded.tracks)
 
     case .localPlaylist:
@@ -127,7 +133,7 @@ func resolveNavigationTarget(
     if ref.kind == .archive { return .externalSource(.archive(ref.id), title: progress.title) }
     if ref.kind == .m3u {
         guard let record = externalSources?.record(queueKey: progress.queueKey), record.kind == "m3u" else {
-            throw ResumeError.unresumable
+            throw ResumeError.missingM3uRecord
         }
         return .externalSource(record.ref, title: record.title)
     }
