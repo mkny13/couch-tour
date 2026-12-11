@@ -117,18 +117,11 @@ struct ExpandedNowPlayingView: View {
                         if let taper = rec.taper, !taper.isEmpty {
                             parts.append(taper)
                         }
-                        if rec.hasFlac && player.audioQuality == .lossless {
-                            parts.append("FLAC")
-                        }
                         return parts.joined(separator: " · ")
                     }
                     if let show = player.show {
                         let isSbd = show.tags.contains { $0.name.localizedCaseInsensitiveContains("sbd") }
-                        let hasFlac = player.playsFlac(player.currentTrack)
-                        var parts: [String] = []
-                        parts.append(isSbd ? "SBD" : "AUD")
-                        if hasFlac { parts.append("FLAC") }
-                        return parts.joined(separator: " · ")
+                        return isSbd ? "SBD" : "AUD"
                     }
                     return "SBD"
     }
@@ -317,17 +310,11 @@ struct ExpandedNowPlayingView: View {
                                     .font(.system(size: 44, weight: .medium))
                                     .foregroundStyle(colors.textPrimary)
 
-                                if player.playsFlac(player.currentTrack) {
-                                    Text("FLAC")
-                                        .font(.system(size: 11, weight: .semibold))
-                                        .tracking(1.0)
-                                        .foregroundStyle(Color(red: 0xF2 / 255.0, green: 0xA9 / 255.0, blue: 0x3B / 255.0))
-                                        .padding(.horizontal, 7)
-                                        .padding(.vertical, 2)
-                                        .overlay(
-                                            RoundedRectangle(cornerRadius: 4)
-                                                .stroke(Color(red: 0xF2 / 255.0, green: 0xA9 / 255.0, blue: 0x3B / 255.0).opacity(0.5), lineWidth: 1)
-                                        )
+                                // The codec of the stream actually playing, MP3 included (#1079).
+                                if player.currentTrack != nil {
+                                    StatusPill.codec(isFlac: player.playsFlac(player.currentTrack))
+                                        .accessibilityElement(children: .combine)
+                                        .accessibilityIdentifier(AXIdentifiers.playerExpandedCodec)
                                 }
                             }
 

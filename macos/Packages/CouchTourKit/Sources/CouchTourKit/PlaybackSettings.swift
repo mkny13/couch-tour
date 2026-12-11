@@ -25,9 +25,14 @@ public enum AudioQuality: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// Whether `resolveURL` lands on the FLAC stream (drives the FLAC badge).
+    /// Whether `resolveURL` lands on a FLAC stream (drives the FLAC/MP3 codec pill).
+    /// archive.org items and M3U entries have no separate `flacUrl` — their one stream sits in
+    /// the `mp3` slot whatever its format — so the resolved URL's extension counts too (#1079).
     public func playsFlac(flac: String?, mp3: String) -> Bool {
-        flac?.isEmpty == false && resolveURL(flac: flac, mp3: mp3) == flac
+        let resolved = resolveURL(flac: flac, mp3: mp3)
+        if flac?.isEmpty == false && resolved == flac { return true }
+        let path = URLComponents(string: resolved)?.path ?? resolved
+        return path.lowercased().hasSuffix(".flac")
     }
 }
 

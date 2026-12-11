@@ -94,6 +94,35 @@ final class PlaybackSettingsTests: XCTestCase {
         XCTAssertTrue(AudioQuality.lossless.playsFlac(flac: "f", mp3: "m"))
     }
 
+    /// #1079: archive.org items and M3U entries carry their only stream in `url`, with no
+    /// separate `flacUrl`, so the codec pill has to read the stream that will actually play.
+    func testPlaysFlacReadsTheResolvedStreamForSingleUrlTracks() {
+        let flac = "https://archive.org/download/ph1997-11-22/ph97-11-22d1t01.flac"
+        let mp3 = "https://archive.org/download/ph1997-11-22/ph97-11-22d1t01.mp3"
+        for quality in AudioQuality.allCases {
+            XCTAssertTrue(quality.playsFlac(flac: nil, mp3: flac), "\(quality) FLAC-only url")
+            XCTAssertTrue(quality.playsFlac(flac: "", mp3: flac.uppercased()), "\(quality) upper-case extension")
+            XCTAssertTrue(quality.playsFlac(flac: nil, mp3: flac + "?download=1"), "\(quality) query string")
+            XCTAssertFalse(quality.playsFlac(flac: nil, mp3: mp3), "\(quality) MP3-only url")
+        }
+        // A FLAC tape played as MP3 under the compressed preference still reads MP3.
+        XCTAssertFalse(AudioQuality.compressed.playsFlac(flac: flac, mp3: mp3))
+        XCTAssertTrue(AudioQuality.lossless.playsFlac(flac: flac, mp3: mp3))
+    }
+
+    func testPlaysFlacForParsedM3uEntries() {
+        let result = parseM3u("""
+        #EXTM3U
+        #EXTINF:300,Tweezer
+        https://example.com/a/tweezer.flac
+        #EXTINF:200,Reprise
+        https://example.com/a/reprise.mp3
+        """)
+        XCTAssertEqual(result.entries.count, 2)
+        let codecs = result.entries.map { AudioQuality.lossless.playsFlac(flac: $0.flacUrl, mp3: $0.url) }
+        XCTAssertEqual(codecs, [true, false])
+    }
+
     func testIncludeDiagnosticsDefaultsOnAndPersists() {
         let defaults = UserDefaults(suiteName: "include-diagnostics-\(UUID().uuidString)")!
         let settings = PlaybackSettings(defaults: defaults)
