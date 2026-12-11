@@ -3,6 +3,8 @@ import { randomId, randomPairingCode, randomToken, sha256Hex } from "./crypto";
 import type {
   DeviceRow,
   Env,
+  ExternalSourceFields,
+  ExternalSourceRow,
   FavoriteArtistFields,
   FavoriteArtistRow,
   FavoriteShowFields,
@@ -250,6 +252,7 @@ interface SyncBody {
   favoriteArtistChanges?: unknown;
   favoriteShowChanges?: unknown;
   likedTrackChanges?: unknown;
+  externalSourceChanges?: unknown;
 }
 
 // ------------------------------------------------------- incoming change validation
@@ -421,6 +424,42 @@ function parseLikedTrackFields(value: unknown, index: number): LikedTrackFields 
   };
 }
 
+function parseExternalSourceFields(value: unknown, index: number): ExternalSourceFields {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new ValidationError(`externalSourceChanges[${index}] must be an object`);
+  }
+  const c = value as Record<string, unknown>;
+  const at = (field: string) => `externalSourceChanges[${index}].${field}`;
+
+  const queueKey = text(c.queueKey, at("queueKey"), MAX_QUEUE_KEY_CHARS);
+  if (queueKey.length === 0) throw new ValidationError(`${at("queueKey")} must not be empty`);
+
+  const kind = text(c.kind, at("kind"), 32);
+  if (kind !== "archive" && kind !== "m3u") {
+    throw new ValidationError(`${at("kind")} must be archive or m3u`);
+  }
+  if ((kind === "archive") !== queueKey.startsWith("archive:")) {
+    throw new ValidationError(`${at("queueKey")} must start with "archive:" iff kind is "archive"`);
+  }
+  if ((kind === "m3u") !== queueKey.startsWith("m3u:")) {
+    throw new ValidationError(`${at("queueKey")} must start with "m3u:" iff kind is "m3u"`);
+  }
+
+  const sourceValue = text(c.value, at("value"), MAX_URL_CHARS);
+  if (sourceValue.length === 0) throw new ValidationError(`${at("value")} must not be empty`);
+
+  return {
+    queueKey,
+    kind,
+    value: sourceValue,
+    title: text(c.title, at("title"), MAX_TEXT_CHARS),
+    saved: bool(c.saved, at("saved")),
+    addedAt: nonNegativeInt(c.addedAt, at("addedAt")),
+    updatedAt: nonNegativeInt(c.updatedAt, at("updatedAt")),
+    deletedAt: optionalNonNegativeInt(c.deletedAt, at("deletedAt")),
+  };
+}
+
 /**
  * Validates the /sync request body into `{ since, incoming }`, or returns the 4xx Response to send.
  * Content-Length is only a hint (absent on chunked uploads), so `readJson` enforces the byte cap on
@@ -438,6 +477,8 @@ async function parseSyncRequest(
       favoriteShowsAware: boolean;
       incomingLikedTracks: LikedTrackFields[];
       likedTracksAware: boolean;
+      incomingExternalSources: ExternalSourceFields[];
+      externalSourcesAware: boolean;
     }
   | Response
 > {
@@ -484,15 +525,26 @@ async function parseSyncRequest(
     );
   }
 
+  if (body.externalSourceChanges !== undefined && !Array.isArray(body.externalSourceChanges)) {
+    return badRequest("externalSourceChanges must be an array when present");
+  }
+  if ((body.externalSourceChanges?.length ?? 0) > MAX_CHANGES_PER_SYNC) {
+    return tooLarge(
+      `externalSourceChanges exceeds ${MAX_CHANGES_PER_SYNC} entries; push in smaller batches`
+    );
+  }
+
   let incoming: ProgressFields[];
   let incomingShows: FavoriteShowFields[];
   let incomingFavorites: FavoriteArtistFields[];
   let incomingLikedTracks: LikedTrackFields[];
+  let incomingExternalSources: ExternalSourceFields[];
   try {
     incoming = body.changes.map(parseProgressFields);
     incomingFavorites = (body.favoriteArtistChanges ?? []).map(parseFavoriteArtistFields);
     incomingShows = (body.favoriteShowChanges ?? []).map(parseFavoriteShowFields);
     incomingLikedTracks = (body.likedTrackChanges ?? []).map(parseLikedTrackFields);
+    incomingExternalSources = (body.externalSourceChanges ?? []).map(parseExternalSourceFields);
   } catch (e) {
     if (e instanceof ValidationError) return badRequest(e.message);
     throw e;
@@ -509,6 +561,8 @@ async function parseSyncRequest(
     favoriteShowsAware: body.favoriteShowChanges !== undefined,
     incomingLikedTracks,
     likedTracksAware: body.likedTrackChanges !== undefined,
+    incomingExternalSources,
+    externalSourcesAware: body.externalSourceChanges !== undefined,
   };
 }
 
@@ -565,6 +619,8 @@ async function handleSync(request: Request, env: Env): Promise<Response> {
     favoriteShowsAware,
     incomingLikedTracks,
     likedTracksAware,
+    incomingExternalSources,
+    externalSourcesAware,
   } = parsed;
 
   const now = Date.now();
@@ -606,22 +662,33 @@ async function handleSync(request: Request, env: Env): Promise<Response> {
   if (incomingLikedTracks.length > 0) {
     await applyIncomingLikedTrackChanges(env, device, incomingLikedTracks, now);
   }
+  if (incomingExternalSources.length > 0) {
+    await applyIncomingExternalSourceChanges(env, device, incomingExternalSources, now);
+  }
 
-  const { progressResults, favoriteResults, favoriteShowResults, likedTrackResults, currentSeq } =
-    await pullChanges(
-      env,
-      device,
-      since,
-      favoritesAware,
-      favoriteShowsAware,
-      likedTracksAware,
-      cursor.retentionFloorSeq
-    );
+  const {
+    progressResults,
+    favoriteResults,
+    favoriteShowResults,
+    likedTrackResults,
+    externalSourceResults,
+    currentSeq,
+  } = await pullChanges(
+    env,
+    device,
+    since,
+    favoritesAware,
+    favoriteShowsAware,
+    likedTracksAware,
+    externalSourcesAware,
+    cursor.retentionFloorSeq
+  );
   console.log(
     "handleSync elapsed: " +
       `${Date.now() - startMs}ms (in: progress=${incoming.length}, favorites=${incomingFavorites.length}, ` +
-      `likedTracks=${incomingLikedTracks.length}, out: progress=${progressResults.length}, ` +
-      `favorites=${favoriteResults.length}, likedTracks=${likedTrackResults.length})`
+      `likedTracks=${incomingLikedTracks.length}, externalSources=${incomingExternalSources.length}, ` +
+      `out: progress=${progressResults.length}, favorites=${favoriteResults.length}, ` +
+      `likedTracks=${likedTrackResults.length}, externalSources=${externalSourceResults.length})`
   );
 
   return json(
@@ -629,9 +696,12 @@ async function handleSync(request: Request, env: Env): Promise<Response> {
       seq: Math.max(currentSeq, since),
       changes: progressResults.map(toWireRow),
       favoriteArtistChanges: favoriteResults.map(toWireFavoriteRow),
-      // Only for show-aware / liked-track-aware requests, so older clients never see the new fields.
+      // Only for aware requests, so older clients never see the new fields.
       ...(favoriteShowsAware ? { favoriteShowChanges: favoriteShowResults.map(toWireFavoriteShowRow) } : {}),
       ...(likedTracksAware ? { likedTrackChanges: likedTrackResults.map(toWireLikedTrackRow) } : {}),
+      ...(externalSourcesAware
+        ? { externalSourceChanges: externalSourceResults.map(toWireExternalSourceRow) }
+        : {}),
     },
     200,
     responseHeaders
@@ -649,12 +719,14 @@ async function pullChanges(
   favoritesAware: boolean,
   favoriteShowsAware: boolean,
   likedTracksAware: boolean,
+  externalSourcesAware: boolean,
   retentionFloorSeq: number
 ): Promise<{
   progressResults: ProgressRow[];
   favoriteResults: FavoriteArtistRow[];
   favoriteShowResults: FavoriteShowRow[];
   likedTrackResults: LikedTrackRow[];
+  externalSourceResults: ExternalSourceRow[];
   currentSeq: number;
 }> {
   const progressRows = await env.DB.prepare(
@@ -699,6 +771,17 @@ async function pullChanges(
     likedTrackResults = likedTrackRows.results ?? [];
   }
 
+  // Same replay-from-0 rule as artists, shows, and liked tracks.
+  let externalSourceResults: ExternalSourceRow[] = [];
+  if (externalSourcesAware) {
+    const externalSourceRows = await env.DB.prepare(
+      "SELECT * FROM external_sources WHERE groupId = ? ORDER BY seq ASC"
+    )
+      .bind(device.groupId)
+      .all<ExternalSourceRow>();
+    externalSourceResults = externalSourceRows.results ?? [];
+  }
+
   const progressResults = progressRows.results ?? [];
   // The reported cursor must never be lower than the seq of any row in this same response,
   // or the client stores a cursor that undercounts what it just received and re-pulls those
@@ -720,7 +803,14 @@ async function pullChanges(
   // counter with progress written alongside it) would advance the cursor past progress rows this
   // response never saw. Favorites are replayed from 0 on every aware request, so they don't need it.
   const currentSeq = Math.max(lastProgressSeq, retentionFloorSeq);
-  return { progressResults, favoriteResults, favoriteShowResults, likedTrackResults, currentSeq };
+  return {
+    progressResults,
+    favoriteResults,
+    favoriteShowResults,
+    likedTrackResults,
+    externalSourceResults,
+    currentSeq,
+  };
 }
 
 function toWireRow(row: ProgressRow): ProgressFields {
@@ -745,6 +835,14 @@ function toWireFavoriteShowRow(row: FavoriteShowRow): FavoriteShowFields {
 function toWireLikedTrackRow(row: LikedTrackRow): LikedTrackFields {
   const { groupId: _groupId, seq: _seq, lastWriterDeviceId: _writer, ...fields } = row;
   return fields;
+}
+
+function toWireExternalSourceRow(row: ExternalSourceRow): ExternalSourceFields {
+  const { groupId: _groupId, seq: _seq, lastWriterDeviceId: _writer, ...fields } = row;
+  return {
+    ...fields,
+    saved: Boolean(fields.saved),
+  };
 }
 
 export async function applyIncomingChanges(
@@ -1099,6 +1197,86 @@ export async function applyIncomingLikedTrackChanges(
   return accepted.length;
 }
 
+export async function applyIncomingExternalSourceChanges(
+  env: Env,
+  device: DeviceRow,
+  incoming: ExternalSourceFields[],
+  now: number
+): Promise<number> {
+  const normalized = incoming.map((change) => ({
+    ...change,
+    updatedAt: change.updatedAt > now + FUTURE_CLOCK_CLAMP_MS ? now : change.updatedAt,
+    deletedAt: change.deletedAt ?? null,
+  }));
+
+  const dedupedByKey = new Map<string, ExternalSourceFields>();
+  for (const change of normalized) {
+    const existing = dedupedByKey.get(change.queueKey);
+    if (!existing || change.updatedAt >= existing.updatedAt) {
+      dedupedByKey.set(change.queueKey, change);
+    }
+  }
+  const deduped = [...dedupedByKey.values()];
+
+  const keys = deduped.map((c) => c.queueKey);
+  const existingByKey = new Map<string, number>();
+  for (let i = 0; i < keys.length; i += KEY_LOOKUP_CHUNK) {
+    const chunk = keys.slice(i, i + KEY_LOOKUP_CHUNK);
+    const placeholders = chunk.map(() => "?").join(",");
+    const existingRows = await env.DB.prepare(
+      `SELECT queueKey, updatedAt FROM external_sources WHERE groupId = ? AND queueKey IN (${placeholders})`
+    )
+      .bind(device.groupId, ...chunk)
+      .all<{ queueKey: string; updatedAt: number }>();
+    for (const r of existingRows.results ?? []) existingByKey.set(r.queueKey, r.updatedAt);
+  }
+
+  const accepted = deduped.filter((change) => {
+    const existingUpdatedAt = existingByKey.get(change.queueKey);
+    return existingUpdatedAt === undefined || change.updatedAt >= existingUpdatedAt;
+  });
+  if (accepted.length === 0) return 0;
+
+  const bumped = await env.DB.prepare(
+    "UPDATE seqs SET next = next + ? WHERE groupId = ? RETURNING next"
+  )
+    .bind(accepted.length, device.groupId)
+    .first<{ next: number }>();
+  if (!bumped) throw new Error(`no seq counter for group ${device.groupId}`);
+  const firstSeq = bumped.next - accepted.length;
+
+  // The WHERE on the upsert re-checks last-writer-wins at write time: the lookup above is a
+  // separate round trip, so a newer write from another device may have landed since.
+  const statements = accepted.map((change, i) =>
+    env.DB.prepare(
+      `INSERT INTO external_sources
+         (groupId, queueKey, kind, value, title, saved, addedAt, updatedAt, deletedAt, seq,
+          lastWriterDeviceId)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (groupId, queueKey) DO UPDATE SET
+         kind = excluded.kind, value = excluded.value, title = excluded.title,
+         saved = excluded.saved, addedAt = excluded.addedAt, updatedAt = excluded.updatedAt,
+         deletedAt = excluded.deletedAt, seq = excluded.seq,
+         lastWriterDeviceId = excluded.lastWriterDeviceId
+       WHERE excluded.updatedAt >= external_sources.updatedAt`
+    ).bind(
+      device.groupId,
+      change.queueKey,
+      change.kind,
+      change.value,
+      change.title,
+      change.saved ? 1 : 0,
+      change.addedAt,
+      change.updatedAt,
+      change.deletedAt,
+      firstSeq + i,
+      device.id
+    )
+  );
+  await env.DB.batch(statements);
+  return accepted.length;
+}
+
 // ------------------------------------------------------------------ health
 
 /**
@@ -1155,39 +1333,54 @@ export async function purgeOldTombstones(
        FROM liked_tracks
        WHERE deletedAt IS NOT NULL AND deletedAt < ?
        GROUP BY groupId
+       UNION ALL
+       SELECT groupId, MAX(seq) as maxSeq
+       FROM external_sources
+       WHERE deletedAt IS NOT NULL AND deletedAt < ?
+       GROUP BY groupId
      )
      GROUP BY groupId`
   )
-    .bind(cutoff, cutoff, cutoff, cutoff)
+    .bind(cutoff, cutoff, cutoff, cutoff, cutoff)
     .all<{ groupId: string; maxSeq: number }>();
 
   const groups = candidates.results ?? [];
   let rowsPurged = 0;
 
   for (const group of groups) {
-    const [, deleteProgressResult, deleteFavoritesResult, deleteShowsResult, deleteLikedTracksResult] =
-      await env.DB.batch([
-        env.DB.prepare(
-          "UPDATE seqs SET retentionFloorSeq = MAX(retentionFloorSeq, ?) WHERE groupId = ?"
-        ).bind(group.maxSeq, group.groupId),
-        env.DB.prepare(
-          "DELETE FROM progress WHERE groupId = ? AND deletedAt IS NOT NULL AND deletedAt < ?"
-        ).bind(group.groupId, cutoff),
-        env.DB.prepare(
-          "DELETE FROM favorite_artists WHERE groupId = ? AND deletedAt IS NOT NULL AND deletedAt < ?"
-        ).bind(group.groupId, cutoff),
-        env.DB.prepare(
-          "DELETE FROM favorite_shows WHERE groupId = ? AND deletedAt IS NOT NULL AND deletedAt < ?"
-        ).bind(group.groupId, cutoff),
-        env.DB.prepare(
-          "DELETE FROM liked_tracks WHERE groupId = ? AND deletedAt IS NOT NULL AND deletedAt < ?"
-        ).bind(group.groupId, cutoff),
-      ]);
+    const [
+      ,
+      deleteProgressResult,
+      deleteFavoritesResult,
+      deleteShowsResult,
+      deleteLikedTracksResult,
+      deleteExternalSourcesResult,
+    ] = await env.DB.batch([
+      env.DB.prepare(
+        "UPDATE seqs SET retentionFloorSeq = MAX(retentionFloorSeq, ?) WHERE groupId = ?"
+      ).bind(group.maxSeq, group.groupId),
+      env.DB.prepare(
+        "DELETE FROM progress WHERE groupId = ? AND deletedAt IS NOT NULL AND deletedAt < ?"
+      ).bind(group.groupId, cutoff),
+      env.DB.prepare(
+        "DELETE FROM favorite_artists WHERE groupId = ? AND deletedAt IS NOT NULL AND deletedAt < ?"
+      ).bind(group.groupId, cutoff),
+      env.DB.prepare(
+        "DELETE FROM favorite_shows WHERE groupId = ? AND deletedAt IS NOT NULL AND deletedAt < ?"
+      ).bind(group.groupId, cutoff),
+      env.DB.prepare(
+        "DELETE FROM liked_tracks WHERE groupId = ? AND deletedAt IS NOT NULL AND deletedAt < ?"
+      ).bind(group.groupId, cutoff),
+      env.DB.prepare(
+        "DELETE FROM external_sources WHERE groupId = ? AND deletedAt IS NOT NULL AND deletedAt < ?"
+      ).bind(group.groupId, cutoff),
+    ]);
     rowsPurged +=
       deleteProgressResult.meta.changes +
       deleteFavoritesResult.meta.changes +
       deleteShowsResult.meta.changes +
-      deleteLikedTracksResult.meta.changes;
+      deleteLikedTracksResult.meta.changes +
+      deleteExternalSourcesResult.meta.changes;
   }
 
   return { groupsPurged: groups.length, rowsPurged };

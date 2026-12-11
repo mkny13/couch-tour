@@ -113,3 +113,23 @@ export interface LikedTrackRow extends LikedTrackFields {
   seq: number;
   lastWriterDeviceId: string | null;
 }
+
+/** Wire-shape fields for an external-source record (archive.org item or M3U playlist URL). */
+export interface ExternalSourceFields {
+  queueKey: string;
+  kind: "archive" | "m3u";
+  value: string;
+  title: string;
+  saved: boolean;
+  addedAt: number;
+  updatedAt: number;
+  deletedAt: number | null;
+}
+
+/** D1 row for `external_sources` (`saved` is 0/1 in SQLite). */
+export interface ExternalSourceRow extends Omit<ExternalSourceFields, "saved"> {
+  groupId: string;
+  saved: number;
+  seq: number;
+  lastWriterDeviceId: string | null;
+}
