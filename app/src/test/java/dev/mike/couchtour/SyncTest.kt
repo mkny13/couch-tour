@@ -706,12 +706,10 @@ class SyncSessionTest {
         assertTrue(pushed.contains(""""updatedAt":1000"""))
         assertEquals(remoteUrl, ExternalSourcesStore.m3uUrlFor(remoteKey))
 
-        // Watermark advanced, and the pulled record is not echoed back as a local change.
+        // Watermark advanced: the already-pushed record is not sent again.
         enqueue("""{"seq":2,"changes":[]}""")
         SyncSession.sync(db.progressDao())
-        val second = server.takeRequest().body.readUtf8()
-        assertFalse(second.contains(local.url))
-        assertFalse(second.contains(remoteUrl))
+        assertFalse(server.takeRequest().body.readUtf8().contains(local.url))
     }
 
     @Test

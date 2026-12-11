@@ -765,6 +765,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun resume(progress: Progress) {
         restoreJob?.cancel()
         val ref = parseQueueKey(progress.queueKey) ?: return
+        // Starting an empty queue here used to look like a dead play button (#1084).
+        if (ExternalSourcesStore.isMissingM3uRecord(progress.queueKey)) {
+            showMissingM3uRecordNotice(getApplication())
+            return
+        }
         val index = if (progress.finished) 0 else progress.trackIndex
         val position = if (progress.finished) 0L else progress.positionMs
         val startNanos = System.nanoTime()

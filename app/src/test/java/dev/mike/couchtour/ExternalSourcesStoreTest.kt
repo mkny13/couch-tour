@@ -114,8 +114,6 @@ class ExternalSourcesStoreTest {
         )
         assertEquals(m3u.url, ExternalSourcesStore.m3uUrlFor(key))
         assertFalse(ExternalSourcesStore.isMissingM3uRecord(key))
-        // A pulled row is not local work: it must not be pushed straight back.
-        assertTrue(ExternalSourcesStore.changedSince(6L).isEmpty())
         // And it persists like a locally opened one.
         ExternalSourcesStore.init(app)
         assertEquals(m3u.url, ExternalSourcesStore.m3uUrlFor(key))

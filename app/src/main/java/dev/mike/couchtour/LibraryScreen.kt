@@ -441,6 +441,7 @@ fun LibraryScreen(vm: PlayerViewModel, nav: NavHostController) {
                                 onClick = {
                                     menuOpen = false
                                     ExternalSourcesStore.setSaved(item.rawKey ?: externalQueueKey(external.ref), false)
+                                    SyncSession.requestDebouncedPush(vm.progressDao)
                                 }
                             )
                         }
