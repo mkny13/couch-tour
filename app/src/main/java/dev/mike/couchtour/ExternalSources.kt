@@ -119,6 +119,9 @@ fun parseArchiveMetadata(identifier: String, json: String): ExternalQueue {
             durationMs = parseLength(file.str("length")),
             url = url,
             waveformUrl = archiveWaveformUrl(url),
+            // Compilations like mistletapes2026 name the performer per file, not in the title (#1081).
+            artist = file.str("artist")?.trim()?.takeIf { it.isNotEmpty() }
+                ?: file.str("creator")?.trim()?.takeIf { it.isNotEmpty() },
         )
     }
     return ExternalQueue(title, tracks)
@@ -151,9 +154,11 @@ fun parseM3u(text: String, playlistUrl: String = ""): M3uResult {
         }
         if (isHttpsUrl(line)) {
             val index = entries.size
+            val split = pendingLabel?.let(::splitArtistTitle)
             entries += PlayableTrack(
                 id = "m3u:$hash/$index",
-                title = pendingLabel ?: titleFromUrl(line),
+                title = split?.second ?: pendingLabel ?: titleFromUrl(line),
+                artist = split?.first,
                 position = index,
                 durationMs = pendingMs,
                 url = line,

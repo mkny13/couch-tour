@@ -67,6 +67,44 @@ class ExternalSourcesTest {
     }
 
     @Test
+    fun `per-file artist, else creator, else null (#1081)`() {
+        val q = parseArchiveMetadata(
+            "mistletapes2026",
+            item(
+                f("01.mp3", extra = ""","track":"1","title":"Feliz Navidad","artist":"Southern Culture On The Skids","creator":"Ignored""""),
+                f("02.mp3", extra = ""","track":"2","title":"Snow","artist":"  ","creator":" The Creators """"),
+                f("03.mp3", extra = ""","track":"3","title":"Bells""""),
+            ),
+        )
+        assertEquals(listOf("Feliz Navidad", "Snow", "Bells"), q.tracks.map { it.title })
+        assertEquals(listOf("Southern Culture On The Skids", "The Creators", null), q.tracks.map { it.artist })
+    }
+
+    @Test
+    fun `m3u Artist - Title labels split, date-bearing and plain labels stay whole (#1081)`() {
+        val r = parseM3u(
+            "#EXTM3U\n" +
+                "#EXTINF:10,Pee Wee Ellis - Last Christmas\n" +
+                "https://example.com/a.mp3\n" +
+                "#EXTINF:10,Last Christmas - Pee Wee Ellis - 2013-12-xx - Germany\n" +
+                "https://example.com/b.mp3\n" +
+                "#EXTINF:10,Just A Song\n" +
+                "https://example.com/c.mp3\n" +
+                "#EXTINF:10,Pee Wee Ellis - 2013-12-15\n" +
+                "https://example.com/d.mp3\n",
+        )
+        val t = r.entries
+        assertEquals("Last Christmas", t[0].title)
+        assertEquals("Pee Wee Ellis", t[0].artist)
+        assertEquals("Last Christmas - Pee Wee Ellis - 2013-12-xx - Germany", t[1].title)
+        assertNull(t[1].artist)
+        assertEquals("Just A Song", t[2].title)
+        assertNull(t[2].artist)
+        assertEquals("Pee Wee Ellis - 2013-12-15", t[3].title)
+        assertNull(t[3].artist)
+    }
+
+    @Test
     fun `prefers VBR over 64Kbps derivative of one stem`() {
         val q = parseArchiveMetadata(
             "x",

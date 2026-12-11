@@ -1118,6 +1118,9 @@ internal fun MiniPlayer(state: PlayerState, vm: PlayerViewModel, nav: NavHostCon
                 } else {
                     val subtitle = when {
                         state.showDate.isNotEmpty() -> "${state.showDate} · ${state.audioFormat}"
+                        // External compilations carry a per-track artist distinct from the queue title (#1081).
+                        state.artistName.isNotEmpty() && state.artistName != state.queueTitle &&
+                            state.artistName != state.showTitle -> "${state.artistName} · ${state.audioFormat}"
                         state.showTitle.isNotEmpty() -> "${state.showTitle} · ${state.audioFormat}"
                         else -> state.queueTitle
                     }

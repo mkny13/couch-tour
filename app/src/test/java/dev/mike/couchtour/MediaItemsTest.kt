@@ -524,4 +524,17 @@ class MediaItemsTest {
             items.map { it.mediaMetadata.extras?.getString(Keys.LEVELING_KEY) },
         )
     }
+
+    @Test
+    fun `external tracks use their own artist, falling back to the item title (#1081)`() {
+        val tracks = listOf(
+            PlayableTrack(id = "a", title = "Feliz Navidad", url = "https://x.test/a.mp3", artist = "Southern Culture On The Skids"),
+            PlayableTrack(id = "b", title = "Bells", url = "https://x.test/b.mp3"),
+        )
+        val items = externalTrackItems("q", "Mistletapes 2026", "S", tracks)
+        assertEquals("Southern Culture On The Skids", items[0].mediaMetadata.artist)
+        assertEquals("Southern Culture On The Skids", items[0].mediaMetadata.extras?.getString(Keys.ARTIST_NAME))
+        assertEquals("Mistletapes 2026", items[1].mediaMetadata.artist)
+        assertEquals("Mistletapes 2026", items[1].mediaMetadata.extras?.getString(Keys.ARTIST_NAME))
+    }
 }
