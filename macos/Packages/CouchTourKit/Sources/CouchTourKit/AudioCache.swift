@@ -12,6 +12,12 @@ public struct AudioCacheTarget: Equatable, Sendable {
     public let url: URL
     public let queueKey: String
     public let trackIndex: Int
+
+    public init(url: URL, queueKey: String, trackIndex: Int) {
+        self.url = url
+        self.queueKey = queueKey
+        self.trackIndex = trackIndex
+    }
 }
 
 /// Small invisible audio cache for resuming the few most recent in-progress shows (#965,

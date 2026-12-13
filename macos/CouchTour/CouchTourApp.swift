@@ -53,6 +53,9 @@ struct CouchTourApp: App {
             .environmentObject(appModel.phishInSession)
             .preferredColorScheme(appModel.themeSettings.themeMode.colorScheme)
         }
+        // The Home next-stop row needs room for artist, date and venue beside the sidebar and
+        // the 392pt rail; the old default window squeezed the venue link to nothing.
+        .defaultSize(width: 1280, height: 800)
         .commands {
             commands
         }
