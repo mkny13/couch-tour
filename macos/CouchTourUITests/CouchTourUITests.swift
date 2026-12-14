@@ -539,50 +539,30 @@ final class CouchTourUITests: XCTestCase {
 
     // Regression test for: tag-browse failed on macOS v0.105 with
     // "show.link.tag not clickable on 2024-08-14 show.detail".
-    // This test exercises the async tagCatalog resolution path by launching
-    // the app without a tagCatalogOverride, verifying that tags are still
-    // reachable via the fallback accessibility identifier added in
-    // ShowDetailView.tagBadgeView.
+    // Exercises the unresolved-catalog fallback path where `tagCatalog` is empty
+    // on initial render: the badge still exposes `show.link.tag.<name>` and
+    // resolves the slug lazily when clicked.
     func testShowDetailTagOpensTagScreenAsyncCatalog() {
         app.terminate()
-        app.launchEnvironment.removeValue(forKey: "COUCHTOUR_UI_TEST_MODE")
-        // Launch without COUCHTOUR_UI_TEST_SCREEN override so the app opens
-        // the real home screen; tags on show detail views will use the
-        // fallback accessibility identifier when the catalog hasn't resolved
-        // slugs (the scenario that caused the v0.105 failure).
+        app.launchEnvironment["COUCHTOUR_UI_TEST_SCREEN"] = "show_tag_async"
         app.launch()
 
-        // Navigate to a show detail screen.
-        let homeNav = app.descendants(matching: .any)["sidebar.nav.home"].firstMatch
-        XCTAssertTrue(homeNav.waitForExistence(timeout: 10), "sidebar.nav.home not present")
-        homeNav.click()
-
-        let firstShow = app.staticTexts["1997-11-22"].firstMatch
-        XCTAssertTrue(firstShow.waitForExistence(timeout: 10), "first show not found on home screen")
-        firstShow.click()
-
         let showDetail = app.descendants(matching: .any)["show.detail"].firstMatch
-        XCTAssertTrue(showDetail.waitForExistence(timeout: 15), "show.detail not present")
+        XCTAssertTrue(showDetail.waitForExistence(timeout: 10), "show.detail not present")
 
-        // The show header tags should have accessibility identifiers
-        // (show.link.tag.*) even when the tag catalog hasn't resolved slugs.
-        // Use a predicate-matching approach to find any element whose
-        // identifier begins with "show.link.tag".
         let tagElements = app.descendants(matching: .any).matching(
-            NSPredicate(format: "identifier BEGINSWITH 'show.link.tag'")
+            NSPredicate(format: "identifier BEGINSWITH 'show.link.tag.'")
         )
-        if tagElements.count > 0 {
-            let tagButton = tagElements.element(boundBy: 0)
-            XCTAssertTrue(tagButton.waitForExistence(timeout: 10), "show.link.tag element not found")
-            tagButton.click()
+        let tagButton = tagElements.element(boundBy: 0)
+        XCTAssertTrue(tagButton.waitForExistence(timeout: 10), "show.link.tag.* element not found")
+        XCTAssertEqual(tagButton.identifier, "show.link.tag.lore")
+        tagButton.click()
 
-            let tagScreen = app.descendants(matching: .any)["tag.screen"].firstMatch
-            XCTAssertTrue(tagScreen.waitForExistence(timeout: 10), "tag.screen not present after clicking tag")
-        } else {
-            // No tag badges with identifiers found — this is the failure mode
-            // the regression test is designed to catch.
-            XCTFail("No show.link.tag identifier found on show.detail; tag badges may not have resolved slugs")
-        }
+        let tagScreen = app.descendants(matching: .any)["tag.screen"].firstMatch
+        XCTAssertTrue(tagScreen.waitForExistence(timeout: 10), "tag.screen not present after clicking tag")
+
+        let showRow = app.descendants(matching: .any)["tag.row.show.1997-11-17"].firstMatch
+        XCTAssertTrue(showRow.waitForExistence(timeout: 10), "tag.row.show.1997-11-17 not present")
     }
 
     func testShowDetailLayoutStacksAtNarrowWidthAndSideBySideAtWideWidth() {

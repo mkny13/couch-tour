@@ -70,7 +70,9 @@ struct UITestHarnessView: View {
         } else if ProcessInfo.processInfo.environment["COUCHTOUR_UI_TEST_SCREEN"] == "external_rail" {
             ExternalRailHarnessView()
         } else if ProcessInfo.processInfo.environment["COUCHTOUR_UI_TEST_SCREEN"] == "show_tag" {
-            ShowTagHarnessView()
+            ShowTagHarnessView(unresolvedCatalog: false)
+        } else if ProcessInfo.processInfo.environment["COUCHTOUR_UI_TEST_SCREEN"] == "show_tag_async" {
+            ShowTagHarnessView(unresolvedCatalog: true)
         } else if ProcessInfo.processInfo.environment["COUCHTOUR_UI_TEST_SCREEN"] == "show_detail_layout" {
             ShowDetailLayoutHarnessView()
         } else {
@@ -573,6 +575,7 @@ private struct IdleSyncHarnessView: View {
 
 /// Deterministic phish.in show with resolvable tags and stubbed TagView loaders (#988).
 private struct ShowTagHarnessView: View {
+    let unresolvedCatalog: Bool
     @State private var path: [Route] = []
 
     private let fixtureShow = ShowSummary(
@@ -609,7 +612,10 @@ private struct ShowTagHarnessView: View {
             ShowDetailView(
                 show: fixtureShow,
                 initialDetail: fixtureDetail,
-                tagCatalogOverride: catalog,
+                tagCatalogOverride: unresolvedCatalog ? [] : catalog,
+                resolveTagSlugAsync: unresolvedCatalog ? { name in
+                    resolveTagSlug(name: name, in: catalog)
+                } : nil,
                 onOpenTag: { path.append(.tag($0)) }
             )
             .navigationDestination(for: Route.self) { route in
