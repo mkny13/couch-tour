@@ -1407,9 +1407,14 @@ mac_run_tag_browse() {
 
   local tag_link
   tag_link="$(mac::wait_for_id "show.link.tag" "$TIMEOUT" "$DEEP" | head -n1 | cut -f1 || true)"
-  if [[ -z "$tag_link" ]] || ! mac::click "$tag_link" "$DEEP"; then
+  if [[ -z "$tag_link" ]]; then
     mac_screenshot "$id"
-    smoke::result "mac" "$id" "FAIL" "show.link.tag not clickable on 2024-08-14 show.detail"
+    smoke::result "mac" "$id" "FAIL" "show.link.tag identifier not found on 2024-08-14 show.detail (tag catalog may not have loaded)"
+    return 0
+  fi
+  if ! mac::click "$tag_link" "$DEEP"; then
+    mac_screenshot "$id"
+    smoke::result "mac" "$id" "FAIL" "could not click show.link.tag on 2024-08-14 show.detail (hit-testing inside ScrollView)"
     return 0
   fi
 

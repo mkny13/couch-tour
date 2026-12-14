@@ -14,6 +14,7 @@ struct ShowDetailView: View {
     let show: ShowSummary
     var initialDetail: ShowDetail? = nil
     var tagCatalogOverride: [TagInfo]? = nil
+    var resolveTagSlugAsync: ((String) async -> String?)? = nil
     var onOpenTag: ((TagRef) -> Void)? = nil
 
     @State private var detail: ShowDetail?
@@ -573,19 +574,41 @@ struct ShowDetailView: View {
         tagCatalog = (try? await TagCatalog.shared.tags()) ?? []
     }
 
+    private func openTag(slug: String, name: String) {
+        let ref = TagRef(slug: slug, name: name)
+        if let onOpenTag {
+            onOpenTag(ref)
+        } else {
+            appModel.path.append(.tag(ref))
+        }
+    }
+
     @ViewBuilder
     private func tagBadgeView(_ tag: Tag) -> some View {
         if show.artist.backend == .phishin,
            let slug = resolveTagSlug(name: tag.name, in: tagCatalog) {
             TagBadge(tag) {
-                let ref = TagRef(slug: slug, name: tag.name)
-                if let onOpenTag {
-                    onOpenTag(ref)
-                } else {
-                    appModel.path.append(.tag(ref))
-                }
+                openTag(slug: slug, name: tag.name)
             }
             .accessibilityIdentifier("\(AXIdentifiers.showLinkTag).\(slug)")
+        } else if show.artist.backend == .phishin {
+            // Fallback: resolve the slug lazily (catalog may not have loaded
+            // yet) and navigate when tapped, so the badge stays clickable.
+            let fallbackIdentifier = "\(AXIdentifiers.showLinkTag).\(tag.name.lowercased().replacingOccurrences(of: " ", with: "-"))"
+            TagBadge(tag) {
+                Task {
+                    let slug: String?
+                    if let resolveTagSlugAsync {
+                        slug = await resolveTagSlugAsync(tag.name)
+                    } else {
+                        slug = await TagCatalog.shared.resolveSlug(name: tag.name)
+                    }
+                    if let slug {
+                        openTag(slug: slug, name: tag.name)
+                    }
+                }
+            }
+            .accessibilityIdentifier(fallbackIdentifier)
         } else {
             TagBadge(tag)
         }
