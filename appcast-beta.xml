@@ -6,6 +6,15 @@
         <description>Most recent changes with links to updates.</description>
         <language>en</language>
         <item>
+            <title>0.105-beta</title>
+            <pubDate>Mon, 14 Dec 2026 05:37:14 +0000</pubDate>
+            <sparkle:version>60</sparkle:version>
+            <sparkle:shortVersionString>0.105-beta</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <enclosure url="https://github.com/mkny13/couch-tour/releases/download/v0.105/CouchTourBeta-v0.105.zip" length="9276505" type="application/octet-stream" sparkle:edSignature="Y0gmK42aT5nWXDoJEw1jFCnpsAmzAEEQDrNUNIaL6aTM457rdO/Z6qittVzC2t0tweTI8DU1t1v5n6MaaYt+Ag=="/>
+        </item>
+        <item>
             <title>0.103-beta</title>
             <pubDate>Mon, 07 Dec 2026 18:59:58 +0000</pubDate>
             <sparkle:version>58</sparkle:version>
@@ -22,15 +31,6 @@
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
             <enclosure url="https://github.com/mkny13/couch-tour/releases/download/v0.101/CouchTourBeta-v0.101.zip" length="8884516" type="application/octet-stream" sparkle:edSignature="3jMRqnqtrhh2dEO89Td9zbONQRkP/v3ubOZsbD42H1Nph5yrEBc71Kh21PwjwOtrZfoN7IC7OFGE9Rj78XKFAQ=="/>
-        </item>
-        <item>
-            <title>0.98-beta</title>
-            <pubDate>Wed, 28 Oct 2026 14:11:29 +0000</pubDate>
-            <sparkle:version>52</sparkle:version>
-            <sparkle:shortVersionString>0.98-beta</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <enclosure url="https://github.com/mkny13/couch-tour/releases/download/v0.98/CouchTourBeta-v0.98.zip" length="8543851" type="application/octet-stream" sparkle:edSignature="23xleafE5kXd2y/sLHQ6pc3GhdrgEE44sb972RVIUeHFuzWrPNnAgh1qjJcdYrNEf1nyWsgVaCuyUq5sMzOvBw=="/>
         </item>
         <item>
             <title>0.82-beta</title>
