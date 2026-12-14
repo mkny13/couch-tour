@@ -587,7 +587,13 @@ struct ShowDetailView: View {
             }
             .accessibilityIdentifier("\(AXIdentifiers.showLinkTag).\(slug)")
         } else {
+            // Fallback: always provide an accessibility identifier so the tag
+            // is reachable even when the slug can't be resolved (e.g. catalog
+            // hasn't loaded yet or the tag isn't in the phish.in /tags catalog).
+            // Use a sanitized version of the tag name as the identifier slug.
+            let fallbackIdentifier = "\(AXIdentifiers.showLinkTag).\(tag.name.lowercased().replacingOccurrences(of: #" "#, with: "-"))"
             TagBadge(tag)
+                .accessibilityIdentifier(fallbackIdentifier)
         }
     }
 }
