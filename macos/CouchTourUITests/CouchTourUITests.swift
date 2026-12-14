@@ -545,6 +545,7 @@ final class CouchTourUITests: XCTestCase {
     // ShowDetailView.tagBadgeView.
     func testShowDetailTagOpensTagScreenAsyncCatalog() {
         app.terminate()
+        app.launchEnvironment.removeValue(forKey: "COUCHTOUR_UI_TEST_MODE")
         // Launch without COUCHTOUR_UI_TEST_SCREEN override so the app opens
         // the real home screen; tags on show detail views will use the
         // fallback accessibility identifier when the catalog hasn't resolved

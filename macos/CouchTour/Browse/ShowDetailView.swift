@@ -587,13 +587,22 @@ struct ShowDetailView: View {
             }
             .accessibilityIdentifier("\(AXIdentifiers.showLinkTag).\(slug)")
         } else {
-            // Fallback: always provide an accessibility identifier so the tag
-            // is reachable even when the slug can't be resolved (e.g. catalog
-            // hasn't loaded yet or the tag isn't in the phish.in /tags catalog).
-            // Use a sanitized version of the tag name as the identifier slug.
-            let fallbackIdentifier = "\(AXIdentifiers.showLinkTag).\(tag.name.lowercased().replacingOccurrences(of: #" "#, with: "-"))"
-            TagBadge(tag)
-                .accessibilityIdentifier(fallbackIdentifier)
+            // Fallback: resolve the slug lazily (catalog may not have loaded
+            // yet) and navigate when tapped, so the badge stays clickable.
+            let fallbackIdentifier = "\\(AXIdentifiers.showLinkTag).\\(tag.name.lowercased().replacingOccurrences(of: #\" \"#, with: \"-\"))"
+            TagBadge(tag) {
+                Task {
+                    if let slug = await TagCatalog.shared.resolveSlug(name: tag.name) {
+                        let ref = TagRef(slug: slug, name: tag.name)
+                        if let onOpenTag {
+                            onOpenTag(ref)
+                        } else {
+                            appModel.path.append(.tag(ref))
+                        }
+                    }
+                }
+            }
+            .accessibilityIdentifier(fallbackIdentifier)
         }
     }
 }
