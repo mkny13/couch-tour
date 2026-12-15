@@ -20,7 +20,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -85,6 +87,8 @@ fun YouTubeChannelScreen(
 ) {
     val finishedList by finishedKeysFlow.collectAsState(initial = emptyList())
     val finishedKeys = remember(finishedList) { finishedList.toSet() }
+    val favoriteKeys by Favorites.keys.collectAsState()
+    val preferences by vm.artistTourPreferenceDao.getAllPreferences().collectAsState(initial = emptyList())
 
     var attempt by remember(locator) { mutableIntStateOf(0) }
     var forceRefresh by remember(locator) { mutableStateOf(false) }
@@ -92,6 +96,8 @@ fun YouTubeChannelScreen(
 
     var selectedTab by remember(locator) { mutableStateOf(ChannelTab.UPLOADS) }
     var oldestFirst by remember(locator) { mutableStateOf(true) }
+    var showTourPicker by remember(locator) { mutableStateOf(false) }
+    var scopedPlaylistVideos by remember(locator) { mutableStateOf<List<ChannelVideo>?>(null) }
 
     var playlistsAttempt by remember(locator) { mutableIntStateOf(0) }
     var playlistsState by remember(locator) { mutableStateOf<PlaylistsLoadUi>(PlaylistsLoadUi.Loading) }
@@ -117,16 +123,32 @@ fun YouTubeChannelScreen(
     }
 
     val readyInfo = (uiState as? ChannelLoadUi.Ready)?.info
+    val channelKey = readyInfo?.let { youtubeChannelArtistKey(it.channelId) }
+    val channelPref = remember(preferences, channelKey) {
+        channelKey?.let { key -> preferences.firstOrNull { it.artistKey == key } }
+    }
+    val activeScope = remember(channelPref) { decodeChannelScopePreference(channelPref) }
 
-    LaunchedEffect(readyInfo?.channelId, selectedTab, playlistsAttempt) {
+    LaunchedEffect(readyInfo?.channelId, selectedTab, showTourPicker, playlistsAttempt) {
         val channelId = readyInfo?.channelId ?: return@LaunchedEffect
-        if (selectedTab != ChannelTab.PLAYLISTS) return@LaunchedEffect
+        if (selectedTab != ChannelTab.PLAYLISTS && !showTourPicker) return@LaunchedEffect
+        if (playlistsState is PlaylistsLoadUi.Ready && playlistsAttempt == 0) return@LaunchedEffect
         playlistsState = PlaylistsLoadUi.Loading
         val res = source.loadPlaylists(channelId, forceRefresh = playlistsAttempt > 0)
         playlistsState = res.fold(
             onSuccess = { PlaylistsLoadUi.Ready(it) },
             onFailure = { PlaylistsLoadUi.Error(channelErrorMessage(it)) },
         )
+    }
+
+    LaunchedEffect(activeScope, attempt) {
+        when (activeScope) {
+            ChannelTourScope.Uploads -> scopedPlaylistVideos = null
+            is ChannelTourScope.Playlist -> {
+                val res = source.loadPlaylistVideos(activeScope.playlistId, forceRefresh = false)
+                scopedPlaylistVideos = res.getOrNull()
+            }
+        }
     }
 
     LaunchedEffect(selectedPlaylist?.id, playlistVideosAttempt) {
@@ -173,16 +195,57 @@ fun YouTubeChannelScreen(
                 },
             )
             is ChannelLoadUi.Ready -> {
+                val key = youtubeChannelArtistKey(s.info.channelId)
+                val isFollowed = key in favoriteKeys
                 val uploadsScope = remember(s.uploads) { tourScopeVideos(s.uploads, playlist = null) }
-                val (heard, total) = remember(uploadsScope, finishedKeys) {
-                    heardCount(uploadsScope, finishedKeys)
+                val activeScopeVideos = remember(uploadsScope, activeScope, scopedPlaylistVideos) {
+                    when (activeScope) {
+                        ChannelTourScope.Uploads -> uploadsScope
+                        is ChannelTourScope.Playlist ->
+                            scopedPlaylistVideos?.let { tourScopeVideos(s.uploads, playlist = it) } ?: uploadsScope
+                    }
+                }
+                val (heard, total) = remember(activeScopeVideos, finishedKeys) {
+                    heardCount(activeScopeVideos, finishedKeys)
+                }
+                val activePlaylistTitle = (activeScope as? ChannelTourScope.Playlist)?.let { sc ->
+                    (playlistsState as? PlaylistsLoadUi.Ready)?.playlists?.firstOrNull { it.id == sc.playlistId }?.title
                 }
 
                 ChannelBanner(
                     info = s.info,
                     heard = heard,
                     total = total,
+                    isFollowed = isFollowed,
+                    onToggleFollow = { Favorites.toggle(key) },
+                    tourLabel = when (activeScope) {
+                        ChannelTourScope.Uploads -> "Tour: Uploads"
+                        is ChannelTourScope.Playlist -> "Tour: ${activePlaylistTitle ?: "Playlist"}"
+                    },
+                    tourSelected = activeScope is ChannelTourScope.Playlist,
+                    onOpenTourPicker = { showTourPicker = true },
                 )
+
+                if (showTourPicker) {
+                    ChannelTourScopeDialog(
+                        playlistsState = playlistsState,
+                        activeScope = activeScope,
+                        onSelectUploads = {
+                            vm.clearArtistTourPreference(key)
+                            showTourPicker = false
+                        },
+                        onSelectPlaylist = { pl ->
+                            vm.setArtistTourPreference(
+                                artistKey = key,
+                                tourName = encodeChannelScopePreference(ChannelTourScope.Playlist(pl.id)),
+                                year = null,
+                            )
+                            showTourPicker = false
+                        },
+                        onRetryPlaylists = { playlistsAttempt++ },
+                        onDismiss = { showTourPicker = false },
+                    )
+                }
 
                 PrimaryTabRow(selectedTabIndex = selectedTab.ordinal) {
                     Tab(
@@ -324,39 +387,143 @@ private fun ChannelBanner(
     info: ChannelInfo,
     heard: Int,
     total: Int,
+    isFollowed: Boolean,
+    onToggleFollow: () -> Unit,
+    tourLabel: String,
+    tourSelected: Boolean,
+    onOpenTourPicker: () -> Unit,
 ) {
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        AsyncImage(
-            model = info.avatarUrl,
-            contentDescription = info.name,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .size(48.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceVariant),
-        )
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                info.name,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AsyncImage(
+                model = info.avatarUrl,
+                contentDescription = info.name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
             )
-            Text(
-                "$heard of $total heard",
-                fontSize = 13.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.testTag(A11yTags.YOUTUBE_CHANNEL_HEARD),
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    info.name,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    "$heard of $total heard",
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag(A11yTags.YOUTUBE_CHANNEL_HEARD),
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            FilterChip(
+                selected = isFollowed,
+                onClick = onToggleFollow,
+                label = { Text(if (isFollowed) "Following" else "Follow") },
+                modifier = Modifier.testTag(A11yTags.YOUTUBE_CHANNEL_FOLLOW),
+            )
+            FilterChip(
+                selected = tourSelected,
+                onClick = onOpenTourPicker,
+                label = { Text(tourLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                modifier = Modifier.testTag(A11yTags.YOUTUBE_CHANNEL_TOUR_CHIP),
             )
         }
     }
+}
+
+@Composable
+private fun ChannelTourScopeDialog(
+    playlistsState: PlaylistsLoadUi,
+    activeScope: ChannelTourScope,
+    onSelectUploads: () -> Unit,
+    onSelectPlaylist: (ChannelPlaylist) -> Unit,
+    onRetryPlaylists: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.testTag(A11yTags.YOUTUBE_CHANNEL_TOUR_PICKER),
+        title = { Text("Tour scope") },
+        text = {
+            LazyColumn(modifier = Modifier.fillMaxWidth()) {
+                item(key = "uploads") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(onClick = onSelectUploads)
+                            .padding(vertical = 10.dp)
+                            .testTag(A11yTags.YOUTUBE_CHANNEL_TOUR_OPTION_UPLOADS),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "Uploads (oldest first)",
+                            fontWeight = if (activeScope is ChannelTourScope.Uploads) FontWeight.Bold else FontWeight.Normal,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+                when (playlistsState) {
+                    PlaylistsLoadUi.Loading -> item(key = "loading") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 10.dp),
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(20.dp))
+                        }
+                    }
+                    is PlaylistsLoadUi.Error -> item(key = "error") {
+                        ChannelErrorBlock(message = playlistsState.message, onRetry = onRetryPlaylists)
+                    }
+                    is PlaylistsLoadUi.Ready -> {
+                        items(playlistsState.playlists, key = { it.id }) { pl ->
+                            val selected = (activeScope as? ChannelTourScope.Playlist)?.playlistId == pl.id
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onSelectPlaylist(pl) }
+                                    .padding(vertical = 10.dp)
+                                    .testTag(A11yTags.youtubeChannelTourOption(pl.id)),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    pl.title,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close")
+            }
+        },
+    )
 }
 
 @Composable
@@ -530,4 +697,4 @@ private fun ChannelPlaylistDetail(
     }
 }
 
-private fun youtubeThumbUrl(videoId: String): String = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
+internal fun youtubeThumbUrl(videoId: String): String = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"

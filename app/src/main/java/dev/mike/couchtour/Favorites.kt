@@ -94,6 +94,15 @@ object Favorites {
     private fun liveKeysLocked(): Set<String> =
         rows.values.filter { it.deletedAt == null }.map { it.artistKey }.toSet()
 
+    /** Followed YouTube channel IDs ordered by most recently followed (#1111). */
+    fun followedYouTubeChannelIds(): List<String> = synchronized(lock) {
+        if (!initialized) return emptyList()
+        rows.values
+            .filter { it.deletedAt == null && isYouTubeChannelArtistKey(it.artistKey) }
+            .sortedByDescending { it.updatedAt }
+            .map { it.artistKey.removePrefix("youtube:") }
+    }
+
     private fun publishLocked() {
         _keys.value = liveKeysLocked()
     }

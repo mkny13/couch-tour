@@ -1,5 +1,6 @@
 package dev.mike.couchtour
 
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -71,7 +72,11 @@ internal fun HomeLoadingIndicator(loading: Boolean) {
 }
 
 @Composable
-fun HomeScreen(vm: PlayerViewModel, nav: NavHostController) {
+fun HomeScreen(
+    vm: PlayerViewModel,
+    nav: NavHostController,
+    channelSource: YouTubeChannelSource = YouTubeChannelSource.shared(LocalContext.current),
+) {
     val rawArtists = loadOnce {
         CouchTourApp.startupGate.await()
         loadArtistsByBackend()
@@ -130,10 +135,34 @@ fun HomeScreen(vm: PlayerViewModel, nav: NavHostController) {
             NextStop.load(favoritedArtists, todayStr, preferencesMap)
         }
         val finishedKeys by vm.progressDao.finishedKeys().collectAsState(initial = emptyList())
+        val finishedKeySet = remember(finishedKeys) { finishedKeys.toSet() }
         val nextStop = remember(nextStopShows.value, finishedKeys, focusedArtistKey) {
             val loadedShows = nextStopShows.value?.getOrNull().orEmpty()
             val candidates = focusedCandidates(loadedShows, focusedArtistKey)
             oldestUnplayed(candidates, playedShowIds(finishedKeys))
+        }
+        val followedChannelIds = remember(favoriteKeys) {
+            Favorites.followedYouTubeChannelIds().ifEmpty {
+                favoriteKeys.filter(::isYouTubeChannelArtistKey).map { it.removePrefix("youtube:") }.sorted()
+            }
+        }
+        val followedChannels = remember(followedChannelIds) {
+            followedChannelIds.map { id ->
+                channelSource.cachedChannelInfo(id) ?: ChannelInfo(channelId = id, name = id)
+            }
+        }
+        var youtubeStops by remember { mutableStateOf<List<YouTubeNextStop>>(emptyList()) }
+        LaunchedEffect(followedChannelIds, preferencesMap, finishedKeySet) {
+            youtubeStops = if (followedChannelIds.isEmpty()) {
+                emptyList()
+            } else {
+                youtubeNextStops(
+                    followedChannels = followedChannelIds,
+                    source = channelSource,
+                    finishedKeys = finishedKeySet,
+                    preferences = preferencesMap,
+                )
+            }
         }
 
 
@@ -153,10 +182,11 @@ fun HomeScreen(vm: PlayerViewModel, nav: NavHostController) {
             }
 
             // NEXT TOUR STOP Card
-            if (nextStop != null || favoritedArtists.isNotEmpty()) {
+            if (nextStop != null || favoritedArtists.isNotEmpty() || youtubeStops.isNotEmpty()) {
                 item {
                     NextTourStopCard(
                         show = nextStop,
+                        youtubeStops = if (focusedArtistKey == null) youtubeStops else emptyList(),
                         favoritedArtists = favoritedArtists,
                         focusedArtistKey = focusedArtistKey,
                         nextStopError = nextStopShows.value?.isFailure == true,
@@ -180,7 +210,7 @@ fun HomeScreen(vm: PlayerViewModel, nav: NavHostController) {
             // access to the bands the user cares about, rather than scrolling a merged list
             // that can run to hundreds of entries. Favoriting doesn't remove an artist from
             // that full list, so it still shows up in both places.
-            if (favoritedArtists.isNotEmpty()) {
+            if (favoritedArtists.isNotEmpty() || followedChannels.isNotEmpty()) {
                 item {
                     Column(Modifier.testTag(A11yTags.FAVORITES_LIST)) {
                         SectionHeader("Favorites", divided = true)
@@ -191,6 +221,15 @@ fun HomeScreen(vm: PlayerViewModel, nav: NavHostController) {
                                 artUrl = null,
                                 modifier = Modifier.testTag(A11yTags.favoritesRow(artist.key)),
                                 onClick = { nav.navigate("artist/${artist.backend.id}/${artist.id}") }
+                            )
+                        }
+                        followedChannels.forEach { ch ->
+                            RowItem(
+                                title = ch.name,
+                                subtitle = "YouTube channel",
+                                artUrl = ch.avatarUrl,
+                                modifier = Modifier.testTag(A11yTags.favoritesRow(youtubeChannelArtistKey(ch.channelId))),
+                                onClick = { nav.navigate(youtubeChannelRoute(YouTubeChannelLocator.ChannelId(ch.channelId))) }
                             )
                         }
                     }
@@ -414,6 +453,7 @@ private fun InProgressSection(recent: List<Progress>, historyCount: Int, vm: Pla
 @Composable
 private fun NextTourStopCard(
     show: ShowSummary?,
+    youtubeStops: List<YouTubeNextStop>,
     favoritedArtists: List<ArtistRef>,
     focusedArtistKey: String?,
     nextStopError: Boolean,
@@ -607,6 +647,54 @@ private fun NextTourStopCard(
                                 onClick = { vm.playNextTourStop(show) },
                                 size = 34.dp,
                                 iconSize = 16.dp
+                            )
+                        }
+                    }
+                    youtubeStops.forEachIndexed { index, stop ->
+                        if (index > 0 || (show != null && !nextStopError)) {
+                            HorizontalDivider(color = ledger.panelBorder.copy(alpha = 0.5f))
+                        }
+                        val openVideo = {
+                            nav.navigate(
+                                youtubeRoute(
+                                    videoId = stop.video.videoId,
+                                    title = stop.video.title,
+                                    thumbUrl = youtubeThumbUrl(stop.video.videoId),
+                                    artistName = stop.channel.name,
+                                    artistId = stop.channel.channelId,
+                                )
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(onClick = openVideo)
+                                .padding(horizontal = 14.dp, vertical = 8.dp)
+                                .testTag(A11yTags.homeNextTourStopRow(youtubeChannelArtistKey(stop.channel.channelId))),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    text = stop.video.title,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = ledger.textPrimary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = stop.channel.name,
+                                    fontSize = 13.sp,
+                                    color = ledger.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            CircularPlayButton(
+                                isPlaying = false,
+                                onClick = openVideo,
+                                size = 34.dp,
+                                iconSize = 16.dp,
                             )
                         }
                     }

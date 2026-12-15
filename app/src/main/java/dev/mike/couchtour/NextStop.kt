@@ -354,3 +354,49 @@ suspend fun findNextShow(
     }
     null
 }.getOrNull()
+
+/** Next unheard video in a followed YouTube channel's tour scope (#1111). */
+data class YouTubeNextStop(
+    val channel: ChannelInfo,
+    val video: ChannelVideo,
+)
+
+/**
+ * Computes the oldest unheard video per followed YouTube channel (capped at [MAX_TOUR_ARTISTS]),
+ * loading each channel's configured scope through [YouTubeChannelSource]'s 6-hour cache and
+ * evaluating [nextUnheard] live against [finishedKeys].
+ */
+suspend fun youtubeNextStops(
+    followedChannels: List<String>,
+    source: YouTubeChannelSource,
+    finishedKeys: Set<String>,
+    preferences: Map<String, ArtistTourPreferenceEntity> = emptyMap(),
+): List<YouTubeNextStop> = coroutineScope {
+    val capped = followedChannels
+        .map { it.removePrefix("youtube:") }
+        .filter { it.isNotBlank() }
+        .distinct()
+        .take(MAX_TOUR_ARTISTS)
+    if (capped.isEmpty()) return@coroutineScope emptyList()
+
+    capped.map { channelId ->
+        async {
+            val info = source.cachedChannelInfo(channelId)
+                ?: source.resolveChannel(YouTubeChannelLocator.ChannelId(channelId)).getOrNull()
+                ?: ChannelInfo(channelId = channelId, name = channelId)
+            val pref = preferences[youtubeChannelArtistKey(channelId)] ?: preferences[channelId]
+            val scope = when (val decoded = decodeChannelScopePreference(pref)) {
+                ChannelTourScope.Uploads -> {
+                    val uploads = source.loadUploads(channelId).getOrNull() ?: return@async null
+                    tourScopeVideos(uploads, playlist = null)
+                }
+                is ChannelTourScope.Playlist -> {
+                    val videos = source.loadPlaylistVideos(decoded.playlistId).getOrNull() ?: return@async null
+                    tourScopeVideos(emptyList(), playlist = videos)
+                }
+            }
+            val next = nextUnheard(scope, finishedKeys) ?: return@async null
+            YouTubeNextStop(channel = info, video = next)
+        }
+    }.awaitAll().filterNotNull()
+}

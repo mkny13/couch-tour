@@ -322,3 +322,7 @@ Long-standing items that predate this sprint.
 ## Android YouTube channel page from a pasted channel URL (#1110)
 
 - [ ] `uat-096` **Paste a YouTube channel URL and browse uploads/playlists** (Android) — Library → "Open URL", paste a real channel URL (for example `https://www.youtube.com/@phish`). Check that the channel header shows the channel name, avatar, and `"N of M heard"`, uploads load oldest-first with a toggle to newest-first, playlists load and tapping a playlist opens its videos with a Play button, a tapped video plays audio with the audio/video toggle, and the heard count goes up after it finishes.
+
+## Android YouTube channel follow, tour scope, Home row, and Next Stop (#1111)
+
+- [ ] `uat-097` **Follow a YouTube channel, pick tour scope, and advance Next Stop** (Android & macOS) — Follow a real channel on the phone, check it appears in Home's Favorites and Next Couch Tour Stop shelf, play two of its videos to the end, and check that `"N of M heard"` and the Next Stop card advance. Also switch the channel's Tour chip to a playlist and back to Uploads, and check that the follow and heard count show on the Mac once the macOS part ships.
