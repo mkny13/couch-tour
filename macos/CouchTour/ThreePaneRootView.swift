@@ -16,6 +16,7 @@ struct ThreePaneRootView: View {
 
     @State private var favoritesLoaded = false
     @State private var favoritedArtists: [ArtistRef] = []
+    @State private var followedChannels: [SidebarFollowedChannel] = []
     @State private var relistenArtists: [ArtistRef] = []
     /// Whether the `.search` on top of the path was pushed by typing, so only that one closes
     /// when the field empties. Search opened from the sidebar stays put while its query is
@@ -25,9 +26,17 @@ struct ThreePaneRootView: View {
     var body: some View {
         HStack(spacing: 0) {
             // Left Sidebar
-            SidebarView(favoritedArtists: favoritedArtists, isFavoritesLoaded: favoritesLoaded) { artist in
-                appModel.navigate(to: .artist(artist))
-            }
+            SidebarView(
+                favoritedArtists: favoritedArtists,
+                followedChannels: followedChannels,
+                isFavoritesLoaded: favoritesLoaded,
+                onSelectArtist: { artist in
+                    appModel.navigate(to: .artist(artist))
+                },
+                onSelectChannel: { channel in
+                    appModel.jump(to: .youtubeChannel(.channelId(channel.channelId), title: channel.title))
+                }
+            )
 
             Divider().overlay(colors.panelBorder)
 
@@ -128,6 +137,10 @@ struct ThreePaneRootView: View {
         let merged = mergeArtists(relistenArtists: relistenArtists, favorites: appModel.favorites.keys)
         favoritedArtists = merged.filter { appModel.favorites.keys.contains($0.key) }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        followedChannels = await resolveSidebarFollowedChannels(
+            favoriteKeys: appModel.favorites.keys,
+            cache: appModel.youtubeChannelCache
+        )
         favoritesLoaded = true
     }
 

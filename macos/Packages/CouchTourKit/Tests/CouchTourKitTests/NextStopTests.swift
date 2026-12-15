@@ -432,4 +432,139 @@ final class NextStopTests: XCTestCase {
     func testYtlistKeysAreNotPlayedShows() {
         XCTAssertTrue(playedShowIds(from: ["youtube:dQw4w9WgXcQ", ytlistQueueKey("PLabc123")]).isEmpty)
     }
+
+    // MARK: - YouTube Channel Next Stops (#1113)
+
+    private struct FakeYouTubeChannelSource: YouTubeChannelSource, @unchecked Sendable {
+        var infos: [String: ChannelInfo] = [:]
+        var uploadsByChannel: [String: Result<[ChannelVideo], Error>] = [:]
+        var playlistsById: [String: Result<[ChannelVideo], Error>] = [:]
+
+        func channelInfo(channelId: String) async throws -> ChannelInfo {
+            if let info = infos[channelId] { return info }
+            throw TestError()
+        }
+
+        func uploads(channelId: String) async throws -> [ChannelVideo] {
+            guard let result = uploadsByChannel[channelId] else { throw TestError() }
+            return try result.get()
+        }
+
+        func playlistVideos(playlistId: String) async throws -> [ChannelVideo] {
+            guard let result = playlistsById[playlistId] else { throw TestError() }
+            return try result.get()
+        }
+    }
+
+    func testYoutubeNextStopsPicksOldestUnheardInUploadsOrder() async {
+        let ch = "UC1111111111111111111111"
+        let source = FakeYouTubeChannelSource(
+            infos: [ch: ChannelInfo(channelId: ch, title: "Channel A", thumbnailURL: "https://img/a.jpg", uploadsPlaylistId: "UU1")],
+            uploadsByChannel: [ch: .success([
+                ChannelVideo(videoId: "vidNew", title: "New", publishedAtMs: 300),
+                ChannelVideo(videoId: "vidOld", title: "Old", publishedAtMs: 100),
+                ChannelVideo(videoId: "vidMid", title: "Mid", publishedAtMs: 200),
+            ])]
+        )
+        let stops = await youtubeNextStops(
+            followedChannels: [youtubeChannelArtistKey(ch)],
+            source: source,
+            finishedKeys: [youtubeQueueKey("vidOld")]
+        )
+        XCTAssertEqual(stops.count, 1)
+        XCTAssertEqual(stops.first?.channel.title, "Channel A")
+        XCTAssertEqual(stops.first?.video.videoId, "vidMid")
+    }
+
+    func testYoutubeNextStopsUsesPlaylistOrderScope() async {
+        let ch = "UC2222222222222222222222"
+        let pl = "PLaaaaaaaaaaaaaaaaaaaaaa"
+        let source = FakeYouTubeChannelSource(
+            infos: [ch: ChannelInfo(channelId: ch, title: "Channel B", thumbnailURL: nil, uploadsPlaylistId: "UU2")],
+            uploadsByChannel: [ch: .success([
+                ChannelVideo(videoId: "upload1", title: "Upload 1", publishedAtMs: 100)
+            ])],
+            playlistsById: [pl: .success([
+                ChannelVideo(videoId: "pSecond", title: "Second", publishedAtMs: 100, position: 1),
+                ChannelVideo(videoId: "pFirst", title: "First", publishedAtMs: 500, position: 0),
+                ChannelVideo(videoId: "pThird", title: "Third", publishedAtMs: 200, position: 2),
+            ])]
+        )
+        let pref = ArtistTourPreference(
+            artistKey: youtubeChannelArtistKey(ch),
+            tourName: encodeChannelScopePreference(.playlist(pl)),
+            updatedAt: 1
+        )
+        let stops = await youtubeNextStops(
+            followedChannels: [ch],
+            source: source,
+            finishedKeys: [youtubeQueueKey("pFirst")],
+            preferences: [pref.artistKey: pref]
+        )
+        XCTAssertEqual(stops.map(\.video.videoId), ["pSecond"])
+    }
+
+    func testYoutubeNextStopsSkipsAllHeardAndFetchErrors() async {
+        let chAllHeard = "UC3333333333333333333333"
+        let chError = "UC4444444444444444444444"
+        let chOk = "UC5555555555555555555555"
+        let source = FakeYouTubeChannelSource(
+            infos: [
+                chAllHeard: ChannelInfo(channelId: chAllHeard, title: "Heard", thumbnailURL: nil, uploadsPlaylistId: "UU3"),
+                chOk: ChannelInfo(channelId: chOk, title: "Ok", thumbnailURL: nil, uploadsPlaylistId: "UU5"),
+            ],
+            uploadsByChannel: [
+                chAllHeard: .success([ChannelVideo(videoId: "v1", title: "V1", publishedAtMs: 100)]),
+                chError: .failure(TestError()),
+                chOk: .success([ChannelVideo(videoId: "v2", title: "V2", publishedAtMs: 100)]),
+            ]
+        )
+        let stops = await youtubeNextStops(
+            followedChannels: [chAllHeard, chError, chOk],
+            source: source,
+            finishedKeys: [youtubeQueueKey("v1")]
+        )
+        XCTAssertEqual(stops.map(\.channel.channelId), [chOk])
+        XCTAssertEqual(stops.map(\.video.videoId), ["v2"])
+    }
+
+    func testYoutubeNextStopsCapsAtMaxTourArtists() async {
+        let channels = [
+            "UCaaaaaaaaaaaaaaaaaaaaaa",
+            "UCbbbbbbbbbbbbbbbbbbbbbb",
+            "UCcccccccccccccccccccccc",
+            "UCdddddddddddddddddddddd",
+        ]
+        var infos: [String: ChannelInfo] = [:]
+        var uploads: [String: Result<[ChannelVideo], Error>] = [:]
+        for (idx, ch) in channels.enumerated() {
+            infos[ch] = ChannelInfo(channelId: ch, title: "Ch \(idx)", thumbnailURL: nil, uploadsPlaylistId: "UU\(idx)")
+            uploads[ch] = .success([ChannelVideo(videoId: "vid\(idx)", title: "Vid \(idx)", publishedAtMs: 100)])
+        }
+        let source = FakeYouTubeChannelSource(infos: infos, uploadsByChannel: uploads)
+        let stops = await youtubeNextStops(
+            followedChannels: channels,
+            source: source,
+            finishedKeys: []
+        )
+        XCTAssertEqual(stops.count, maxTourArtists)
+        XCTAssertEqual(stops.map(\.channel.channelId), Array(channels.prefix(maxTourArtists)))
+    }
+
+    func testProgressStorePlaylistTourPreferenceRoundTrip() throws {
+        let store = try ProgressStore()
+        let artistKey = youtubeChannelArtistKey("UC6666666666666666666666")
+        let playlistId = "PL1234567890abcdef"
+        let encoded = encodeChannelScopePreference(.playlist(playlistId))
+        try store.saveTourPreference(ArtistTourPreference(artistKey: artistKey, tourName: encoded, updatedAt: 42))
+
+        let loaded = try store.getTourPreference(artistKey: artistKey)
+        XCTAssertEqual(loaded?.tourName, "playlist:\(playlistId)")
+        XCTAssertEqual(decodeChannelScopePreference(loaded), .playlist(playlistId))
+
+        try store.deleteTourPreference(artistKey: artistKey)
+        let cleared = try store.getTourPreference(artistKey: artistKey)
+        XCTAssertNil(cleared)
+        XCTAssertEqual(decodeChannelScopePreference(cleared), .uploads)
+    }
 }

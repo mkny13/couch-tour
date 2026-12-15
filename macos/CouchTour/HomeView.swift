@@ -17,6 +17,8 @@ struct HomeView: View {
     @State private var discoverCandidates: [ShowSummary] = []
     @State private var startedShowIds: Set<String> = []
     @State private var nextStopShows: [ShowSummary] = []
+    @State private var youtubeNextStopRows: [YouTubeNextStop] = []
+    @State private var followedChannels: [SidebarFollowedChannel] = []
     @State private var tourPreferences: [ArtistTourPreference] = []
 
     @State private var discoverError: Bool = false
@@ -84,6 +86,13 @@ struct HomeView: View {
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier(AXIdentifiers.homeDiscover)
 
+                if !followedChannels.isEmpty {
+                    followedChannelsSection
+                        .padding(.bottom, 24)
+                        .accessibilityElement(children: .contain)
+                        .accessibilityIdentifier(AXIdentifiers.homeFollowedChannels)
+                }
+
                 browsePlaylistsRow
                     .padding(.bottom, 24)
             }
@@ -102,13 +111,35 @@ struct HomeView: View {
             await reloadAll()
         }
         .onChange(of: appModel.favorites.keys) { _, _ in
-            Task { await reloadDiscovery() }
+            Task {
+                await reloadFollowedChannels()
+                await reloadDiscovery()
+            }
         }
         .onChange(of: player.queueKey) { _, _ in
-            Task { await reloadProgress() }
+            Task {
+                await reloadProgress()
+                await reloadYouTubeNextStops()
+            }
+        }
+        .onChange(of: player.isPlaying) { _, _ in
+            Task {
+                await reloadProgress()
+                await reloadYouTubeNextStops()
+            }
+        }
+        .onChange(of: player.youtubeVideo?.id) { _, _ in
+            Task {
+                await reloadProgress()
+                await reloadYouTubeNextStops()
+            }
         }
         .onChange(of: appModel.syncSession.lastSyncedAt) { _, _ in
-            Task { await reloadProgress() }
+            Task {
+                await reloadProgress()
+                await reloadFollowedChannels()
+                await reloadYouTubeNextStops()
+            }
         }
         .alert(
             "Couch Tour",
@@ -438,7 +469,7 @@ struct HomeView: View {
             .padding(.bottom, 8)
 
             // Table rows
-            if nextStopError {
+            if nextStopError && youtubeNextStopRows.isEmpty {
                 VStack(spacing: 12) {
                     ContentUnavailableView(
                         "Couldn't load tour stops",
@@ -450,9 +481,12 @@ struct HomeView: View {
                     }
                 }
                 .padding(.vertical, 24)
-            } else if !nextStopRows.isEmpty {
+            } else if !nextStopRows.isEmpty || !youtubeNextStopRows.isEmpty {
                 ForEach(nextStopRows, id: \.artist.key) { show in
                     tourStopRow(show: show)
+                }
+                ForEach(youtubeNextStopRows, id: \.channel.channelId) { stop in
+                    youtubeTourStopRow(stop: stop)
                 }
             } else {
                 ContentUnavailableView(
@@ -569,6 +603,120 @@ struct HomeView: View {
                 tourPickerArtist = show.artist
             } label: {
                 Label("Track tour…", systemImage: "mappin.and.ellipse")
+            }
+        }
+    }
+
+    private func youtubeTourStopRow(stop: YouTubeNextStop) -> some View {
+        HStack(spacing: 16) {
+            HStack(spacing: 16) {
+                Button {
+                    appModel.path.append(.youtubeChannel(.channelId(stop.channel.channelId), title: stop.channel.title))
+                } label: {
+                    Text(stop.channel.title.isEmpty ? stop.channel.channelId : stop.channel.title)
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(colors.textPrimary)
+                        .lineLimit(1)
+                }
+                .buttonStyle(.plain)
+                .frame(width: 140, alignment: .leading)
+
+                Text(stop.video.title)
+                    .font(.system(size: 14))
+                    .foregroundStyle(colors.textSecondary)
+                    .lineLimit(1)
+                    .frame(minWidth: 120, maxWidth: .infinity, alignment: .leading)
+
+                Text("YouTube")
+                    .font(.system(size: 12))
+                    .foregroundStyle(colors.textMuted)
+                    .frame(width: 64, alignment: .trailing)
+            }
+            .clickableRow(identifier: "\(AXIdentifiers.homeNextStopYouTubeRow).\(stop.channel.channelId)") {
+                tapPlayYouTubeStop(stop)
+            }
+
+            Button {
+                tapPlayYouTubeStop(stop)
+            } label: {
+                Circle()
+                    .stroke(colors.accentIcon, lineWidth: 1)
+                    .frame(width: 30, height: 30)
+                    .overlay(
+                        Image(systemName: "play.fill")
+                            .font(.system(size: 12))
+                            .foregroundStyle(colors.accentTintText)
+                    )
+            }
+            .buttonStyle(.plain)
+            .frame(width: 40, alignment: .trailing)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .border(width: 1, edges: [.top], color: colors.divider)
+    }
+
+    // MARK: - Followed Channels (#1113)
+
+    private var followedChannelsSection: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("FOLLOWED CHANNELS")
+                    .font(.system(size: 11, weight: .semibold))
+                    .tracking(1.4)
+                    .foregroundStyle(colors.textMuted)
+
+                Spacer()
+
+                Text("\(followedChannels.count) \(followedChannels.count == 1 ? "channel" : "channels")")
+                    .font(.system(size: 12))
+                    .foregroundStyle(colors.textMuted)
+            }
+            .padding(.horizontal, 24)
+            .padding(.top, 8)
+            .padding(.bottom, 8)
+
+            GradientHairline(height: 1, opacity: 0.85)
+                .padding(.horizontal, 24)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 14) {
+                    ForEach(followedChannels, id: \.channelId) { channel in
+                        Button {
+                            appModel.path.append(.youtubeChannel(.channelId(channel.channelId), title: channel.title))
+                        } label: {
+                            HStack(spacing: 12) {
+                                ArtworkView(url: channel.thumbnailURL, artist: channel.title, size: 44)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(channel.title)
+                                        .font(.system(size: 14, weight: .medium))
+                                        .foregroundStyle(colors.textPrimary)
+                                        .lineLimit(1)
+                                    Text("YouTube channel")
+                                        .font(.system(size: 12))
+                                        .foregroundStyle(colors.textMuted)
+                                        .lineLimit(1)
+                                }
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 12)
+                            .frame(width: 236)
+                            .background(colors.surface)
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 10)
+                                    .stroke(colors.panelBorder, lineWidth: 1)
+                            )
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("\(AXIdentifiers.homeFollowedChannelCard).\(channel.channelId)")
+                    }
+                }
+                .padding(.horizontal, 24)
+                .padding(.top, 12)
+                .padding(.bottom, 6)
             }
         }
     }
@@ -722,6 +870,19 @@ struct HomeView: View {
             alertMessage = "Couldn't play show: \(error.localizedDescription)"
         }
     }
+
+    private func tapPlayYouTubeStop(_ stop: YouTubeNextStop) {
+        player.playYoutube(video: YouTubeVideo(
+            id: stop.video.videoId,
+            title: stop.video.title,
+            thumbnailURL: stop.channel.thumbnailURL,
+            durationMs: nil,
+            publishedAt: stop.video.publishedAtMs.map { Date(timeIntervalSince1970: Double($0) / 1000.0) },
+            channelId: stop.channel.channelId,
+            description: nil
+        ))
+        appModel.showNowPlaying = true
+    }
     // MARK: - Actions & Data Loading
 
     private func surpriseMe() async {
@@ -806,7 +967,31 @@ struct HomeView: View {
         await appModel.startupRestored()
         await reloadArtists()
         await reloadProgress()
+        await reloadFollowedChannels()
         await reloadDiscovery()
+    }
+
+    private func reloadFollowedChannels() async {
+        followedChannels = await resolveSidebarFollowedChannels(
+            favoriteKeys: appModel.favorites.keys,
+            cache: appModel.youtubeChannelCache
+        )
+    }
+
+    private func reloadYouTubeNextStops() async {
+        let channelIds = appModel.favorites.followedYouTubeChannelIds()
+        guard !channelIds.isEmpty else {
+            youtubeNextStopRows = []
+            return
+        }
+        let prefsMap = Dictionary(uniqueKeysWithValues: tourPreferences.map { ($0.artistKey, $0) })
+        let source = CachedYouTubeChannelSource(cache: appModel.youtubeChannelCache)
+        youtubeNextStopRows = await youtubeNextStops(
+            followedChannels: channelIds,
+            source: source,
+            finishedKeys: finishedKeys,
+            preferences: prefsMap
+        )
     }
 
     private func reloadArtists() async {
@@ -880,6 +1065,8 @@ struct HomeView: View {
         } else {
             nextStopShows = []
         }
+
+        await reloadYouTubeNextStops()
     }
 }
 

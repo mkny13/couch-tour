@@ -27,4 +27,39 @@ final class SidebarFavoritesTests: XCTestCase {
             XCTFail("Expected .artists state")
         }
     }
+
+    func testResolveFollowedChannelsUsesCachedTitleAndFallsBackToId() async throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("SidebarFavoritesTests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let cache = YouTubeChannelCache(directory: dir)
+        let cachedId = "UC1111111111111111111111"
+        let uncachedId = "UC2222222222222222222222"
+        await cache.putChannel(
+            info: ChannelInfo(channelId: cachedId, title: "Phish", thumbnailURL: "https://img/phish.jpg", uploadsPlaylistId: "UU1"),
+            uploads: [],
+            playlists: []
+        )
+
+        let keys: Set<String> = [
+            "phishin:phish",
+            youtubeChannelArtistKey(cachedId),
+            youtubeChannelArtistKey(uncachedId),
+        ]
+        let channels = await resolveSidebarFollowedChannels(favoriteKeys: keys, cache: cache)
+        XCTAssertEqual(channels.count, 2)
+
+        let byId = Dictionary(uniqueKeysWithValues: channels.map { ($0.channelId, $0) })
+        XCTAssertEqual(byId[cachedId]?.title, "Phish")
+        XCTAssertEqual(byId[cachedId]?.thumbnailURL, "https://img/phish.jpg")
+        XCTAssertEqual(byId[uncachedId]?.title, uncachedId)
+        XCTAssertNil(byId[uncachedId]?.thumbnailURL)
+    }
+
+    func testSidebarFavoritesStateWithFollowedChannelsOnly() {
+        let ch = SidebarFollowedChannel(channelId: "UC1111111111111111111111", title: "Phish", thumbnailURL: nil)
+        let state = sidebarFavoritesState(artists: [], channels: [ch], isLoaded: true)
+        XCTAssertEqual(state, .favorites(artists: [], channels: [ch]))
+    }
 }

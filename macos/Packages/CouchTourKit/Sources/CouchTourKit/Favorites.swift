@@ -63,6 +63,14 @@ public final class Favorites: ObservableObject {
             .sorted { $0.updatedAt < $1.updatedAt }
     }
 
+    /// Followed YouTube channel IDs ordered by most recently followed (#1113).
+    public func followedYouTubeChannelIds() -> [String] {
+        rows.values
+            .filter { $0.deletedAt == nil && isYouTubeChannelArtistKey($0.artistKey) }
+            .sorted { $0.updatedAt > $1.updatedAt }
+            .map { String($0.artistKey.dropFirst("youtube:".count)) }
+    }
+
     @discardableResult
     public func applyFromSync(_ changes: [FavoriteArtistSyncRow]) -> Int {
         var accepted = 0

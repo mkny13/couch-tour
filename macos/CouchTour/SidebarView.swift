@@ -11,8 +11,10 @@ struct SidebarView: View {
     @Environment(\.openSettings) private var openSettings
 
     let favoritedArtists: [ArtistRef]
+    let followedChannels: [SidebarFollowedChannel]
     let isFavoritesLoaded: Bool
     let onSelectArtist: (ArtistRef) -> Void
+    let onSelectChannel: (SidebarFollowedChannel) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -112,7 +114,7 @@ struct SidebarView: View {
             .padding(.bottom, 6)
 
         ScrollView {
-            switch sidebarFavoritesState(artists: favoritedArtists, isLoaded: isFavoritesLoaded) {
+            switch sidebarFavoritesState(artists: favoritedArtists, channels: followedChannels, isLoaded: isFavoritesLoaded) {
             case .loading:
                 EmptyView()
             case .empty:
@@ -123,39 +125,81 @@ struct SidebarView: View {
                     .padding(.top, 4)
                     .lineLimit(2)
             case .artists(let sorted):
-                LazyVStack(alignment: .leading, spacing: 1) {
+                favoritesListContainer {
                     ForEach(sorted, id: \.key) { artist in
-                        Button {
-                            onSelectArtist(artist)
-                        } label: {
-                            HStack {
-                                Text(ArtistAbbreviations.label(for: artist.name))
-                                    .font(.system(size: 14))
-                                    .foregroundStyle(colors.textPrimary)
-                                    .lineLimit(1)
-                                Spacer()
-                                if let showCountStr = formatShowCount(artist.showCount) {
-                                    Text(showCountStr)
-                                        .font(.system(size: 12))
-                                        .foregroundStyle(colors.textMuted)
-                                }
-                            }
-                            .frame(height: 32)
-                            .padding(.horizontal, 10)
-                            .background(Color.clear, in: RoundedRectangle(cornerRadius: 7))
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("\(AXIdentifiers.sidebarFavoritesRow).\(artist.backend.rawValue).\(artist.id)")
+                        favoriteArtistRow(artist)
                     }
                 }
-                .padding(.horizontal, 8)
-                // The list id lives on this contained group, not on the ScrollView: an
-                // AXScrollArea also exposes its scroll bars as children, which the
-                // no-unfavorited-in-favorites journey counted as unconfirmed rows (#614).
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier(AXIdentifiers.sidebarFavoritesList)
+            case .favorites(let sortedArtists, let sortedChannels):
+                favoritesListContainer {
+                    ForEach(sortedArtists, id: \.key) { artist in
+                        favoriteArtistRow(artist)
+                    }
+                    ForEach(sortedChannels, id: \.channelId) { channel in
+                        favoriteChannelRow(channel)
+                    }
+                }
             }
+        }
     }
+
+    @ViewBuilder
+    private func favoritesListContainer<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        LazyVStack(alignment: .leading, spacing: 1) {
+            content()
+        }
+        .padding(.horizontal, 8)
+        // The list id lives on this contained group, not on the ScrollView: an
+        // AXScrollArea also exposes its scroll bars as children, which the
+        // no-unfavorited-in-favorites journey counted as unconfirmed rows (#614).
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(AXIdentifiers.sidebarFavoritesList)
+    }
+
+    private func favoriteArtistRow(_ artist: ArtistRef) -> some View {
+        Button {
+            onSelectArtist(artist)
+        } label: {
+            HStack {
+                Text(ArtistAbbreviations.label(for: artist.name))
+                    .font(.system(size: 14))
+                    .foregroundStyle(colors.textPrimary)
+                    .lineLimit(1)
+                Spacer()
+                if let showCountStr = formatShowCount(artist.showCount) {
+                    Text(showCountStr)
+                        .font(.system(size: 12))
+                        .foregroundStyle(colors.textMuted)
+                }
+            }
+            .frame(height: 32)
+            .padding(.horizontal, 10)
+            .background(Color.clear, in: RoundedRectangle(cornerRadius: 7))
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("\(AXIdentifiers.sidebarFavoritesRow).\(artist.backend.rawValue).\(artist.id)")
+    }
+
+    private func favoriteChannelRow(_ channel: SidebarFollowedChannel) -> some View {
+        Button {
+            onSelectChannel(channel)
+        } label: {
+            HStack(spacing: 8) {
+                Text(channel.title)
+                    .font(.system(size: 14))
+                    .foregroundStyle(colors.textPrimary)
+                    .lineLimit(1)
+                Spacer()
+                Image(systemName: "play.rectangle")
+                    .font(.system(size: 11))
+                    .foregroundStyle(colors.textMuted)
+            }
+            .frame(height: 32)
+            .padding(.horizontal, 10)
+            .background(Color.clear, in: RoundedRectangle(cornerRadius: 7))
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("\(AXIdentifiers.sidebarFavoritesChannelRow).\(channel.channelId)")
     }
 
     @ViewBuilder private var syncFooter: some View {

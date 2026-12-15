@@ -39,9 +39,30 @@ struct YouTubeChannelView: View {
     @State private var newestFirst = false
     @State private var selectedPlaylist: ChannelPlaylist?
     @State private var playlistPhase: PlaylistPhase = .idle
+    @State private var tourScope: ChannelTourScope = .uploads
+    @State private var scopedPlaylistVideos: [ChannelVideo]?
 
     private var orderedUploads: [ChannelVideo] {
         tourScopeVideos(uploads: uploads, playlist: nil)
+    }
+
+    private var activeScopeVideos: [ChannelVideo] {
+        switch tourScope {
+        case .uploads:
+            return orderedUploads
+        case .playlist:
+            return tourScopeVideos(uploads: [], playlist: scopedPlaylistVideos ?? [])
+        }
+    }
+
+    private var tourScopeLabel: String {
+        switch tourScope {
+        case .uploads:
+            return "Tour: Uploads"
+        case .playlist(let playlistId):
+            let title = playlists.first(where: { $0.id == playlistId })?.title ?? "Playlist"
+            return "Tour: \(title)"
+        }
     }
 
     private var displayedUploads: [ChannelVideo] {
@@ -95,7 +116,9 @@ struct YouTubeChannelView: View {
 
     @ViewBuilder
     private func loadedContent(info: ChannelInfo) -> some View {
-        let counts = heardCount(scope: orderedUploads, finishedKeys: finishedKeys)
+        let counts = heardCount(scope: activeScopeVideos, finishedKeys: finishedKeys)
+        let artistKey = youtubeChannelArtistKey(info.channelId)
+        let isFollowed = appModel.favorites.keys.contains(artistKey)
         VStack(spacing: 0) {
             HStack(spacing: 16) {
                 ArtworkView(url: info.thumbnailURL, artist: info.title, size: 64)
@@ -109,6 +132,47 @@ struct YouTubeChannelView: View {
                         .accessibilityIdentifier(AXIdentifiers.youtubeChannelHeardCount)
                 }
                 Spacer()
+                Menu {
+                    Button {
+                        selectScope(.uploads, channelId: info.channelId)
+                    } label: {
+                        if case .uploads = tourScope {
+                            Label("Uploads (oldest first)", systemImage: "checkmark")
+                        } else {
+                            Text("Uploads (oldest first)")
+                        }
+                    }
+                    if !playlists.isEmpty {
+                        Divider()
+                        ForEach(playlists) { playlist in
+                            Button {
+                                selectScope(.playlist(playlist.id), channelId: info.channelId)
+                            } label: {
+                                if case .playlist(let currentId) = tourScope, currentId == playlist.id {
+                                    Label(playlist.title, systemImage: "checkmark")
+                                } else {
+                                    Text(playlist.title)
+                                }
+                            }
+                        }
+                    }
+                } label: {
+                    Label(tourScopeLabel, systemImage: "mappin.and.ellipse")
+                }
+                .menuStyle(.borderedButton)
+                .fixedSize()
+                .accessibilityIdentifier(AXIdentifiers.youtubeChannelTourMenu)
+
+                Button {
+                    appModel.favorites.toggle(artistKey)
+                    appModel.syncNow()
+                } label: {
+                    Label(isFollowed ? "Following" : "Follow", systemImage: isFollowed ? "star.fill" : "star")
+                }
+                .buttonStyle(.bordered)
+                .tint(isFollowed ? colors.accent : .secondary)
+                .accessibilityIdentifier(AXIdentifiers.youtubeChannelFollow)
+
                 Button {
                     Task { await loadChannel(forceRefresh: true) }
                 } label: {
@@ -320,6 +384,7 @@ struct YouTubeChannelView: View {
             uploads = cached.uploads
             playlists = cached.playlists
             phase = .loaded(cached.info)
+            await loadTourPreference(channelId: cached.info.channelId)
             return
         }
 
@@ -329,6 +394,7 @@ struct YouTubeChannelView: View {
                 uploads = cached.uploads
                 playlists = cached.playlists
                 phase = .loaded(cached.info)
+                await loadTourPreference(channelId: cached.info.channelId)
                 return
             }
 
@@ -342,6 +408,7 @@ struct YouTubeChannelView: View {
             uploads = loadedUploads
             playlists = loadedPlaylists
             phase = .loaded(info)
+            await loadTourPreference(channelId: info.channelId)
         } catch let error as YouTubeAPIError {
             switch error {
             case .missingApiKey:
@@ -377,6 +444,50 @@ struct YouTubeChannelView: View {
             playlistPhase = .failed("YouTube API quota exceeded or access denied (HTTP 403).")
         } catch {
             playlistPhase = .failed(error.localizedDescription)
+        }
+    }
+
+    private func loadTourPreference(channelId: String) async {
+        let pref = try? appModel.progressStore?.getTourPreference(artistKey: youtubeChannelArtistKey(channelId))
+        let decoded = decodeChannelScopePreference(pref)
+        tourScope = decoded
+        if case .playlist(let playlistId) = decoded {
+            await loadScopePlaylistVideos(playlistId: playlistId)
+        } else {
+            scopedPlaylistVideos = nil
+        }
+    }
+
+    private func selectScope(_ scope: ChannelTourScope, channelId: String) {
+        tourScope = scope
+        let key = youtubeChannelArtistKey(channelId)
+        switch scope {
+        case .uploads:
+            try? appModel.progressStore?.deleteTourPreference(artistKey: key)
+            scopedPlaylistVideos = nil
+        case .playlist(let playlistId):
+            if let encoded = encodeChannelScopePreference(.playlist(playlistId)) {
+                try? appModel.progressStore?.saveTourPreference(
+                    ArtistTourPreference(artistKey: key, tourName: encoded)
+                )
+            }
+            scopedPlaylistVideos = nil
+            Task { await loadScopePlaylistVideos(playlistId: playlistId) }
+        }
+    }
+
+    private func loadScopePlaylistVideos(playlistId: String) async {
+        let cache = appModel.youtubeChannelCache
+        if let cached = await cache.getPlaylistVideos(playlistId, forceRefresh: false) {
+            scopedPlaylistVideos = cached
+            return
+        }
+        guard hasApiKey() else { return }
+        if let videos = try? await YouTubeAPI.playlistVideos(playlistId: playlistId, max: maxChannelTourVideos) {
+            await cache.putPlaylistVideos(playlistId: playlistId, videos: videos)
+            if case .playlist(let currentId) = tourScope, currentId == playlistId {
+                scopedPlaylistVideos = videos
+            }
         }
     }
 }
