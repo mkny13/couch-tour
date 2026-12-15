@@ -6,7 +6,7 @@ public let maxChannelTourVideos = 500
 
 private let playlistScopePrefix = "playlist:"
 
-public struct ChannelVideo: Equatable, Hashable, Sendable {
+public struct ChannelVideo: Codable, Equatable, Hashable, Sendable {
     public let videoId: String
     public let title: String
     public let publishedAtMs: Int64?

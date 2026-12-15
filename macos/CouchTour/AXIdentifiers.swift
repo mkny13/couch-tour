@@ -105,6 +105,19 @@ public enum AXIdentifiers {
     public static let externalSourceSave = "externalsource.save"
     public static let externalSourceSetHeader = "externalsource.setheader"
 
+    // YouTube channel page (#1112)
+    public static let youtubeChannelScreen = "youtubeChannel.screen"
+    public static let youtubeChannelHeardCount = "youtubeChannel.heardCount"
+    public static let youtubeChannelSortToggle = "youtubeChannel.sortToggle"
+    public static let youtubeChannelTabUploads = "youtubeChannel.tabUploads"
+    public static let youtubeChannelTabPlaylists = "youtubeChannel.tabPlaylists"
+    public static let youtubeChannelVideoRow = "youtubeChannel.videoRow"
+    public static let youtubeChannelPlaylistRow = "youtubeChannel.playlistRow"
+    public static let youtubeChannelPlaylistPlay = "youtubeChannel.playlistPlay"
+    public static let youtubeChannelMissingKey = "youtubeChannel.missingKey"
+    public static let youtubeChannelError = "youtubeChannel.error"
+    public static let youtubeChannelRetry = "youtubeChannel.retry"
+
     // Public playlists (#428)
     public static let publicPlaylistsList = "public_playlists.list"
     public static let publicPlaylistTracks = "public_playlist.tracks"

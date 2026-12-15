@@ -330,3 +330,7 @@ Long-standing items that predate this sprint.
 ## macOS IFrame YouTube player surface and paste (#1108)
 
 - [ ] `uat-098` **Paste a YouTube video, playlist, or `watch?v=&list=` URL** (macOS) — Library → "Open URL", paste a real YouTube video URL, a playlist URL, and a `watch?v=…&list=…` URL. Confirm the 16:9 video plays visibly in the Now Playing rail and in the expanded Now Playing sheet without two players running concurrently, playlists advance to the next video on their own, an embed-disabled video in a playlist is skipped with a visible inline error, the menu-bar Now Playing shows the video title and thumbnail, and after quitting and relaunching, History reopens the playlist at the saved video and position.
+
+## macOS YouTube channel page from a pasted channel URL (#1112)
+
+- [ ] `uat-099` **Paste a YouTube channel URL and browse uploads/playlists** (macOS) — With `youtubeAPIKey` set (`defaults write dev.mike.couchtour.mac youtubeAPIKey <key>`), press ⌘⇧O (or Library → "Open URL…") and paste a real channel URL (for example `https://www.youtube.com/@phish`). Confirm the channel header shows the channel title, thumbnail, and `"N of M heard"`, uploads load oldest-first with a toggle to newest-first, playlists load and selecting one shows its videos with a Play button (`ytlist:`), a clicked video plays in the IFrame embed, and `"N of M heard"` increases after it finishes. With `youtubeAPIKey` removed, confirm the page shows `"YouTube channel pages on Mac need a YouTube API key. See Settings / README."` instead of an empty page.

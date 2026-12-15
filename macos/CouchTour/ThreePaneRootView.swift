@@ -77,7 +77,11 @@ struct ThreePaneRootView: View {
             OpenURLSheet { ref in
                 appModel.showOpenURL = false
                 if case .youtube(let yt) = ref {
-                    player.playYoutube(ref: yt)
+                    if case .channel(let locator) = yt {
+                        appModel.path.append(.youtubeChannel(locator, title: externalSourcePlaceholderTitle(ref)))
+                    } else {
+                        player.playYoutube(ref: yt)
+                    }
                 } else {
                     appModel.path.append(.externalSource(ref, title: externalSourcePlaceholderTitle(ref)))
                 }
@@ -156,6 +160,8 @@ struct ThreePaneRootView: View {
                 LocalPlaylistView(playlistId: playlist.id)
             case .youtube(let video):
                 YouTubeVideoView(video: video)
+            case .youtubeChannel(let locator, let title):
+                YouTubeChannelView(locator: locator, initialTitle: title)
             case .externalSource(let ref, let title):
                 ExternalSourceView(ref: ref, initialTitle: title)
             case .venue(let venue):
