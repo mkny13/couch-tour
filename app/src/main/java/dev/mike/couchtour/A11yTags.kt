@@ -114,6 +114,19 @@ object A11yTags {
     const val SETTINGS_LISTENBRAINZ_SAVE = "settings.listenbrainz.save"
     const val SETTINGS_LISTENBRAINZ_TEST = "settings.listenbrainz.test"
     const val SETTINGS_LISTENBRAINZ_PENDING = "settings.listenbrainz.pending"
+
+    // YouTube channel page (#1110).
+    const val YOUTUBE_CHANNEL_SCREEN = "youtube.channel.screen"
+    const val YOUTUBE_CHANNEL_HEARD = "youtube.channel.heard"
+    const val YOUTUBE_CHANNEL_ORDER_TOGGLE = "youtube.channel.order-toggle"
+    const val YOUTUBE_CHANNEL_TAB_UPLOADS = "youtube.channel.tab.uploads"
+    const val YOUTUBE_CHANNEL_TAB_PLAYLISTS = "youtube.channel.tab.playlists"
+    const val YOUTUBE_CHANNEL_ERROR = "youtube.channel.error"
+    const val YOUTUBE_CHANNEL_RETRY = "youtube.channel.retry"
+    const val YOUTUBE_CHANNEL_PLAYLIST_PLAY = "youtube.channel.playlist.play"
+    fun youtubeChannelVideoRow(videoId: String) = "youtube.channel.video.$videoId"
+    fun youtubeChannelVideoHeard(videoId: String) = "youtube.channel.video.$videoId.heard"
+    fun youtubeChannelPlaylistRow(playlistId: String) = "youtube.channel.playlist.$playlistId"
 }
 
 /**

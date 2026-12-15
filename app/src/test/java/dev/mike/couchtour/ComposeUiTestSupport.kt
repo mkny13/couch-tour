@@ -104,6 +104,8 @@ class ComposeUiRule {
             "playlist/{slug}",
             "local-playlist/{id}",
             EXTERNAL_ROUTE,
+            YOUTUBE_CHANNEL_ROUTE,
+            "youtube/{videoId}?title={title}&thumb={thumb}&artist={artist}&artistId={artistId}",
             VENUE_ROUTE,
             "sync",
             TAG_ROUTE,

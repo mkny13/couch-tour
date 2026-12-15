@@ -366,6 +366,10 @@ fun App(
                 val ref = externalRefFromRoute(entry.arguments?.getString("kind"), entry.arguments?.getString("value"))
                 if (ref != null) ExternalSourceScreen(ref, vm, nav) else Loading()
             }
+            composable(YOUTUBE_CHANNEL_ROUTE) { entry ->
+                val locator = decodeChannelLocator(entry.arguments?.getString("locator"))
+                if (locator != null) YouTubeChannelScreen(locator, vm, nav) else Loading()
+            }
             composable(
                 VENUE_ROUTE,
                 arguments = listOf(
