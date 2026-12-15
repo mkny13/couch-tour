@@ -7,9 +7,29 @@ import SwiftUI
 /// (#230 stub, #231 real) opens the Now Playing inspector.
 struct YouTubeVideoRow: View {
     let video: YouTubeVideo
+    var isHeard: Bool = false
     let onTap: (YouTubeVideo) -> Void
 
     @Environment(\.ledgerColors) private var colors
+
+    init(video: YouTubeVideo, isHeard: Bool = false, onTap: @escaping (YouTubeVideo) -> Void) {
+        self.video = video
+        self.isHeard = isHeard
+        self.onTap = onTap
+    }
+
+    init(channelVideo: ChannelVideo, isHeard: Bool = false, onTap: @escaping (YouTubeVideo) -> Void) {
+        self.video = YouTubeVideo(
+            id: channelVideo.videoId,
+            title: channelVideo.title,
+            thumbnailURL: YouTubeEmbed.thumbnailURL(for: channelVideo.videoId),
+            durationMs: nil,
+            publishedAt: channelVideo.publishedAtMs.map { Date(timeIntervalSince1970: Double($0) / 1000.0) },
+            channelId: ""
+        )
+        self.isHeard = isHeard
+        self.onTap = onTap
+    }
 
     var body: some View {
         Button { onTap(video) } label: {
@@ -30,6 +50,13 @@ struct YouTubeVideoRow: View {
 
                 Spacer()
 
+                if isHeard {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 15))
+                        .foregroundStyle(colors.accent)
+                        .accessibilityLabel("Listened")
+                }
+
                 Image(systemName: "play.circle")
                     .font(.system(size: 20))
                     .foregroundStyle(colors.accentIcon)
@@ -38,7 +65,7 @@ struct YouTubeVideoRow: View {
             .padding(.vertical, 5)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Play \(video.title)")
+        .accessibilityLabel(isHeard ? "Play \(video.title), listened" : "Play \(video.title)")
     }
 }
 

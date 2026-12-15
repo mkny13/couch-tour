@@ -10,7 +10,13 @@ func externalSourcePlaceholderTitle(_ ref: ExternalSourceRef) -> String {
         switch yt {
         case .video(let id): return id
         case .playlist(let id, _): return id
-        case .channel: return "YouTube"
+        case .channel(let locator):
+            switch locator {
+            case .channelId(let id): return id
+            case .handle(let handle): return "@\(handle)"
+            case .custom(let name): return name
+            case .user(let username): return username
+            }
         }
     }
 }
@@ -28,9 +34,9 @@ struct OpenURLSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Open URL").font(.headline)
-            Text("Paste a YouTube video/playlist link, archive.org item link, or an https:// .m3u playlist.")
+            Text("Paste a YouTube video/playlist/channel link, archive.org item link, or an https:// .m3u playlist.")
                 .font(.callout).foregroundStyle(.secondary)
-            TextField("https://www.youtube.com/watch?v=… or https://archive.org/details/…", text: $text)
+            TextField("https://www.youtube.com/@phish or https://archive.org/details/…", text: $text)
                 .textFieldStyle(.roundedBorder)
                 .focused($focused)
                 .onSubmit(submit)
@@ -54,7 +60,7 @@ struct OpenURLSheet: View {
 
     private func submit() {
         guard let ref = parseExternalSourceUrl(text) else {
-            error = "That isn't a YouTube video/playlist URL, an archive.org item link (https://archive.org/details/…), or an https:// .m3u URL."
+            error = "That isn't a YouTube video/playlist/channel URL, an archive.org item link (https://archive.org/details/…), or an https:// .m3u URL."
             return
         }
         onOpen(ref)

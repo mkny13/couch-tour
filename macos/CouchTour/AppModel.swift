@@ -44,6 +44,8 @@ final class AppModel: ObservableObject {
     let resumeCache: ResumeCache
     /// Current + next track of the 3 most recent in-progress shows, on disk (#965).
     let audioCache: AudioCache
+    /// Cached YouTube channel uploads and playlists (#1112).
+    let youtubeChannelCache: YouTubeChannelCache
     private(set) var audioPrefetcher: AudioPrefetcher?
     private var loggedStartupTiming = false
     /// Whether the Now Playing inspector is open. Lives here, not as local `@State` in
@@ -129,9 +131,11 @@ final class AppModel: ObservableObject {
         #if BETA
         resumeCache = ResumeCache(directory: ResumeCache.defaultDirectory(cachesDirName: "dev.mike.couchtour.beta"))
         audioCache = AudioCache(directory: AudioCache.defaultDirectory(cachesDirName: "dev.mike.couchtour.beta"))
+        youtubeChannelCache = YouTubeChannelCache(directory: YouTubeChannelCache.defaultDirectory(cachesDirName: "dev.mike.couchtour.beta"))
         #else
         resumeCache = ResumeCache()
         audioCache = AudioCache()
+        youtubeChannelCache = YouTubeChannelCache()
         #endif
         favorites = Favorites()
         favoriteShows = FavoriteShows()
