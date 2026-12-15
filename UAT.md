@@ -318,3 +318,7 @@ Long-standing items that predate this sprint.
 ## Android paste YouTube video or playlist URL (#1107)
 
 - [ ] `uat-095` **Paste a YouTube video, playlist, or `watch?v=&list=` URL** (Android) — Library → "Open URL", paste a YouTube video URL, a playlist URL, and a `watch?v=…&list=…` URL. Each plays audio-only, the audio/video toggle works per item, playlists advance to the next video (starting at `v=` when given), the lock screen shows the video title and thumbnail, and after force-quitting, resuming from History reopens the playlist at the saved video.
+
+## Android YouTube channel page from a pasted channel URL (#1110)
+
+- [ ] `uat-096` **Paste a YouTube channel URL and browse uploads/playlists** (Android) — Library → "Open URL", paste a real channel URL (for example `https://www.youtube.com/@phish`). Check that the channel header shows the channel name, avatar, and `"N of M heard"`, uploads load oldest-first with a toggle to newest-first, playlists load and tapping a playlist opens its videos with a Play button, a tapped video plays audio with the audio/video toggle, and the heard count goes up after it finishes.

@@ -1,5 +1,7 @@
 package dev.mike.couchtour
 
+import kotlinx.serialization.Serializable
+
 /**
  * Pure tour-progress math for a YouTube channel (#1109, D389).
  * Callers cap the uploads window to [MAX_CHANNEL_TOUR_VIDEOS]; these functions stay pure.
@@ -8,6 +10,7 @@ const val MAX_CHANNEL_TOUR_VIDEOS = 500
 
 private const val PLAYLIST_SCOPE_PREFIX = "playlist:"
 
+@Serializable
 data class ChannelVideo(
     val videoId: String,
     val title: String,
