@@ -100,9 +100,11 @@ fun YouTubeChannelScreen(
     var scopedPlaylistVideos by remember(locator) { mutableStateOf<List<ChannelVideo>?>(null) }
 
     var playlistsAttempt by remember(locator) { mutableIntStateOf(0) }
+    var forcePlaylistsRefresh by remember(locator) { mutableStateOf(false) }
     var playlistsState by remember(locator) { mutableStateOf<PlaylistsLoadUi>(PlaylistsLoadUi.Loading) }
     var selectedPlaylist by remember(locator) { mutableStateOf<ChannelPlaylist?>(null) }
     var playlistVideosAttempt by remember(locator) { mutableIntStateOf(0) }
+    var forcePlaylistVideosRefresh by remember(locator) { mutableStateOf(false) }
     var playlistVideosState by remember(locator) { mutableStateOf<PlaylistVideosUi>(PlaylistVideosUi.Loading) }
 
     LaunchedEffect(locator, attempt) {
@@ -133,8 +135,10 @@ fun YouTubeChannelScreen(
         val channelId = readyInfo?.channelId ?: return@LaunchedEffect
         if (selectedTab != ChannelTab.PLAYLISTS && !showTourPicker) return@LaunchedEffect
         if (playlistsState is PlaylistsLoadUi.Ready && playlistsAttempt == 0) return@LaunchedEffect
+        val refresh = forcePlaylistsRefresh
+        forcePlaylistsRefresh = false
         playlistsState = PlaylistsLoadUi.Loading
-        val res = source.loadPlaylists(channelId, forceRefresh = playlistsAttempt > 0)
+        val res = source.loadPlaylists(channelId, forceRefresh = refresh)
         playlistsState = res.fold(
             onSuccess = { PlaylistsLoadUi.Ready(it) },
             onFailure = { PlaylistsLoadUi.Error(channelErrorMessage(it)) },
@@ -153,8 +157,10 @@ fun YouTubeChannelScreen(
 
     LaunchedEffect(selectedPlaylist?.id, playlistVideosAttempt) {
         val playlist = selectedPlaylist ?: return@LaunchedEffect
+        val refresh = forcePlaylistVideosRefresh
+        forcePlaylistVideosRefresh = false
         playlistVideosState = PlaylistVideosUi.Loading
-        val res = source.loadPlaylistVideos(playlist.id, forceRefresh = playlistVideosAttempt > 0)
+        val res = source.loadPlaylistVideos(playlist.id, forceRefresh = refresh)
         playlistVideosState = res.fold(
             onSuccess = { PlaylistVideosUi.Ready(tourScopeVideos(emptyList(), playlist = it)) },
             onFailure = { PlaylistVideosUi.Error(channelErrorMessage(it)) },
@@ -175,8 +181,12 @@ fun YouTubeChannelScreen(
                         forceRefresh = true
                         attempt++
                         if (selectedTab == ChannelTab.PLAYLISTS) {
+                            forcePlaylistsRefresh = true
                             playlistsAttempt++
-                            if (selectedPlaylist != null) playlistVideosAttempt++
+                            if (selectedPlaylist != null) {
+                                forcePlaylistVideosRefresh = true
+                                playlistVideosAttempt++
+                            }
                         }
                     },
                 ) {
@@ -242,7 +252,10 @@ fun YouTubeChannelScreen(
                             )
                             showTourPicker = false
                         },
-                        onRetryPlaylists = { playlistsAttempt++ },
+                        onRetryPlaylists = {
+                            forcePlaylistsRefresh = true
+                            playlistsAttempt++
+                        },
                         onDismiss = { showTourPicker = false },
                     )
                 }
@@ -326,7 +339,10 @@ fun YouTubeChannelScreen(
                                 PlaylistsLoadUi.Loading -> Loading()
                                 is PlaylistsLoadUi.Error -> ChannelErrorBlock(
                                     message = ps.message,
-                                    onRetry = { playlistsAttempt++ },
+                                    onRetry = {
+                                        forcePlaylistsRefresh = true
+                                        playlistsAttempt++
+                                    },
                                 )
                                 is PlaylistsLoadUi.Ready -> {
                                     if (ps.playlists.isEmpty()) {
@@ -358,7 +374,10 @@ fun YouTubeChannelScreen(
                                 state = playlistVideosState,
                                 finishedKeys = finishedKeys,
                                 onBack = { selectedPlaylist = null },
-                                onRetry = { playlistVideosAttempt++ },
+                                onRetry = {
+                                    forcePlaylistVideosRefresh = true
+                                    playlistVideosAttempt++
+                                },
                                 onPlayAll = {
                                     nav.navigate(externalRoute(ExternalSourceRef.YouTube(YouTubeRef.Playlist(picked.id))))
                                 },

@@ -48,6 +48,10 @@ class YouTubeChannelScreenTest {
         private val error: Exception? = null,
     ) : ChannelExtractorPort {
         var shouldFail: Exception? = error
+        var playlistsError: Exception? = null
+        var playlistVideosError: Exception? = null
+        var playlistsCalls: Int = 0
+        var playlistVideosCalls: Int = 0
 
         override suspend fun channel(locator: YouTubeChannelLocator): ChannelInfo {
             shouldFail?.let { throw it }
@@ -60,12 +64,14 @@ class YouTubeChannelScreenTest {
         }
 
         override suspend fun playlists(channelId: String): List<ChannelPlaylist> {
-            shouldFail?.let { throw it }
+            playlistsCalls++
+            (playlistsError ?: shouldFail)?.let { throw it }
             return playlistsList
         }
 
         override suspend fun playlistVideos(playlistId: String, max: Int): List<ChannelVideo> {
-            shouldFail?.let { throw it }
+            playlistVideosCalls++
+            (playlistVideosError ?: shouldFail)?.let { throw it }
             return playlistVideosMap[playlistId].orEmpty().take(max)
         }
     }
@@ -230,6 +236,207 @@ class YouTubeChannelScreenTest {
         // Also check /channel/UC...
         val channelRef = parseExternalSourceUrl("https://www.youtube.com/channel/UCDEPOd0RCvw8iSTqFpSBZLA")!!
         assertTrue(externalRoute(channelRef).startsWith("youtubeChannel/"))
+    }
+
+    @Test
+    fun `playlists tab revisit after retry uses cache instead of forcing refresh`() {
+        val playlists = listOf(ChannelPlaylist("PLtest123", "Live Highlights", 1))
+        val port = FakeChannelPort(
+            uploadsList = sampleUploads(),
+            playlistsList = playlists,
+        ).apply { playlistsError = ChannelExtractionException("temporary failure") }
+        val source = YouTubeChannelSource(port, cacheDir = null)
+
+        ui.setScreen { nav ->
+            YouTubeChannelScreen(
+                locator = YouTubeChannelLocator.ChannelId("UCDEPOd0RCvw8iSTqFpSBZLA"),
+                vm = vm,
+                nav = nav,
+                source = source,
+                finishedKeysFlow = flowOf(emptyList()),
+            )
+        }
+
+        ui.waitFor {
+            ui.compose.onNodeWithTag(A11yTags.YOUTUBE_CHANNEL_TAB_PLAYLISTS).fetchSemanticsNodeOrNull() != null
+        }
+        ui.compose.onNodeWithTag(A11yTags.YOUTUBE_CHANNEL_TAB_PLAYLISTS).performClick()
+
+        ui.waitFor {
+            ui.compose.onNodeWithTag(A11yTags.YOUTUBE_CHANNEL_RETRY).fetchSemanticsNodeOrNull() != null
+        }
+        assertEquals(1, port.playlistsCalls)
+
+        port.playlistsError = null
+        ui.compose.onNodeWithTag(A11yTags.YOUTUBE_CHANNEL_RETRY).performClick()
+        ui.waitFor {
+            ui.compose.onNodeWithTag(A11yTags.youtubeChannelPlaylistRow("PLtest123")).fetchSemanticsNodeOrNull() != null
+        }
+        assertEquals(2, port.playlistsCalls)
+
+        // Switch away to Uploads and back to Playlists; should use 6h cache without re-fetching
+        ui.compose.onNodeWithTag(A11yTags.YOUTUBE_CHANNEL_TAB_UPLOADS).performClick()
+        ui.waitFor {
+            ui.compose.onNodeWithTag(A11yTags.YOUTUBE_CHANNEL_ORDER_TOGGLE).fetchSemanticsNodeOrNull() != null
+        }
+        ui.compose.onNodeWithTag(A11yTags.YOUTUBE_CHANNEL_TAB_PLAYLISTS).performClick()
+        ui.waitFor {
+            ui.compose.onNodeWithTag(A11yTags.youtubeChannelPlaylistRow("PLtest123")).fetchSemanticsNodeOrNull() != null
+        }
+        assertEquals(2, port.playlistsCalls)
+    }
+
+    @Test
+    fun `playlists tab revisit after header refresh uses cache instead of forcing refresh`() {
+        val playlists = listOf(ChannelPlaylist("PLtest123", "Live Highlights", 1))
+        val port = FakeChannelPort(
+            uploadsList = sampleUploads(),
+            playlistsList = playlists,
+        )
+        val source = YouTubeChannelSource(port, cacheDir = null)
+
+        ui.setScreen { nav ->
+            YouTubeChannelScreen(
+                locator = YouTubeChannelLocator.ChannelId("UCDEPOd0RCvw8iSTqFpSBZLA"),
+                vm = vm,
+                nav = nav,
+                source = source,
+                finishedKeysFlow = flowOf(emptyList()),
+            )
+        }
+
+        ui.waitFor {
+            ui.compose.onNodeWithTag(A11yTags.YOUTUBE_CHANNEL_TAB_PLAYLISTS).fetchSemanticsNodeOrNull() != null
+        }
+        ui.compose.onNodeWithTag(A11yTags.YOUTUBE_CHANNEL_TAB_PLAYLISTS).performClick()
+        ui.waitFor {
+            ui.compose.onNodeWithTag(A11yTags.youtubeChannelPlaylistRow("PLtest123")).fetchSemanticsNodeOrNull() != null
+        }
+        assertEquals(1, port.playlistsCalls)
+
+        ui.compose.onNodeWithContentDescription("Refresh").performClick()
+        ui.waitFor {
+            port.playlistsCalls == 2 &&
+                ui.compose.onNodeWithTag(A11yTags.youtubeChannelPlaylistRow("PLtest123")).fetchSemanticsNodeOrNull() != null
+        }
+        assertEquals(2, port.playlistsCalls)
+
+        // Switch away to Uploads and back to Playlists; should use 6h cache without re-fetching
+        ui.compose.onNodeWithTag(A11yTags.YOUTUBE_CHANNEL_TAB_UPLOADS).performClick()
+        ui.waitFor {
+            ui.compose.onNodeWithTag(A11yTags.YOUTUBE_CHANNEL_ORDER_TOGGLE).fetchSemanticsNodeOrNull() != null
+        }
+        ui.compose.onNodeWithTag(A11yTags.YOUTUBE_CHANNEL_TAB_PLAYLISTS).performClick()
+        ui.waitFor {
+            ui.compose.onNodeWithTag(A11yTags.youtubeChannelPlaylistRow("PLtest123")).fetchSemanticsNodeOrNull() != null
+        }
+        assertEquals(2, port.playlistsCalls)
+    }
+
+    @Test
+    fun `playlist reopen after retry uses cache instead of forcing refresh`() {
+        val playlists = listOf(ChannelPlaylist("PLtest123", "Live Highlights", 1))
+        val plVideos = listOf(ChannelVideo("vid_0000001", "Highlight 1", publishedAtMs = 1_000L, position = 0))
+        val port = FakeChannelPort(
+            uploadsList = sampleUploads(),
+            playlistsList = playlists,
+            playlistVideosMap = mapOf("PLtest123" to plVideos),
+        ).apply { playlistVideosError = ChannelExtractionException("temporary failure") }
+        val source = YouTubeChannelSource(port, cacheDir = null)
+
+        ui.setScreen { nav ->
+            YouTubeChannelScreen(
+                locator = YouTubeChannelLocator.ChannelId("UCDEPOd0RCvw8iSTqFpSBZLA"),
+                vm = vm,
+                nav = nav,
+                source = source,
+                finishedKeysFlow = flowOf(emptyList()),
+            )
+        }
+
+        ui.waitFor {
+            ui.compose.onNodeWithTag(A11yTags.YOUTUBE_CHANNEL_TAB_PLAYLISTS).fetchSemanticsNodeOrNull() != null
+        }
+        ui.compose.onNodeWithTag(A11yTags.YOUTUBE_CHANNEL_TAB_PLAYLISTS).performClick()
+        ui.waitFor {
+            ui.compose.onNodeWithTag(A11yTags.youtubeChannelPlaylistRow("PLtest123")).fetchSemanticsNodeOrNull() != null
+        }
+        ui.compose.onNodeWithTag(A11yTags.youtubeChannelPlaylistRow("PLtest123")).performClick()
+        ui.waitFor {
+            ui.compose.onNodeWithTag(A11yTags.YOUTUBE_CHANNEL_RETRY).fetchSemanticsNodeOrNull() != null
+        }
+        assertEquals(1, port.playlistVideosCalls)
+
+        port.playlistVideosError = null
+        ui.compose.onNodeWithTag(A11yTags.YOUTUBE_CHANNEL_RETRY).performClick()
+        ui.waitFor {
+            ui.compose.onNodeWithText("Highlight 1").fetchSemanticsNodeOrNull() != null
+        }
+        assertEquals(2, port.playlistVideosCalls)
+
+        // Back to playlists and reopen; should use 6h cache without re-fetching
+        ui.compose.onNodeWithContentDescription("Back to playlists").performClick()
+        ui.waitFor {
+            ui.compose.onNodeWithTag(A11yTags.youtubeChannelPlaylistRow("PLtest123")).fetchSemanticsNodeOrNull() != null
+        }
+        ui.compose.onNodeWithTag(A11yTags.youtubeChannelPlaylistRow("PLtest123")).performClick()
+        ui.waitFor {
+            ui.compose.onNodeWithText("Highlight 1").fetchSemanticsNodeOrNull() != null
+        }
+        assertEquals(2, port.playlistVideosCalls)
+    }
+
+    @Test
+    fun `playlist reopen after header refresh uses cache instead of forcing refresh`() {
+        val playlists = listOf(ChannelPlaylist("PLtest123", "Live Highlights", 1))
+        val plVideos = listOf(ChannelVideo("vid_0000001", "Highlight 1", publishedAtMs = 1_000L, position = 0))
+        val port = FakeChannelPort(
+            uploadsList = sampleUploads(),
+            playlistsList = playlists,
+            playlistVideosMap = mapOf("PLtest123" to plVideos),
+        )
+        val source = YouTubeChannelSource(port, cacheDir = null)
+
+        ui.setScreen { nav ->
+            YouTubeChannelScreen(
+                locator = YouTubeChannelLocator.ChannelId("UCDEPOd0RCvw8iSTqFpSBZLA"),
+                vm = vm,
+                nav = nav,
+                source = source,
+                finishedKeysFlow = flowOf(emptyList()),
+            )
+        }
+
+        ui.waitFor {
+            ui.compose.onNodeWithTag(A11yTags.YOUTUBE_CHANNEL_TAB_PLAYLISTS).fetchSemanticsNodeOrNull() != null
+        }
+        ui.compose.onNodeWithTag(A11yTags.YOUTUBE_CHANNEL_TAB_PLAYLISTS).performClick()
+        ui.waitFor {
+            ui.compose.onNodeWithTag(A11yTags.youtubeChannelPlaylistRow("PLtest123")).fetchSemanticsNodeOrNull() != null
+        }
+        ui.compose.onNodeWithTag(A11yTags.youtubeChannelPlaylistRow("PLtest123")).performClick()
+        ui.waitFor {
+            ui.compose.onNodeWithText("Highlight 1").fetchSemanticsNodeOrNull() != null
+        }
+        assertEquals(1, port.playlistVideosCalls)
+
+        ui.compose.onNodeWithContentDescription("Refresh").performClick()
+        ui.waitFor {
+            port.playlistVideosCalls == 2 &&
+                ui.compose.onNodeWithText("Highlight 1").fetchSemanticsNodeOrNull() != null
+        }
+        assertEquals(2, port.playlistVideosCalls)
+
+        // Back to playlists and reopen; should use 6h cache without re-fetching
+        ui.compose.onNodeWithContentDescription("Back to playlists").performClick()
+        ui.waitFor {
+            ui.compose.onNodeWithTag(A11yTags.youtubeChannelPlaylistRow("PLtest123")).fetchSemanticsNodeOrNull() != null
+        }
+        ui.compose.onNodeWithTag(A11yTags.youtubeChannelPlaylistRow("PLtest123")).performClick()
+        ui.waitFor {
+            ui.compose.onNodeWithText("Highlight 1").fetchSemanticsNodeOrNull() != null
+        }
+        assertEquals(2, port.playlistVideosCalls)
     }
 }
 
