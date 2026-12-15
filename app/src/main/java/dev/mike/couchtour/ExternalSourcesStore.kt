@@ -46,6 +46,10 @@ fun externalQueueKey(ref: ExternalSourceRef): String = when (ref) {
     is ExternalSourceRef.YouTube -> when (val yt = ref.ref) {
         is YouTubeRef.Video -> youtubeProgressKey(yt.videoId)
         is YouTubeRef.Playlist -> ytlistQueueKey(yt.playlistId)
+        is YouTubeRef.Channel -> when (val loc = yt.locator) {
+            is YouTubeChannelLocator.ChannelId -> youtubeChannelArtistKey(loc.id)
+            else -> ""
+        }
     }
 }
 

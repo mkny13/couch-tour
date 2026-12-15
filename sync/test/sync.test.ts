@@ -263,6 +263,39 @@ describe("happy paths", () => {
     expect(tombstoneBody.favoriteArtistChanges[0]).toMatchObject({ artistKey: "phish", deletedAt: 2000 });
   });
 
+  test("youtube:<channelId> favorite artist push/pull round-trip with tombstone", async () => {
+    const { tokenA, tokenB } = await pairTwoDevices();
+    const channelKey = "youtube:UCDEPOd0RCvw8iSTqFpSBZLA";
+
+    const pushResponse = await sync(tokenA, 0, [], [favoriteChange({ artistKey: channelKey, updatedAt: 1000 })]);
+    expect(pushResponse.status).toBe(200);
+
+    const pullResponse = await sync(tokenB, 0, [], []);
+    expect(pullResponse.status).toBe(200);
+    const pullBody = (await pullResponse.json()) as {
+      seq: number;
+      favoriteArtistChanges: { artistKey: string; deletedAt: number | null }[];
+    };
+    expect(pullBody.favoriteArtistChanges).toHaveLength(1);
+    expect(pullBody.favoriteArtistChanges[0]).toMatchObject({ artistKey: channelKey, deletedAt: null });
+
+    const tombstonePush = await sync(
+      tokenA,
+      pullBody.seq,
+      [],
+      [favoriteChange({ artistKey: channelKey, updatedAt: 2000, deletedAt: 2000 })]
+    );
+    expect(tombstonePush.status).toBe(200);
+
+    const tombstonePull = await sync(tokenB, pullBody.seq, [], []);
+    expect(tombstonePull.status).toBe(200);
+    const tombstoneBody = (await tombstonePull.json()) as {
+      favoriteArtistChanges: { artistKey: string; deletedAt: number | null }[];
+    };
+    expect(tombstoneBody.favoriteArtistChanges).toHaveLength(1);
+    expect(tombstoneBody.favoriteArtistChanges[0]).toMatchObject({ artistKey: channelKey, deletedAt: 2000 });
+  });
+
   test("returns 410 when since is below the retention floor, but since = 0 is exempt", async () => {
     const { tokenA } = await pairTwoDevices();
     const device = await deviceRowForToken(tokenA);

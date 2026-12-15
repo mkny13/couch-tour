@@ -49,7 +49,7 @@ final class YouTubeUrlTests: XCTestCase {
             "https://www.youtube.com/playlist?list=PLbad%20id",
             "https://www.youtube.com/playlist?list=A",
             "https://www.youtube.com/playlist?list=\(String(repeating: "a", count: 65))",
-            "https://www.youtube.com/@phish",
+            "https://www.youtube.com/@ab",
             "https://youtu.be/",
             "https://youtu.be/dQw4w9WgXcQ/extra",
         ]
