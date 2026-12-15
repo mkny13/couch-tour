@@ -131,6 +131,8 @@ func resolveNavigationTarget(
     guard let ref = parseQueueKey(progress.queueKey) else { throw ResumeError.unresumable }
     // No fetch needed to navigate: the source screen fetches fresh itself.
     if ref.kind == .archive { return .externalSource(.archive(ref.id), title: progress.title) }
+    if ref.kind == .youtube { return .externalSource(.youtube(.video(ref.id)), title: progress.title) }
+    if ref.kind == .youtubePlaylist { return .externalSource(.youtube(.playlist(ref.id, startVideoId: nil)), title: progress.title) }
     if ref.kind == .m3u {
         guard let record = externalSources?.record(queueKey: progress.queueKey), record.kind == "m3u" else {
             throw ResumeError.missingM3uRecord
@@ -165,6 +167,32 @@ func resume(
     likedTracks: LikedTracks? = nil,
     externalSources: ExternalSourcesStore? = nil
 ) async throws {
+    if let ref = parseQueueKey(progress.queueKey) {
+        let startIndex = progress.finished ? 0 : max(0, progress.trackIndex)
+        let startSeconds = progress.finished ? 0 : Double(max(0, progress.positionMs)) / 1000.0
+        switch ref.kind {
+        case .youtube:
+            player.playYoutube(
+                ref: .video(ref.id),
+                initialTitle: progress.title,
+                thumbnailURL: progress.artUrl ?? YouTubeEmbed.thumbnailURL(for: ref.id),
+                startIndex: 0,
+                startSeconds: startSeconds
+            )
+            return
+        case .youtubePlaylist:
+            player.playYoutube(
+                ref: .playlist(ref.id, startVideoId: nil),
+                initialTitle: progress.title,
+                thumbnailURL: progress.artUrl,
+                startIndex: startIndex,
+                startSeconds: startSeconds
+            )
+            return
+        default:
+            break
+        }
+    }
     let detail = try await resolveShowDetail(
         for: progress,
         localPlaylistStore: localPlaylistStore,

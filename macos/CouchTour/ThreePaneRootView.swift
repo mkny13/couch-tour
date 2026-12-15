@@ -76,7 +76,11 @@ struct ThreePaneRootView: View {
         .sheet(isPresented: $appModel.showOpenURL) {
             OpenURLSheet { ref in
                 appModel.showOpenURL = false
-                appModel.path.append(.externalSource(ref, title: externalSourcePlaceholderTitle(ref)))
+                if case .youtube(let yt) = ref {
+                    player.playYoutube(ref: yt)
+                } else {
+                    appModel.path.append(.externalSource(ref, title: externalSourcePlaceholderTitle(ref)))
+                }
             } onCancel: {
                 appModel.showOpenURL = false
             }

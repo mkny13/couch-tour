@@ -4,6 +4,7 @@ import Combine
 import CouchTourKit
 import MediaPlayer
 import MediaToolbox
+import WebKit
 
 /// Wraps `AVQueuePlayer` and remote Google Cast client over one show's filtered track list.
 /// Like `PlaybackService.kt` on Android, it coordinates platform media players, progress recording,
@@ -65,9 +66,15 @@ final class Player: NSObject, ObservableObject {
     /// Milliseconds into the current track.
     @Published private(set) var positionMs: Int64 = 0
     @Published private(set) var artURL: String?
-    /// The YouTube video the user tapped in the artist page, nil when nothing YouTube is
-    /// loaded. Set by `playYoutube`; the WKWebView playback surface #231 builds consumes it.
+    /// The YouTube video currently loaded, nil when nothing YouTube is loaded.
+    /// Set by `playYoutube`; `YouTubePlayerView` consumes `youtubeSession` when non-nil.
     @Published private(set) var youtubeVideo: YouTubeVideo?
+    @Published private(set) var youtubeSession: YouTubePlaybackSession?
+    @Published private(set) var youtubeError: String?
+    private weak var youtubeWebView: WKWebView?
+    private var youtubeDurationMs: Int64 = 0
+    private var lastYouTubeSaveTime: Date = .distantPast
+    private var lastYouTubeArtVideoId: String?
 
     // MARK: - Comparison Mode State
     @Published private(set) var alternates: [RecordingRef] = []
@@ -109,6 +116,9 @@ final class Player: NSObject, ObservableObject {
             queuePlayer.volume = volume
             if isCasting {
                 castClient.setVolume(Double(volume))
+            }
+            if youtubeSession != nil {
+                youtubeWebView?.evaluateJavaScript("window.couchTourSetVolume && window.couchTourSetVolume(\(Int((volume * 100).rounded())))", completionHandler: nil)
             }
             UserDefaults.standard.set(volume, forKey: volumeDefaultsKey)
         }
@@ -523,6 +533,7 @@ final class Player: NSObject, ObservableObject {
     /// Starts a queue-key-bearing show or recording. `resumePositionMs`, when non-zero, is
     /// applied once the starting track is actually ready — see `pendingResumeMs`.
     func play(detail: ShowDetail, startIndex: Int = 0, resumePositionMs: Int64 = 0, autoplay: Bool = true) {
+        clearYouTubeState()
         postShowPrompt = nil
         restorePlaceholder = nil
         restoreReadyObservation = nil
@@ -638,23 +649,253 @@ final class Player: NSObject, ObservableObject {
         }
     }
 
-    /// Routes a YouTube video tap from the artist page into the player (#230). Playback
-    /// itself is #231 (a WKWebView IFrame surface); this stub only defines the route
-    /// contract: any in-flight show/track queue is torn down, the video's thumbnail becomes
-    /// the artwork, and the video is published for #231's surface to consume. Callers open
-    /// the Now Playing inspector (`appModel.showNowPlaying = true`), the same seam every
-    /// other play tap uses.
+    /// Routes a YouTube video tap from the artist page into the player (#230, #1108).
     func playYoutube(video: YouTubeVideo) {
+        playYoutube(
+            ref: .video(video.id),
+            initialTitle: video.title,
+            thumbnailURL: video.thumbnailURL
+        )
+    }
+
+    /// Resumes a YouTube video or playlist from its saved `ProgressStore` row if one exists
+    /// and isn't finished, otherwise starts from the beginning (#1108).
+    func playYoutubeFromSavedProgress(ref: YouTubeRef, initialTitle: String? = nil) {
+        let key: String?
+        switch ref {
+        case .video(let id): key = youtubeQueueKey(id)
+        case .playlist(let id, _): key = ytlistQueueKey(id)
+        case .channel: key = nil
+        }
+        if let key, let saved = try? progressStore?.get(key: key), !saved.finished {
+            let startIndex: Int
+            if case .playlist(_, startVideoId: nil) = ref {
+                startIndex = max(0, saved.trackIndex)
+            } else {
+                startIndex = 0
+            }
+            let startSeconds = Double(max(0, saved.positionMs)) / 1000.0
+            playYoutube(
+                ref: ref,
+                initialTitle: initialTitle ?? saved.title,
+                thumbnailURL: saved.artUrl,
+                startIndex: startIndex,
+                startSeconds: startSeconds
+            )
+            return
+        }
+        playYoutube(ref: ref, initialTitle: initialTitle)
+    }
+
+    /// Plays a YouTube video or playlist through the IFrame embed surface (#1108, D256, D388).
+    func playYoutube(
+        ref: YouTubeRef,
+        initialTitle: String? = nil,
+        thumbnailURL: String? = nil,
+        startIndex: Int = 0,
+        startSeconds: Double = 0
+    ) {
         stopAudio()
-        // State cleared before the queue teardown so the KVO handler sees a nil show and
-        // skips the post-show prompt — leaving show playback, not finishing it.
+        restorePlaceholder = nil
+        postShowPrompt = nil
         show = nil
         recording = nil
-        queueKey = nil
-        youtubeVideo = video
-        artURL = video.thumbnailURL
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
-        MPNowPlayingInfoCenter.default().playbackState = .stopped
+        alternativesResetForYouTube()
+
+        let initialVideoId = YouTubeEmbed.embedVideoId(for: ref)
+        let fallbackId: String
+        switch ref {
+        case .video(let id):
+            queueKey = youtubeQueueKey(id)
+            fallbackId = id
+        case .playlist(let id, _):
+            queueKey = ytlistQueueKey(id)
+            fallbackId = id
+        case .channel:
+            return
+        }
+
+        let resolvedTitle = initialTitle?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let displayTitle = (resolvedTitle?.isEmpty == false ? resolvedTitle! : fallbackId)
+        let resolvedThumb = thumbnailURL ?? initialVideoId.map { YouTubeEmbed.thumbnailURL(for: $0) }
+
+        youtubeError = nil
+        youtubeDurationMs = 0
+        lastYouTubeSaveTime = .distantPast
+        lastYouTubeArtVideoId = initialVideoId
+        currentIndex = max(0, startIndex)
+        positionMs = max(0, Int64((startSeconds * 1000).rounded()))
+        isPlaying = true
+        artURL = resolvedThumb
+        youtubeVideo = YouTubeVideo(
+            id: initialVideoId ?? "",
+            title: displayTitle,
+            thumbnailURL: resolvedThumb,
+            channelId: ""
+        )
+        youtubeSession = YouTubePlaybackSession(
+            id: UUID(),
+            ref: ref,
+            startIndex: max(0, startIndex),
+            startSeconds: max(0, startSeconds)
+        )
+        loadArtwork(for: resolvedThumb)
+        updateNowPlayingInfo()
+    }
+
+    private func alternativesResetForYouTube() {
+        alternates = []
+        isComparingSources = false
+        comparisonSources = []
+        activeComparisonSourceId = nil
+    }
+
+    private func clearYouTubeState() {
+        youtubeWebView?.evaluateJavaScript("window.couchTourPause && window.couchTourPause()", completionHandler: nil)
+        youtubeWebView = nil
+        youtubeSession = nil
+        youtubeVideo = nil
+        youtubeError = nil
+        youtubeDurationMs = 0
+        lastYouTubeSaveTime = .distantPast
+        lastYouTubeArtVideoId = nil
+    }
+
+    func attachYouTubeWebView(_ webView: WKWebView) {
+        youtubeWebView = webView
+        webView.evaluateJavaScript("window.couchTourSetVolume && window.couchTourSetVolume(\(Int((volume * 100).rounded())))", completionHandler: nil)
+    }
+
+    func detachYouTubeWebView(_ webView: WKWebView) {
+        if youtubeWebView === webView {
+            youtubeWebView = nil
+        }
+    }
+
+    func handleYouTubeEvent(_ event: YouTubePlayerEvent) {
+        guard var session = youtubeSession else { return }
+
+        switch event.kind {
+        case .ready:
+            youtubeError = nil
+            youtubeWebView?.evaluateJavaScript("window.couchTourSetVolume && window.couchTourSetVolume(\(Int((volume * 100).rounded())))", completionHandler: nil)
+            let resolvedRef = YouTubeEmbed.resolvedPlaylistRef(for: session.ref, event: event)
+            if resolvedRef != session.ref {
+                session.ref = resolvedRef
+                youtubeSession = session
+            }
+            applyYouTubeMetadata(event, ref: session.ref)
+            updateNowPlayingInfo()
+
+        case .stateChange:
+            // YT.PlayerState: -1 unstarted, 0 ended, 1 playing, 2 paused, 3 buffering, 5 cued
+            if let state = event.state {
+                switch state {
+                case 1:
+                    isPlaying = true
+                    isBuffering = false
+                    youtubeError = nil
+                case 2, 0, 5:
+                    isPlaying = false
+                    isBuffering = false
+                case 3:
+                    isBuffering = true
+                default:
+                    break
+                }
+            }
+            let resolvedRef = YouTubeEmbed.resolvedPlaylistRef(for: session.ref, event: event)
+            if resolvedRef != session.ref {
+                session.ref = resolvedRef
+                youtubeSession = session
+            }
+            applyYouTubeMetadata(event, ref: session.ref)
+            saveYouTubeProgress(ref: session.ref, event: event, force: true)
+            if event.state == 0, case .video(let vid) = session.ref {
+                try? progressStore?.markFinished(key: youtubeQueueKey(vid))
+            }
+            updateNowPlayingInfo()
+
+        case .timeUpdate:
+            let resolvedRef = YouTubeEmbed.resolvedPlaylistRef(for: session.ref, event: event)
+            if resolvedRef != session.ref {
+                session.ref = resolvedRef
+                youtubeSession = session
+            }
+            applyYouTubeMetadata(event, ref: session.ref)
+            saveYouTubeProgress(ref: session.ref, event: event, force: false)
+            updateNowPlayingElapsedTime()
+
+        case .error:
+            let code = event.errorCode ?? -1
+            let message = YouTubeEmbed.errorMessage(for: code)
+            youtubeError = message
+            isPlaying = false
+            isBuffering = false
+            let isPlaylist: Bool
+            if case .playlist = session.ref { isPlaylist = true } else { isPlaylist = false }
+            if YouTubeEmbed.shouldSkipOnError(code, isPlaylist: isPlaylist) {
+                youtubeWebView?.evaluateJavaScript("window.couchTourNext && window.couchTourNext()", completionHandler: nil)
+            }
+        }
+    }
+
+    private func applyYouTubeMetadata(_ event: YouTubePlayerEvent, ref: YouTubeRef) {
+        currentIndex = max(0, event.playlistIndex)
+        positionMs = max(0, Int64((event.currentTimeSeconds * 1000).rounded()))
+        if event.durationSeconds > 0 {
+            youtubeDurationMs = Int64((event.durationSeconds * 1000).rounded())
+        }
+        let newVideoId = event.videoId ?? youtubeVideo?.id ?? ""
+        let fallbackTitle = youtubeVideo?.title ?? ""
+        let newTitle = event.title ?? (fallbackTitle.isEmpty ? newVideoId : fallbackTitle)
+        let newThumb: String?
+        if !newVideoId.isEmpty {
+            newThumb = YouTubeEmbed.thumbnailURL(for: newVideoId)
+        } else {
+            newThumb = youtubeVideo?.thumbnailURL
+        }
+        youtubeVideo = YouTubeVideo(
+            id: newVideoId,
+            title: newTitle,
+            thumbnailURL: newThumb,
+            channelId: ""
+        )
+        if !newVideoId.isEmpty, lastYouTubeArtVideoId != newVideoId {
+            lastYouTubeArtVideoId = newVideoId
+            artURL = newThumb
+            loadArtwork(for: newThumb)
+        }
+    }
+
+    private func saveYouTubeProgress(ref: YouTubeRef, event: YouTubePlayerEvent, force: Bool) {
+        guard let progressStore,
+              let update = YouTubeEmbed.youtubeProgressUpdate(for: ref, event: event) else { return }
+        guard force || Date().timeIntervalSince(lastYouTubeSaveTime) >= 10 else { return }
+        let isPlaylist: Bool
+        if case .playlist = ref { isPlaylist = true } else { isPlaylist = false }
+        let row = PlaybackProgress(
+            queueKey: update.queueKey,
+            title: update.title,
+            subtitle: isPlaylist ? "YouTube Playlist" : "YouTube",
+            artUrl: artURL,
+            trackIndex: update.trackIndex,
+            positionMs: update.positionMs,
+            trackTitle: update.title,
+            updatedAt: Int64(Date().timeIntervalSince1970 * 1000),
+            finished: false,
+            dismissed: false,
+            artist: "YouTube"
+        )
+        do {
+            try progressStore.put(row)
+            lastYouTubeSaveTime = Date()
+            if force, let syncSession {
+                syncSession.requestDebouncedPush(progressStore)
+            }
+        } catch {
+            NSLog("[Player] Failed to save YouTube progress: \(error)")
+        }
     }
 
     /// Tears the local queue down without the show-finished side effects of a drained
@@ -702,6 +943,14 @@ final class Player: NSObject, ObservableObject {
     }
 
     func togglePlayPause() {
+        if youtubeSession != nil {
+            if isPlaying {
+                youtubeWebView?.evaluateJavaScript("window.couchTourPause && window.couchTourPause()", completionHandler: nil)
+            } else {
+                youtubeWebView?.evaluateJavaScript("window.couchTourPlay && window.couchTourPlay()", completionHandler: nil)
+            }
+            return
+        }
         if isCasting {
             if isPlaying {
                 castClient.pause()
@@ -736,6 +985,10 @@ final class Player: NSObject, ObservableObject {
     }
 
     func skipToNext() {
+        if youtubeSession != nil {
+            youtubeWebView?.evaluateJavaScript("window.couchTourNext && window.couchTourNext()", completionHandler: nil)
+            return
+        }
         if isCasting {
             guard let currentIndex, currentIndex < tracks.count - 1 else { return }
             seek(toTrack: currentIndex + 1)
@@ -745,6 +998,10 @@ final class Player: NSObject, ObservableObject {
     }
 
     func skipToPrevious() {
+        if youtubeSession != nil {
+            youtubeWebView?.evaluateJavaScript("window.couchTourPrevious && window.couchTourPrevious()", completionHandler: nil)
+            return
+        }
         guard let currentIndex, currentIndex > 0 else { return }
         seek(toTrack: currentIndex - 1)
     }
@@ -767,6 +1024,12 @@ final class Player: NSObject, ObservableObject {
 
     func seek(toMs ms: Int64) {
         positionMs = ms
+        if youtubeSession != nil {
+            let seconds = Double(max(0, ms)) / 1000.0
+            youtubeWebView?.evaluateJavaScript("window.couchTourSeek && window.couchTourSeek(\(seconds))", completionHandler: nil)
+            updateNowPlayingElapsedTime()
+            return
+        }
         if isCasting {
             castClient.seek(toMs: ms)
         } else if pendingReadyPlayback != nil {
@@ -1068,7 +1331,7 @@ final class Player: NSObject, ObservableObject {
 
     private func applyPlaybackState() {
         let center = MPNowPlayingInfoCenter.default()
-        if currentTrack == nil {
+        if currentTrack == nil && youtubeSession == nil {
             center.playbackState = .stopped
         } else if isPlaying {
             center.playbackState = .playing
@@ -1083,7 +1346,9 @@ final class Player: NSObject, ObservableObject {
         center.playCommand.addTarget { [weak self] _ in
             Task { @MainActor in
                 guard let self else { return }
-                if self.isCasting {
+                if self.youtubeSession != nil {
+                    self.youtubeWebView?.evaluateJavaScript("window.couchTourPlay && window.couchTourPlay()", completionHandler: nil)
+                } else if self.isCasting {
                     self.castClient.play()
                 } else if self.pendingReadyPlayback != nil {
                     self.playWhenReady = true
@@ -1098,7 +1363,9 @@ final class Player: NSObject, ObservableObject {
         center.pauseCommand.addTarget { [weak self] _ in
             Task { @MainActor in
                 guard let self else { return }
-                if self.isCasting {
+                if self.youtubeSession != nil {
+                    self.youtubeWebView?.evaluateJavaScript("window.couchTourPause && window.couchTourPause()", completionHandler: nil)
+                } else if self.isCasting {
                     self.castClient.pause()
                 } else if self.pendingReadyPlayback != nil {
                     self.playWhenReady = false
@@ -1130,6 +1397,22 @@ final class Player: NSObject, ObservableObject {
     }
 
     private func updateNowPlayingInfo() {
+        if let ytVideo = youtubeVideo, youtubeSession != nil {
+            var info: [String: Any] = [:]
+            info[MPMediaItemPropertyTitle] = ytVideo.title.isEmpty ? "YouTube" : ytVideo.title
+            info[MPMediaItemPropertyArtist] = "YouTube"
+            if youtubeDurationMs > 0 {
+                info[MPMediaItemPropertyPlaybackDuration] = Double(youtubeDurationMs) / 1000
+            }
+            info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = Double(positionMs) / 1000
+            info[MPNowPlayingInfoPropertyPlaybackRate] = isPlaying ? 1.0 : 0.0
+            if let artworkImage {
+                info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: artworkImage.size) { _ in artworkImage }
+            }
+            MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+            applyPlaybackState()
+            return
+        }
         guard let track = currentTrack, let show else {
             MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
             MPNowPlayingInfoCenter.default().playbackState = .stopped
@@ -1359,4 +1642,11 @@ final class Player: NSObject, ObservableObject {
         mix.inputParameters = [parameters]
         item.audioMix = mix
     }
+}
+
+struct YouTubePlaybackSession: Equatable {
+    let id: UUID
+    var ref: YouTubeRef
+    let startIndex: Int
+    let startSeconds: Double
 }

@@ -210,6 +210,8 @@ private struct ExternalRailHarnessView: View {
                     case .m3u:
                         let result = parseM3u("#EXTM3U\n#EXTINF:120,External fixture track\n\(UITestAudioFixture.externalURL)")
                         return ("M3U fixture", result.entries, result.rejectedCount)
+                    case .youtube:
+                        throw ExternalSourceLoadError.noPlayableEntries
                     }
                 })
             }

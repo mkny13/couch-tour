@@ -326,3 +326,7 @@ Long-standing items that predate this sprint.
 ## Android YouTube channel follow, tour scope, Home row, and Next Stop (#1111)
 
 - [ ] `uat-097` **Follow a YouTube channel, pick tour scope, and advance Next Stop** (Android & macOS) — Follow a real channel on the phone, check it appears in Home's Favorites and Next Couch Tour Stop shelf, play two of its videos to the end, and check that `"N of M heard"` and the Next Stop card advance. Also switch the channel's Tour chip to a playlist and back to Uploads, and check that the follow and heard count show on the Mac once the macOS part ships.
+
+## macOS IFrame YouTube player surface and paste (#1108)
+
+- [ ] `uat-098` **Paste a YouTube video, playlist, or `watch?v=&list=` URL** (macOS) — Library → "Open URL", paste a real YouTube video URL, a playlist URL, and a `watch?v=…&list=…` URL. Confirm the 16:9 video plays visibly in the Now Playing rail and in the expanded Now Playing sheet without two players running concurrently, playlists advance to the next video on their own, an embed-disabled video in a playlist is skipped with a visible inline error, the menu-bar Now Playing shows the video title and thumbnail, and after quitting and relaunching, History reopens the playlist at the saved video and position.

@@ -149,6 +149,8 @@ public enum AXIdentifiers {
     // Player
     public static let playerRail = "player.rail"
     public static let playerRailLike = "player.rail.like"
+    public static let youtubePlayer = "youtube.player"
+    public static let youtubePlayerError = "youtube.player.error"
     // Spinner on the play buttons from press until audio starts (#903).
     public static let playerRailBuffering = "player.rail.buffering"
     public static let playerExpandedBuffering = "player.expanded.buffering"
