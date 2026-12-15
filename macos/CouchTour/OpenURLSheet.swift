@@ -6,6 +6,12 @@ func externalSourcePlaceholderTitle(_ ref: ExternalSourceRef) -> String {
     switch ref {
     case .archive(let id): return id
     case .m3u(let url): return URLComponents(string: url)?.host ?? "Playlist"
+    case .youtube(let yt):
+        switch yt {
+        case .video(let id): return id
+        case .playlist(let id, _): return id
+        case .channel: return "YouTube"
+        }
     }
 }
 
@@ -22,9 +28,9 @@ struct OpenURLSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Open URL").font(.headline)
-            Text("Paste an archive.org item link or an https:// .m3u playlist.")
+            Text("Paste a YouTube video/playlist link, archive.org item link, or an https:// .m3u playlist.")
                 .font(.callout).foregroundStyle(.secondary)
-            TextField("https://archive.org/details/…", text: $text)
+            TextField("https://www.youtube.com/watch?v=… or https://archive.org/details/…", text: $text)
                 .textFieldStyle(.roundedBorder)
                 .focused($focused)
                 .onSubmit(submit)
@@ -48,7 +54,7 @@ struct OpenURLSheet: View {
 
     private func submit() {
         guard let ref = parseExternalSourceUrl(text) else {
-            error = "That isn't an archive.org item link (https://archive.org/details/…) or an https:// .m3u URL."
+            error = "That isn't a YouTube video/playlist URL, an archive.org item link (https://archive.org/details/…), or an https:// .m3u URL."
             return
         }
         onOpen(ref)

@@ -120,14 +120,22 @@ public final class ExternalSourcesStore: ObservableObject {
         switch ref {
         case .archive(let id): return archiveQueueKey(id)
         case .m3u(let url): return m3uQueueKey(playlistURL: url)
+        case .youtube(let yt):
+            switch yt {
+            case .video(let id): return youtubeQueueKey(id)
+            case .playlist(let id, _): return ytlistQueueKey(id)
+            case .channel(let locator): return "youtube:channel:\(locator)"
+            }
         }
     }
 
     /// Records an open. An existing row keeps its `saved` flag and `addedAt`; only the title
     /// is refreshed, since an M3U's or item's title can change between opens. `updatedAt`
     /// moves only when something changed, so merely reopening doesn't queue a push.
+    /// YouTube refs are skipped: `external_sources.kind` syncs `archive|m3u` only (D388).
     @discardableResult
-    public func upsert(_ ref: ExternalSourceRef, title: String, now: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) -> ExternalSourceRecord {
+    public func upsert(_ ref: ExternalSourceRef, title: String, now: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) -> ExternalSourceRecord? {
+        if case .youtube = ref { return nil }
         let key = Self.queueKey(for: ref)
         if let i = all.firstIndex(where: { $0.queueKey == key }), all[i].deletedAt == nil {
             guard all[i].title != title else { return all[i] }
@@ -140,6 +148,7 @@ public final class ExternalSourcesStore: ObservableObject {
         switch ref {
         case .archive(let id): (kind, value) = ("archive", id)
         case .m3u(let url): (kind, value) = ("m3u", url.trimmingCharacters(in: .whitespacesAndNewlines))
+        case .youtube: return nil
         }
         let previous = all.first { $0.queueKey == key }?.updatedAt ?? 0
         let r = ExternalSourceRecord(
@@ -214,6 +223,7 @@ public func externalSourceShowDetail(_ ref: ExternalSourceRef, title: String, tr
     switch ref {
     case .archive(let id): idPart = id
     case .m3u(let url): idPart = String(ExternalSourcesStore.queueKey(for: .m3u(url)).dropFirst("m3u:".count))
+    case .youtube: idPart = ExternalSourcesStore.queueKey(for: ref)
     }
     let artist = ArtistRef(backend: .phishin, id: "external:\(idPart)", name: title)
     let label = "\(tracks.count) \(plural(tracks.count, "track"))"
@@ -241,6 +251,8 @@ public func loadExternalSource(_ ref: ExternalSourceRef) async throws -> (title:
         let name = URLComponents(string: url)?.path.split(separator: "/").last.map(String.init) ?? url
         let title = (name.removingPercentEncoding ?? name).replacingOccurrences(of: ".m3u8", with: "").replacingOccurrences(of: ".m3u", with: "")
         return (title.isEmpty ? url : title, r.entries, r.rejectedCount)
+    case .youtube:
+        throw ExternalSourceLoadError.noPlayableEntries
     }
 }
 

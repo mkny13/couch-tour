@@ -17,9 +17,9 @@ final class ExternalSourcesStoreTests: XCTestCase {
 
     private let url = "https://example.com/lists/picks.m3u"
 
-    func testUpsertArchiveRecordsKeyAndTitle() {
+    func testUpsertArchiveRecordsKeyAndTitle() throws {
         let store = ExternalSourcesStore(defaults: defaults)
-        let r = store.upsert(.archive("stnickspicks2024.flac16"), title: "St. Nick's", now: 100)
+        let r = try XCTUnwrap(store.upsert(.archive("stnickspicks2024.flac16"), title: "St. Nick's", now: 100))
         XCTAssertEqual(r.queueKey, "archive:stnickspicks2024.flac16")
         XCTAssertEqual(r.ref, .archive("stnickspicks2024.flac16"))
         XCTAssertEqual(r.title, "St. Nick's")
@@ -27,11 +27,21 @@ final class ExternalSourcesStoreTests: XCTestCase {
         XCTAssertEqual(r.addedAt, 100)
     }
 
-    func testUpsertKeepsSavedAndAddedAtButRefreshesTitle() {
+    func testUpsertSkipsYouTubeRefs() {
+        let store = ExternalSourcesStore(defaults: defaults)
+        XCTAssertNil(store.upsert(.youtube(.video("dQw4w9WgXcQ")), title: "Video", now: 100))
+        XCTAssertNil(store.upsert(.youtube(.playlist("PL123456", startVideoId: nil)), title: "Playlist", now: 101))
+        XCTAssertTrue(store.records.isEmpty)
+        XCTAssertTrue(store.changedSince(0).isEmpty)
+        XCTAssertEqual(ExternalSourcesStore.queueKey(for: .youtube(.video("dQw4w9WgXcQ"))), "youtube:dQw4w9WgXcQ")
+        XCTAssertEqual(ExternalSourcesStore.queueKey(for: .youtube(.playlist("PL123456", startVideoId: nil))), "ytlist:PL123456")
+    }
+
+    func testUpsertKeepsSavedAndAddedAtButRefreshesTitle() throws {
         let store = ExternalSourcesStore(defaults: defaults)
         _ = store.upsert(.m3u(url), title: "Old", now: 100)
         store.setSaved(queueKey: m3uQueueKey(playlistURL: url), true)
-        let r = store.upsert(.m3u(url), title: "New", now: 500)
+        let r = try XCTUnwrap(store.upsert(.m3u(url), title: "New", now: 500))
         XCTAssertTrue(r.saved)
         XCTAssertEqual(r.addedAt, 100)
         XCTAssertEqual(r.title, "New")
@@ -92,10 +102,10 @@ final class ExternalSourcesStoreTests: XCTestCase {
     func testUpsertAndSetSavedBumpUpdatedAtOnlyOnRealChanges() {
         let store = ExternalSourcesStore(defaults: defaults)
         let key = m3uQueueKey(playlistURL: url)
-        XCTAssertEqual(store.upsert(.m3u(url), title: "Picks", now: 100).updatedAt, 100)
+        XCTAssertEqual(store.upsert(.m3u(url), title: "Picks", now: 100)?.updatedAt, 100)
         // Reopening with the same title is not a change and must not queue a push.
-        XCTAssertEqual(store.upsert(.m3u(url), title: "Picks", now: 200).updatedAt, 100)
-        XCTAssertEqual(store.upsert(.m3u(url), title: "Renamed", now: 300).updatedAt, 300)
+        XCTAssertEqual(store.upsert(.m3u(url), title: "Picks", now: 200)?.updatedAt, 100)
+        XCTAssertEqual(store.upsert(.m3u(url), title: "Renamed", now: 300)?.updatedAt, 300)
         store.setSaved(queueKey: key, true, now: 400)
         XCTAssertEqual(store.record(queueKey: key)?.updatedAt, 400)
         store.setSaved(queueKey: key, true, now: 500)
@@ -134,7 +144,7 @@ final class ExternalSourcesStoreTests: XCTestCase {
         XCTAssertEqual(ExternalSourcesStore(defaults: defaults).record(queueKey: key)?.value, url)
     }
 
-    func testApplyFromSyncIsLastWriteWinsAndHonoursTombstones() {
+    func testApplyFromSyncIsLastWriteWinsAndHonoursTombstones() throws {
         let store = ExternalSourcesStore(defaults: defaults)
         let key = m3uQueueKey(playlistURL: url)
         _ = store.upsert(.m3u(url), title: "Local", now: 100)
@@ -154,7 +164,7 @@ final class ExternalSourcesStoreTests: XCTestCase {
         XCTAssertTrue(store.records.isEmpty)
         XCTAssertTrue(store.isMissingM3uRecord(queueKey: key))
         // Reopening resurrects it with a fresh clock that beats the tombstone.
-        let r = store.upsert(.m3u(url), title: "Back", now: 300)
+        let r = try XCTUnwrap(store.upsert(.m3u(url), title: "Back", now: 300))
         XCTAssertNil(r.deletedAt)
         XCTAssertEqual(r.updatedAt, 300)
         XCTAssertEqual(store.record(queueKey: key)?.title, "Back")

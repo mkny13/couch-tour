@@ -28,16 +28,96 @@ struct ExpandedNowPlayingView: View {
 
             VStack(spacing: 0) {
                 chromeBar
-                Spacer()
-                heroSection
-                Spacer()
-                scrubberSection
-                timestampsRow
-                transportRow
-                volumeRow
+                if let ytVideo = player.youtubeVideo, player.show == nil {
+                    Spacer()
+                    youtubeExpandedContent(ytVideo)
+                    Spacer()
+                    youtubeTransportRow
+                    volumeRow
+                } else {
+                    Spacer()
+                    heroSection
+                    Spacer()
+                    scrubberSection
+                    timestampsRow
+                    transportRow
+                    volumeRow
+                }
             }
         }
         .frame(minWidth: 1000, minHeight: 700)
+    }
+
+    private var isYouTubePlaylist: Bool {
+        if case .playlist = player.youtubeSession?.ref { return true }
+        return false
+    }
+
+    private func youtubeExpandedContent(_ video: YouTubeVideo) -> some View {
+        VStack(spacing: 20) {
+            if appModel.showNowPlaying {
+                YouTubePlayerView()
+                    .frame(maxWidth: 760)
+            }
+            VStack(spacing: 6) {
+                Text(isYouTubePlaylist ? "YOUTUBE PLAYLIST" : "YOUTUBE")
+                    .font(.system(size: 11, weight: .semibold))
+                    .tracking(1.6)
+                    .foregroundStyle(colors.textMuted)
+                Text(video.title.isEmpty ? "YouTube" : video.title)
+                    .font(.system(size: 28, weight: .medium))
+                    .foregroundStyle(colors.textPrimary)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+            }
+        }
+        .padding(.horizontal, 72)
+    }
+
+    private var youtubeTransportRow: some View {
+        HStack(spacing: 20) {
+            if isYouTubePlaylist {
+                Button {
+                    player.skipToPrevious()
+                } label: {
+                    Image(systemName: "backward.fill")
+                        .font(.system(size: 26))
+                        .foregroundStyle(colors.textPrimary)
+                        .frame(width: 64, height: 64)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Previous video")
+            }
+
+            Button {
+                player.togglePlayPause()
+            } label: {
+                Circle()
+                    .fill(colors.textPrimary)
+                    .frame(width: 82, height: 82)
+                    .overlay(
+                        Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                            .font(.system(size: 30))
+                            .foregroundStyle(colors.background)
+                    )
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
+
+            if isYouTubePlaylist {
+                Button {
+                    player.skipToNext()
+                } label: {
+                    Image(systemName: "forward.fill")
+                        .font(.system(size: 26))
+                        .foregroundStyle(colors.textPrimary)
+                        .frame(width: 64, height: 64)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Next video")
+            }
+        }
+        .padding(.top, 20)
     }
 
     private var ambientWash: some View {

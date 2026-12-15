@@ -155,6 +155,10 @@ final class ExternalSourcesTests: XCTestCase {
             ("https://example.com/P.M3U8?token=1", .m3u("https://example.com/P.M3U8?token=1")),
             ("http://example.com/p.m3u", nil),
             ("https://example.com/p.mp3", nil),
+            ("https://www.youtube.com/watch?v=dQw4w9WgXcQ", .youtube(.video("dQw4w9WgXcQ"))),
+            ("https://youtu.be/dQw4w9WgXcQ", .youtube(.video("dQw4w9WgXcQ"))),
+            ("https://www.youtube.com/playlist?list=PL123456", .youtube(.playlist("PL123456", startVideoId: nil))),
+            ("https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PL123456", .youtube(.playlist("PL123456", startVideoId: "dQw4w9WgXcQ"))),
             ("hello", nil),
             ("", nil),
         ]

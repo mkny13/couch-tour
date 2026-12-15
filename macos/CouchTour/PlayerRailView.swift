@@ -46,6 +46,8 @@ struct PlayerRailView: View {
                         .padding(.top, 12)
                         .padding(.bottom, 26)
 
+                } else if let ytVideo = player.youtubeVideo {
+                    youtubeRailContent(ytVideo)
                 } else {
                     // Empty state fallback when no show is loaded
                     fallbackRailContent
@@ -500,6 +502,103 @@ struct PlayerRailView: View {
         case ..<0.34: return "speaker.wave.1.fill"
         case ..<0.67: return "speaker.wave.2.fill"
         default: return "speaker.wave.3.fill"
+        }
+    }
+
+    private var isYouTubePlaylist: Bool {
+        if case .playlist = player.youtubeSession?.ref { return true }
+        return false
+    }
+
+    private func youtubeRailContent(_ video: YouTubeVideo) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Group {
+                if !appModel.showNowPlaying {
+                    YouTubePlayerView()
+                } else {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 12)
+                            .fill(Color.black.opacity(0.6))
+                        VStack(spacing: 6) {
+                            Image(systemName: "arrow.up.left.and.arrow.down.right")
+                                .font(.system(size: 18))
+                                .foregroundStyle(colors.textMuted)
+                            Text("Playing in Expanded Player")
+                                .font(.system(size: 12))
+                                .foregroundStyle(colors.textMuted)
+                        }
+                    }
+                    .aspectRatio(16 / 9, contentMode: .fit)
+                }
+            }
+            .padding(.horizontal, 24)
+            .padding(.top, 22)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(isYouTubePlaylist ? "YOUTUBE PLAYLIST" : "YOUTUBE")
+                    .font(.system(size: 10, weight: .semibold))
+                    .tracking(1.6)
+                    .foregroundStyle(colors.textMuted)
+                Text(video.title.isEmpty ? "YouTube" : video.title)
+                    .font(.system(size: 20, weight: .medium))
+                    .foregroundStyle(colors.textPrimary)
+                    .lineLimit(2)
+            }
+            .padding(.horizontal, 24)
+            .padding(.top, 18)
+
+            Spacer(minLength: 16)
+
+            HStack(spacing: 16) {
+                Spacer()
+                if isYouTubePlaylist {
+                    Button {
+                        player.skipToPrevious()
+                    } label: {
+                        Image(systemName: "backward.fill")
+                            .font(.system(size: 22))
+                            .foregroundStyle(colors.textPrimary)
+                            .frame(width: 58, height: 58)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Previous video")
+                }
+
+                Button {
+                    player.togglePlayPause()
+                } label: {
+                    Circle()
+                        .fill(colors.isDark ? Color(red: 0xF3 / 255.0, green: 0xF5 / 255.0, blue: 0xFE / 255.0) : Color(red: 0x20 / 255.0, green: 0x22 / 255.0, blue: 0x2C / 255.0))
+                        .frame(width: 72, height: 72)
+                        .overlay(
+                            Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                                .font(.system(size: 26))
+                                .foregroundStyle(colors.isDark ? Color(red: 0x16 / 255.0, green: 0x18 / 255.0, blue: 0x26 / 255.0) : Color.white)
+                        )
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
+
+                if isYouTubePlaylist {
+                    Button {
+                        player.skipToNext()
+                    } label: {
+                        Image(systemName: "forward.fill")
+                            .font(.system(size: 22))
+                            .foregroundStyle(colors.textPrimary)
+                            .frame(width: 58, height: 58)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Next video")
+                }
+                Spacer()
+            }
+            .padding(.top, 16)
+
+            volumeControl
+                .frame(maxWidth: .infinity)
+                .padding(.top, 12)
+                .padding(.bottom, 26)
         }
     }
 

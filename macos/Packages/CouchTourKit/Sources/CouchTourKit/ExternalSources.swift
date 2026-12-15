@@ -7,6 +7,7 @@ import Foundation
 public enum ExternalSourceRef: Hashable, Sendable {
     case archive(String)
     case m3u(String)
+    case youtube(YouTubeRef)
 }
 
 /// Parsed YouTube video, playlist, or channel URL (#1106, #1109, D388, D389). Kept separate from `ExternalSourceRef`
@@ -58,6 +59,12 @@ private func isHttpsUrl(_ s: String) -> Bool {
 }
 
 public func parseExternalSourceUrl(_ input: String) -> ExternalSourceRef? {
+    if let yt = parseYouTubeUrl(input) {
+        switch yt {
+        case .video, .playlist: return .youtube(yt)
+        case .channel: break
+        }
+    }
     let s = input.trimmingCharacters(in: .whitespacesAndNewlines)
     guard isHttpsUrl(s), let c = URLComponents(string: s), let host = c.host?.lowercased() else { return nil }
     if host == "archive.org" || host == "www.archive.org" {

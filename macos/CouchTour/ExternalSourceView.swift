@@ -36,7 +36,24 @@ struct ExternalSourceView: View {
                     Button("Retry") { Task { await load() } }
                 }
             case .loaded:
-                List {
+                if case .youtube(let yt) = ref {
+                    VStack(spacing: 12) {
+                        Text(title.isEmpty ? initialTitle : title)
+                            .font(.title2.weight(.semibold))
+                        Text("Playing in Now Playing")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                        Button {
+                            player.playYoutube(ref: yt, initialTitle: title.isEmpty ? initialTitle : title)
+                        } label: {
+                            Label("Play", systemImage: "play.fill")
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .accessibilityIdentifier(AXIdentifiers.externalSourcePlay)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    List {
                     header
                     ForEach(trackGroups(tracks), id: \.setName) { group in
                         if !group.setName.isEmpty {
@@ -77,6 +94,7 @@ struct ExternalSourceView: View {
                         }
                     }
                 }
+                }
             }
         }
         .task { await load() }
@@ -107,6 +125,12 @@ struct ExternalSourceView: View {
     }
 
     private func load() async {
+        if case .youtube(let yt) = ref {
+            title = initialTitle
+            player.playYoutube(ref: yt, initialTitle: initialTitle)
+            phase = .loaded
+            return
+        }
         phase = .loading
         do {
             let loaded = try await loadSource(ref)
