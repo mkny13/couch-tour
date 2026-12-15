@@ -217,4 +217,17 @@ class QueueTest {
         assertNull(parseQueueKey("m3u:" + "a".repeat(63)))
         assertNull(parseQueueKey("m3u:" + "g".repeat(64)))
     }
+
+    @Test
+    fun `ytlist key round-trips and rejects empty or invalid ids`() {
+        assertEquals("ytlist:PLabc", ytlistQueueKey("PLabc"))
+        val ref = parseQueueKey("ytlist:PLabc")
+        assertEquals(QueueRef(QueueKind.YOUTUBE_PLAYLIST, "PLabc"), ref)
+        assertEquals("ytlist:PLabc", ref!!.key)
+
+        assertNull(parseQueueKey("ytlist:"))
+        assertNull(parseQueueKey("ytlist:A"))
+        assertNull(parseQueueKey("ytlist:bad%id"))
+        assertNull(parseQueueKey("ytlist:RD12345"))
+    }
 }

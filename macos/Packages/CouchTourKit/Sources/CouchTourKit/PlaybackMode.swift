@@ -25,7 +25,7 @@ public enum PlaybackMode: Equatable, Sendable {
 /// so callers never hand-roll the switch (and tests can pin it).
 public func playbackMode(for kind: QueueKind) -> PlaybackMode {
     switch kind {
-    case .youtube: return .youtubeVideo
+    case .youtube, .youtubePlaylist: return .youtubeVideo
     case .show, .playlist, .recording, .localPlaylist, .likedTrack, .archive, .m3u: return .audio
     }
 }

@@ -318,7 +318,7 @@ class AudioCache internal constructor(
                     filterPlaybackTracks(cached.tracks, 0, skipFiller) { it.title }.items
                         .map { TrackUrls(it.url, it.flacUrl) }
                 }
-                QueueKind.ARCHIVE, QueueKind.M3U, QueueKind.YOUTUBE -> null
+                QueueKind.ARCHIVE, QueueKind.M3U, QueueKind.YOUTUBE, QueueKind.YOUTUBE_PLAYLIST -> null
             }
         }
     }

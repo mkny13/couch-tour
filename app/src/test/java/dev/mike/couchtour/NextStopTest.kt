@@ -117,6 +117,12 @@ class NextStopTest {
     }
 
     @Test
+    fun `playedShowIds ignores youtube and ytlist keys`() {
+        val played = playedShowIds(listOf("youtube:dQw4w9WgXcQ", ytlistQueueKey("PLabc123")))
+        assertTrue(played.isEmpty())
+    }
+
+    @Test
     fun `playedShowIds ignores a malformed key`() {
         assertTrue(playedShowIds(listOf("not-a-real-key")).isEmpty())
     }

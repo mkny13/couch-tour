@@ -374,4 +374,37 @@ class StartupRestoreTest {
         DiagnosticsLog.flush()
         assertTrue(DiagnosticsLog.tailLines(50).any { it.contains("startup: now-playing ready") && it.contains("cache=hit") })
     }
+
+    @Test
+    fun `skips ytlist progress rows without hitting network`() = runBlocking {
+        val saved = Progress(
+            queueKey = ytlistQueueKey("PLabc123"),
+            title = "YouTube Playlist",
+            subtitle = "YouTube",
+            artUrl = null,
+            trackIndex = 0,
+            positionMs = 10_000L,
+            trackTitle = "Track 1",
+            updatedAt = 5_000L,
+            artist = "Phish",
+        )
+        dao.put(saved)
+
+        val vm = PlayerViewModel(app)
+        val player = FakePlayer()
+        vm.attachForTest(player)
+
+        StartupRestore.restoreNowPlaying(
+            progressDao = dao,
+            resumeCache = resumeCache,
+            startupGate = gate,
+            player = player,
+            publishPlaceholder = { error("should not publish placeholder for ytlist") },
+            playCachedShow = { _, _, _ -> error("unexpected show") },
+            loadFromNetwork = { _, _, _, _ -> error("should not hit network for ytlist") },
+        )
+
+        assertTrue(gate.ready.value)
+        assertEquals(0, player.items.size)
+    }
 }

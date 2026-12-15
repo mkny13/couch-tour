@@ -950,6 +950,7 @@ internal fun openQueueKey(
         QueueKind.YOUTUBE -> nav.navigate(
             youtubeRoute(ref.id, trackTitle, artUrl, artistName, artistId = "")
         )
+        QueueKind.YOUTUBE_PLAYLIST -> Unit
     }
 }
 

@@ -2,7 +2,7 @@ package dev.mike.couchtour
 
 import kotlinx.serialization.Serializable
 
-enum class QueueKind { SHOW, PLAYLIST, RECORDING, LOCAL_PLAYLIST, YOUTUBE, ARCHIVE, M3U }
+enum class QueueKind { SHOW, PLAYLIST, RECORDING, LOCAL_PLAYLIST, YOUTUBE, YOUTUBE_PLAYLIST, ARCHIVE, M3U }
 
 /**
  * Playback progress is stored under a namespaced key so every kind of queue can share one
@@ -21,6 +21,7 @@ data class QueueRef(val kind: QueueKind, val id: String) {
         QueueKind.RECORDING -> RECORDING_PREFIX + id
         QueueKind.LOCAL_PLAYLIST -> localPlaylistQueueKey(id)
         QueueKind.YOUTUBE -> YOUTUBE_PREFIX + id
+        QueueKind.YOUTUBE_PLAYLIST -> ytlistQueueKey(id)
         QueueKind.ARCHIVE -> ARCHIVE_PREFIX + id
         QueueKind.M3U -> M3U_PREFIX + id
     }
@@ -39,6 +40,8 @@ data class RecordingId(val artistSlug: String, val date: String, val sourceId: S
 }
 
 fun archiveQueueKey(identifier: String) = ARCHIVE_PREFIX + identifier
+
+fun ytlistQueueKey(playlistId: String) = YTLIST_PREFIX + playlistId
 
 /** The id is the SHA-256 of the trimmed playlist URL, so a key stays short and URL-free (D-entry for #878). */
 fun m3uQueueKey(playlistUrl: String) = M3U_PREFIX + sha256Hex(playlistUrl.trim())
@@ -84,6 +87,10 @@ fun parseQueueKey(raw: String): QueueRef? = when {
         raw.removePrefix(YOUTUBE_PREFIX).takeIf { it.isNotEmpty() }
             ?.let { QueueRef(QueueKind.YOUTUBE, it) }
 
+    raw.startsWith(YTLIST_PREFIX) ->
+        raw.removePrefix(YTLIST_PREFIX).takeIf(::isValidYouTubePlaylistId)
+            ?.let { QueueRef(QueueKind.YOUTUBE_PLAYLIST, it) }
+
     raw.startsWith(ARCHIVE_PREFIX) ->
         raw.removePrefix(ARCHIVE_PREFIX).takeIf { it.isNotEmpty() }
             ?.let { QueueRef(QueueKind.ARCHIVE, it) }
@@ -119,6 +126,7 @@ private const val PLAYLIST_PREFIX = "playlist:"
 private const val RECORDING_PREFIX = "relisten:"
 private const val LOCAL_PLAYLIST_PREFIX = "local-playlist:"
 private const val YOUTUBE_PREFIX = "youtube:"
+private const val YTLIST_PREFIX = "ytlist:"
 private const val ARCHIVE_PREFIX = "archive:"
 private const val M3U_PREFIX = "m3u:"
 

@@ -257,4 +257,16 @@ final class ExternalQueueKeyTests: XCTestCase {
         XCTAssertNil(externalLikeKey(queueKey: "playlist:jams", track: archiveTrack))
         XCTAssertNil(externalLikeKey(queueKey: "", track: archiveTrack))
     }
+
+    func testYtlistKeyRoundTripsAndRejectsInvalidIds() {
+        XCTAssertEqual("ytlist:PLabc", ytlistQueueKey("PLabc"))
+        let ref = parseQueueKey("ytlist:PLabc")
+        XCTAssertEqual(QueueRef(kind: .youtubePlaylist, id: "PLabc"), ref)
+        XCTAssertEqual("ytlist:PLabc", ref?.key)
+
+        XCTAssertNil(parseQueueKey("ytlist:"))
+        XCTAssertNil(parseQueueKey("ytlist:A"))
+        XCTAssertNil(parseQueueKey("ytlist:bad%id"))
+        XCTAssertNil(parseQueueKey("ytlist:RD12345"))
+    }
 }

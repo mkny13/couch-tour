@@ -43,7 +43,7 @@ data class LibraryItem(
     val trackId: String? = null,
 )
 
-private val QUEUE_PREFIXES = listOf("show:", "relisten:", "playlist:", "local-playlist:", "youtube:", "archive:", "m3u:")
+private val QUEUE_PREFIXES = listOf("show:", "relisten:", "playlist:", "local-playlist:", "youtube:", "ytlist:", "archive:", "m3u:")
 
 fun parseShowDate(rawDate: String): String? {
     val formatted = formatShowDate(rawDate)

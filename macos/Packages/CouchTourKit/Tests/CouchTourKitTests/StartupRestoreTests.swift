@@ -125,4 +125,28 @@ final class StartupRestoreTests: XCTestCase {
         XCTAssertEqual(resumeStartIndex(for: p, titles: ["A", "B"]), 1)
         XCTAssertEqual(resumeStartIndex(for: p, titles: []), 0)
     }
+
+    func testSkipsYtlistInProgressRow() async throws {
+        try store.put(PlaybackProgress(
+            queueKey: ytlistQueueKey("PLabc123"),
+            title: "YouTube Playlist",
+            subtitle: "YouTube",
+            trackIndex: 0,
+            positionMs: 10_000,
+            trackTitle: "Track 1",
+            updatedAt: 5_000
+        ))
+        let result = await startupRestore(
+            store: store,
+            cache: cache,
+            fetcher: { _ in
+                XCTFail("should not fetch ytlist")
+                throw Offline()
+            },
+            onPlaceholder: { _ in
+                XCTFail("should not publish placeholder for ytlist")
+            }
+        )
+        XCTAssertEqual(result, .nothing)
+    }
 }

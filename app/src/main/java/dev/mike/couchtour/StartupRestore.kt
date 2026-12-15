@@ -35,7 +35,7 @@ object StartupRestore {
             } ?: return
 
             val ref = parseQueueKey(progress.queueKey) ?: return
-            if (ref.kind == QueueKind.YOUTUBE) return
+            if (ref.kind == QueueKind.YOUTUBE || ref.kind == QueueKind.YOUTUBE_PLAYLIST) return
 
             val index = progress.trackIndex.coerceAtLeast(0)
             val positionMs = progress.positionMs.coerceAtLeast(0L)
@@ -54,7 +54,7 @@ object StartupRestore {
                     QueueKind.LOCAL_PLAYLIST -> resumeCache.getLocalPlaylist(progress.queueKey)?.let { cached ->
                         { playCachedLocalPlaylist(ref.id, cached, index, positionMs) }
                     }
-                    QueueKind.ARCHIVE, QueueKind.M3U, QueueKind.YOUTUBE -> null
+                    QueueKind.ARCHIVE, QueueKind.M3U, QueueKind.YOUTUBE, QueueKind.YOUTUBE_PLAYLIST -> null
                 }
             }
 
