@@ -616,4 +616,142 @@ class NextStopTest {
         val result = tourFor(dead, preference = pref) { source }
         assertEquals(3, result.size)
     }
+
+    // ------------------------------------------------------------------ youtubeNextStops
+
+    private class FakeYouTubeChannelPort(
+        private val infos: Map<String, ChannelInfo> = emptyMap(),
+        private val uploadsByChannel: Map<String, List<ChannelVideo>> = emptyMap(),
+        private val playlistVideosById: Map<String, List<ChannelVideo>> = emptyMap(),
+        private val failChannels: Set<String> = emptySet(),
+    ) : ChannelExtractorPort {
+        override suspend fun channel(locator: YouTubeChannelLocator): ChannelInfo {
+            val id = (locator as YouTubeChannelLocator.ChannelId).id
+            if (id in failChannels) throw ChannelExtractionException("boom")
+            return infos[id] ?: ChannelInfo(id, id)
+        }
+
+        override suspend fun uploads(channelId: String, max: Int): List<ChannelVideo> {
+            if (channelId in failChannels) throw ChannelExtractionException("boom")
+            return uploadsByChannel[channelId].orEmpty().take(max)
+        }
+
+        override suspend fun playlists(channelId: String): List<ChannelPlaylist> = emptyList()
+
+        override suspend fun playlistVideos(playlistId: String, max: Int): List<ChannelVideo> =
+            playlistVideosById[playlistId].orEmpty().take(max)
+    }
+
+    @Test
+    fun `youtubeNextStops returns oldest unheard video in uploads scope`() = runBlocking {
+        val ch = "UCaaaaaaaaaaaaaaaaaaaaaa"
+        val source = YouTubeChannelSource(
+            FakeYouTubeChannelPort(
+                infos = mapOf(ch to ChannelInfo(ch, "Channel A")),
+                uploadsByChannel = mapOf(
+                    ch to listOf(
+                        ChannelVideo("vid_newest", "Newest", publishedAtMs = 3_000L, position = 0),
+                        ChannelVideo("vid_oldest", "Oldest", publishedAtMs = 1_000L, position = 2),
+                        ChannelVideo("vid_middle", "Middle", publishedAtMs = 2_000L, position = 1),
+                    )
+                ),
+            ),
+            cacheDir = null,
+        )
+
+        val result = youtubeNextStops(
+            followedChannels = listOf(ch),
+            source = source,
+            finishedKeys = setOf("youtube:vid_oldest"),
+        )
+        assertEquals(1, result.size)
+        assertEquals("Channel A", result[0].channel.name)
+        assertEquals("vid_middle", result[0].video.videoId)
+    }
+
+    @Test
+    fun `youtubeNextStops returns first unheard in playlist order when playlist scope is set`() = runBlocking {
+        val ch = "UCaaaaaaaaaaaaaaaaaaaaaa"
+        val plId = "PLtestScope01"
+        val source = YouTubeChannelSource(
+            FakeYouTubeChannelPort(
+                infos = mapOf(ch to ChannelInfo(ch, "Channel A")),
+                uploadsByChannel = mapOf(
+                    ch to listOf(ChannelVideo("vid_upload", "Upload", publishedAtMs = 100L, position = 0))
+                ),
+                playlistVideosById = mapOf(
+                    plId to listOf(
+                        ChannelVideo("vid_p1", "Playlist 1", publishedAtMs = 5_000L, position = 0),
+                        ChannelVideo("vid_p2", "Playlist 2", publishedAtMs = 2_000L, position = 1),
+                    )
+                ),
+            ),
+            cacheDir = null,
+        )
+        val prefs = mapOf(
+            youtubeChannelArtistKey(ch) to ArtistTourPreferenceEntity(
+                artistKey = youtubeChannelArtistKey(ch),
+                tourName = "playlist:$plId",
+            )
+        )
+
+        val result = youtubeNextStops(
+            followedChannels = listOf(ch),
+            source = source,
+            finishedKeys = setOf("youtube:vid_p1"),
+            preferences = prefs,
+        )
+        assertEquals(1, result.size)
+        assertEquals("vid_p2", result[0].video.videoId)
+    }
+
+    @Test
+    fun `youtubeNextStops omits channel when all videos heard or fetch fails`() = runBlocking {
+        val chHeard = "UCaaaaaaaaaaaaaaaaaaaaaa"
+        val chFail = "UCbbbbbbbbbbbbbbbbbbbbbb"
+        val source = YouTubeChannelSource(
+            FakeYouTubeChannelPort(
+                infos = mapOf(chHeard to ChannelInfo(chHeard, "All Heard")),
+                uploadsByChannel = mapOf(
+                    chHeard to listOf(ChannelVideo("vid_1", "One", publishedAtMs = 1_000L, position = 0))
+                ),
+                failChannels = setOf(chFail),
+            ),
+            cacheDir = null,
+        )
+
+        val result = youtubeNextStops(
+            followedChannels = listOf(chHeard, chFail),
+            source = source,
+            finishedKeys = setOf("youtube:vid_1"),
+        )
+        assertTrue(result.isEmpty())
+    }
+
+    @Test
+    fun `youtubeNextStops caps at MAX_TOUR_ARTISTS (3) channels`() = runBlocking {
+        val channels = listOf(
+            "UC1111111111111111111111",
+            "UC2222222222222222222222",
+            "UC3333333333333333333333",
+            "UC4444444444444444444444",
+        )
+        val source = YouTubeChannelSource(
+            FakeYouTubeChannelPort(
+                infos = channels.associateWith { ChannelInfo(it, "Name $it") },
+                uploadsByChannel = channels.associateWith { ch ->
+                    listOf(ChannelVideo("vid_${ch.take(4)}", "Video $ch", publishedAtMs = 1_000L, position = 0))
+                },
+            ),
+            cacheDir = null,
+        )
+
+        val result = youtubeNextStops(
+            followedChannels = channels,
+            source = source,
+            finishedKeys = emptySet(),
+        )
+        assertEquals(MAX_TOUR_ARTISTS, result.size)
+        assertEquals(channels.take(MAX_TOUR_ARTISTS), result.map { it.channel.channelId })
+    }
 }

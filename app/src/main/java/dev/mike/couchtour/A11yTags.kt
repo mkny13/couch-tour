@@ -115,9 +115,14 @@ object A11yTags {
     const val SETTINGS_LISTENBRAINZ_TEST = "settings.listenbrainz.test"
     const val SETTINGS_LISTENBRAINZ_PENDING = "settings.listenbrainz.pending"
 
-    // YouTube channel page (#1110).
+    // YouTube channel page (#1110, #1111).
     const val YOUTUBE_CHANNEL_SCREEN = "youtube.channel.screen"
     const val YOUTUBE_CHANNEL_HEARD = "youtube.channel.heard"
+    const val YOUTUBE_CHANNEL_FOLLOW = "youtube.channel.follow"
+    const val YOUTUBE_CHANNEL_TOUR_CHIP = "youtube.channel.tour-chip"
+    const val YOUTUBE_CHANNEL_TOUR_PICKER = "youtube.channel.tour-picker"
+    const val YOUTUBE_CHANNEL_TOUR_OPTION_UPLOADS = "youtube.channel.tour-option.uploads"
+    fun youtubeChannelTourOption(playlistId: String) = "youtube.channel.tour-option.$playlistId"
     const val YOUTUBE_CHANNEL_ORDER_TOGGLE = "youtube.channel.order-toggle"
     const val YOUTUBE_CHANNEL_TAB_UPLOADS = "youtube.channel.tab.uploads"
     const val YOUTUBE_CHANNEL_TAB_PLAYLISTS = "youtube.channel.tab.playlists"
