@@ -18,6 +18,8 @@ public enum QueueKind: Equatable {
     /// recognize the prefix skips the row (returns nil) rather than mis-playing it, which
     /// is what makes this safe for the eventual shared `progress` table.
     case youtube
+    /// A YouTube playlist played through the official IFrame embed (#1106, D388).
+    case youtubePlaylist
     /// A single liked track played from the Library (#539, #542, #544). The id is either
     /// a Relisten track UUID or a phish.in track ID prefixed with "phishin-".
     case likedTrack
@@ -49,6 +51,7 @@ public struct QueueRef: Equatable {
         case .recording: return recordingPrefix + id
         case .localPlaylist: return localPlaylistQueueKey(id)
         case .youtube: return youtubeQueueKey(id)
+        case .youtubePlaylist: return ytlistQueueKey(id)
         case .likedTrack: return likedTrackQueueKey(id)
         case .archive: return archiveQueueKey(id)
         case .m3u: return m3uPrefix + id
@@ -92,6 +95,8 @@ public func recordingShowKey(_ artistSlug: String, _ date: String) -> String {
 }
 
 public func youtubeQueueKey(_ videoId: String) -> String { youtubePrefix + videoId }
+
+public func ytlistQueueKey(_ playlistId: String) -> String { ytlistPrefix + playlistId }
 
 public func likedTrackQueueKey(_ trackId: String) -> String { likedTrackPrefix + trackId }
 
@@ -154,6 +159,10 @@ public func parseQueueKey(_ raw: String) -> QueueRef? {
         let rest = String(raw.dropFirst(youtubePrefix.count))
         return rest.isEmpty ? nil : QueueRef(kind: .youtube, id: rest)
     }
+    if raw.hasPrefix(ytlistPrefix) {
+        let rest = String(raw.dropFirst(ytlistPrefix.count))
+        return isValidYouTubePlaylistId(rest) ? QueueRef(kind: .youtubePlaylist, id: rest) : nil
+    }
     if raw.hasPrefix(archivePrefix) {
         let rest = String(raw.dropFirst(archivePrefix.count))
         return rest.isEmpty ? nil : QueueRef(kind: .archive, id: rest)
@@ -200,6 +209,7 @@ private let playlistPrefix = "playlist:"
 private let recordingPrefix = "relisten:"
 private let localPlaylistPrefix = "local-playlist:"
 private let youtubePrefix = "youtube:"
+private let ytlistPrefix = "ytlist:"
 private let likedTrackPrefix = "liked:"
 private let archivePrefix = "archive:"
 private let m3uPrefix = "m3u:"

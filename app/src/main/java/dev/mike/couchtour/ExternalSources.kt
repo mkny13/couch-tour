@@ -22,6 +22,15 @@ sealed interface ExternalSourceRef {
     data class M3u(val url: String) : ExternalSourceRef
 }
 
+/**
+ * Parsed YouTube video or playlist URL (#1106, D388). Kept separate from [ExternalSourceRef]
+ * until the playback sub-issues wire it into the external-source UI.
+ */
+sealed interface YouTubeRef {
+    data class Video(val videoId: String) : YouTubeRef
+    data class Playlist(val playlistId: String, val startVideoId: String? = null) : YouTubeRef
+}
+
 data class ExternalQueue(val title: String, val tracks: List<PlayableTrack>)
 
 data class M3uResult(val entries: List<PlayableTrack>, val rejectedCount: Int)
@@ -48,6 +57,75 @@ fun parseExternalSourceUrl(input: String): ExternalSourceRef? {
     }
     val lower = rawPath.lowercase()
     return if (lower.endsWith(".m3u") || lower.endsWith(".m3u8")) ExternalSourceRef.M3u(trimmed) else null
+}
+
+private val YOUTUBE_VIDEO_ID_RE = Regex("^[A-Za-z0-9_-]{11}$")
+private val YOUTUBE_PLAYLIST_ID_RE = Regex("^[A-Za-z0-9_-]{2,64}$")
+private val YOUTUBE_HOSTS = setOf(
+    "youtube.com",
+    "www.youtube.com",
+    "m.youtube.com",
+    "music.youtube.com",
+)
+
+internal fun isValidYouTubeVideoId(id: String): Boolean = YOUTUBE_VIDEO_ID_RE.matches(id)
+
+internal fun isValidYouTubePlaylistId(id: String): Boolean =
+    YOUTUBE_PLAYLIST_ID_RE.matches(id) && !id.startsWith("RD")
+
+private fun rawQueryParams(rawQuery: String?): Map<String, String> {
+    if (rawQuery.isNullOrEmpty()) return emptyMap()
+    val result = LinkedHashMap<String, String>()
+    for (part in rawQuery.split('&')) {
+        if (part.isEmpty()) continue
+        val eq = part.indexOf('=')
+        val key = if (eq >= 0) part.substring(0, eq) else part
+        val value = if (eq >= 0) part.substring(eq + 1) else ""
+        result.putIfAbsent(key, value)
+    }
+    return result
+}
+
+fun parseYouTubeUrl(input: String): YouTubeRef? {
+    val trimmed = input.trim()
+    if (!trimmed.startsWith("https://", ignoreCase = true) || trimmed.any { it.isWhitespace() }) return null
+    val uri = try { URI(trimmed) } catch (_: Exception) { return null }
+    val host = uri.host?.lowercase() ?: return null
+    val segments = uri.rawPath.orEmpty().split('/').filter { it.isNotEmpty() }
+
+    if (host == "youtu.be") {
+        if (segments.size != 1) return null
+        return segments[0].takeIf(::isValidYouTubeVideoId)?.let { YouTubeRef.Video(it) }
+    }
+
+    if (host !in YOUTUBE_HOSTS) return null
+
+    if (segments.size == 2 && (segments[0] == "shorts" || segments[0] == "live")) {
+        return segments[1].takeIf(::isValidYouTubeVideoId)?.let { YouTubeRef.Video(it) }
+    }
+
+    if (segments.size != 1) return null
+    val params = rawQueryParams(uri.rawQuery)
+
+    return when (segments[0]) {
+        "playlist" -> {
+            val listId = params["list"] ?: return null
+            listId.takeIf(::isValidYouTubePlaylistId)?.let { YouTubeRef.Playlist(it, null) }
+        }
+        "watch" -> {
+            val listId = params["list"]
+            val videoId = params["v"]
+            if (listId.isNullOrEmpty() || listId.startsWith("RD")) {
+                videoId?.takeIf(::isValidYouTubeVideoId)?.let { YouTubeRef.Video(it) }
+            } else {
+                if (!isValidYouTubePlaylistId(listId)) return null
+                val startVideoId = if (videoId.isNullOrEmpty()) null
+                else videoId.takeIf(::isValidYouTubeVideoId) ?: return null
+                YouTubeRef.Playlist(listId, startVideoId)
+            }
+        }
+        else -> null
+    }
 }
 
 /** Same https check as [requireHttps]: relative, http:// and junk lines don't pass. */

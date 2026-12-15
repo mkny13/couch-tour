@@ -8,6 +8,7 @@ final class PlaybackModeTests: XCTestCase {
 
     func testYouTubeKindMapsToTheVideoSurface() {
         XCTAssertEqual(.youtubeVideo, playbackMode(for: .youtube))
+        XCTAssertEqual(.youtubeVideo, playbackMode(for: .youtubePlaylist))
     }
 
     func testAudioKindsMapToTheAudioSurface() {

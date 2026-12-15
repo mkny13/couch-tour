@@ -41,7 +41,9 @@ public func startupRestore(
 ) async -> StartupRestoreResult {
     guard let rows = try? store.inProgress() else { return .nothing }
     // YouTube (and unparseable) rows can't be resumed from history at all.
-    guard let row = rows.first(where: { parseQueueKey($0.queueKey).map { $0.kind != .youtube } ?? false }) else {
+    guard let row = rows.first(where: {
+        parseQueueKey($0.queueKey).map { $0.kind != .youtube && $0.kind != .youtubePlaylist } ?? false
+    }) else {
         return .nothing
     }
     if let detail = cache.load(queueKey: row.queueKey), !detail.tracks.isEmpty {

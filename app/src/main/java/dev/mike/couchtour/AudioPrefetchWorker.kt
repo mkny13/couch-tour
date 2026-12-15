@@ -107,7 +107,7 @@ class AudioPrefetchWorker(
                     val rawShow = RelistenApi.show(artist.id, rec.date)
                     resumeCache.putRecording(row.queueKey, rawShow.toShowDetail(artist, rec.sourceId))
                 }
-                QueueKind.LOCAL_PLAYLIST, QueueKind.ARCHIVE, QueueKind.M3U, QueueKind.YOUTUBE -> Unit
+                QueueKind.LOCAL_PLAYLIST, QueueKind.ARCHIVE, QueueKind.M3U, QueueKind.YOUTUBE, QueueKind.YOUTUBE_PLAYLIST -> Unit
             }
         }.onFailure { e ->
             Log.w(TAG, "Metadata fetch for prefetch skipped (${row.queueKey}): ${e.message}")

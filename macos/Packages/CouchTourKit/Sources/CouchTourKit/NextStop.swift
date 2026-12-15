@@ -35,7 +35,7 @@ public func playedShowIds(from keys: [String]) -> Set<String> {
             if let rec = parseRecordingId(ref.id) {
                 result.insert(recordingShowKey(rec.artistSlug, rec.date))
             }
-        case .playlist, .localPlaylist, .youtube, .likedTrack, .archive, .m3u:
+        case .playlist, .localPlaylist, .youtube, .youtubePlaylist, .likedTrack, .archive, .m3u:
             break
         }
     }

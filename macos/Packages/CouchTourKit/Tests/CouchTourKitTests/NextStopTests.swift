@@ -428,4 +428,8 @@ final class NextStopTests: XCTestCase {
         XCTAssertEqual(Set(["1977-05-08", "1997-11-17"]), Set(second.map { $0.date }))
         XCTAssertEqual(2, deadFetchCount)
     }
+
+    func testYtlistKeysAreNotPlayedShows() {
+        XCTAssertTrue(playedShowIds(from: ["youtube:dQw4w9WgXcQ", ytlistQueueKey("PLabc123")]).isEmpty)
+    }
 }

@@ -69,7 +69,7 @@ final class ResumeCacheTests: XCTestCase {
 
     func testSkipsQueuesItCannotRebuildFromCache() {
         let cache = makeCache()
-        for key in ["youtube:abc", "archive:some-item", "m3u:" + String(repeating: "a", count: 64)] {
+        for key in ["youtube:abc", ytlistQueueKey("PLabc123"), "archive:some-item", "m3u:" + String(repeating: "a", count: 64)] {
             let r = PlaybackProgress(queueKey: key, title: "", subtitle: "", trackIndex: 0, positionMs: 1,
                                      trackTitle: "", updatedAt: 5)
             cache.put(detail("1997-11-17"), queueKey: key, inProgress: [r])

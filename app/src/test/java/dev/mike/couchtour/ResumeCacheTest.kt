@@ -150,15 +150,18 @@ class ResumeCacheTest {
     fun `YouTube and external-source keys are skipped`() {
         val cache = ResumeCache(cacheDir, clock = { nowMs })
         val ytKey = youtubeProgressKey("dQw4w9WgXcQ")
+        val ytListKey = ytlistQueueKey("PLabc123")
         val archiveKey = archiveQueueKey("gd1977-05-08")
         val m3uKey = m3uQueueKey("https://example.com/list.m3u")
 
         cache.putShow(ytKey, sampleShow("1997-11-17"))
+        cache.putShow(ytListKey, sampleShow("1997-11-17"))
         cache.putShow(archiveKey, sampleShow("1997-11-17"))
         cache.putShow(m3uKey, sampleShow("1997-11-17"))
 
         assertEquals(0, cacheDir.listFiles()?.count { it.name != "index.json" } ?: 0)
         assertNull(cache.getShow(ytKey))
+        assertNull(cache.getShow(ytListKey))
         assertNull(cache.getShow(archiveKey))
         assertNull(cache.getShow(m3uKey))
     }

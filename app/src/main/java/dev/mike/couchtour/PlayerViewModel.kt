@@ -832,6 +832,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 artistName = progress.artist.ifBlank { "Phish" },
                 isResume = true,
             )
+            QueueKind.YOUTUBE_PLAYLIST -> Unit
         }
     }
 
@@ -845,7 +846,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     internal fun applyRemoteProgressIfIdle(progress: Progress) {
         val c = controller ?: return
         val ref = parseQueueKey(progress.queueKey) ?: return
-        if (ref.kind == QueueKind.YOUTUBE) return // Resolves asynchronously; can't load paused.
+        if (ref.kind == QueueKind.YOUTUBE || ref.kind == QueueKind.YOUTUBE_PLAYLIST) return // Resolves asynchronously; can't load paused.
         if (!shouldApplyRemoteProgress(
                 playerIsActive = isPlayerActive(c),
                 loadedQueueKey = _state.value.queueKey,

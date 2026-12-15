@@ -867,6 +867,7 @@ class PlaybackService : MediaLibraryService() {
                     )
                 } ?: emptyList()
             }
+            QueueKind.YOUTUBE_PLAYLIST -> emptyList()
         }
         if (progress == null || progress.finished || all.isEmpty()) return all
         return all.drop((externalStart ?: progress.trackIndex).coerceIn(0, all.lastIndex))

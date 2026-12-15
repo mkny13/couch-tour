@@ -49,7 +49,7 @@ func resolveShowDetail(
 
     // YouTube resume isn't implemented yet — a `youtube:` row (D253) can't be
     // re-fetched into a ShowDetail, so it can't be resumed from history.
-    case .youtube:
+    case .youtube, .youtubePlaylist:
         throw ResumeError.unresumable
 
     // Re-fetched on every resume so an edited M3U shows its current entries (#882). An m3u key
