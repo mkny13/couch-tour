@@ -363,3 +363,115 @@ public func findNextShow(
     }
     return nil
 }
+
+// MARK: - YouTube Channel Next Stops (#1113)
+
+public protocol YouTubeChannelSource: Sendable {
+    func channelInfo(channelId: String) async throws -> ChannelInfo
+    func uploads(channelId: String) async throws -> [ChannelVideo]
+    func playlistVideos(playlistId: String) async throws -> [ChannelVideo]
+}
+
+public struct CachedYouTubeChannelSource: YouTubeChannelSource {
+    private let cache: YouTubeChannelCache
+
+    public init(cache: YouTubeChannelCache) {
+        self.cache = cache
+    }
+
+    public func channelInfo(channelId: String) async throws -> ChannelInfo {
+        if let cached = await cache.getChannel(channelId, forceRefresh: false) {
+            return cached.info
+        }
+        return try await YouTubeAPI.channel(locator: .channelId(channelId))
+    }
+
+    public func uploads(channelId: String) async throws -> [ChannelVideo] {
+        if let cached = await cache.getChannel(channelId, forceRefresh: false) {
+            return cached.uploads
+        }
+        let info = try await YouTubeAPI.channel(locator: .channelId(channelId))
+        async let fetchedUploads = info.uploadsPlaylistId.isEmpty
+            ? [ChannelVideo]()
+            : YouTubeAPI.playlistVideos(playlistId: info.uploadsPlaylistId, max: maxChannelTourVideos)
+        async let fetchedPlaylists = YouTubeAPI.playlists(channelId: info.channelId)
+        let (loadedUploads, loadedPlaylists) = try await (fetchedUploads, fetchedPlaylists)
+        await cache.putChannel(info: info, uploads: loadedUploads, playlists: loadedPlaylists)
+        return loadedUploads
+    }
+
+    public func playlistVideos(playlistId: String) async throws -> [ChannelVideo] {
+        if let cached = await cache.getPlaylistVideos(playlistId, forceRefresh: false) {
+            return cached
+        }
+        let videos = try await YouTubeAPI.playlistVideos(playlistId: playlistId, max: maxChannelTourVideos)
+        await cache.putPlaylistVideos(playlistId: playlistId, videos: videos)
+        return videos
+    }
+}
+
+public struct YouTubeNextStop: Equatable, Hashable, Sendable {
+    public let channel: ChannelInfo
+    public let video: ChannelVideo
+
+    public init(channel: ChannelInfo, video: ChannelVideo) {
+        self.channel = channel
+        self.video = video
+    }
+}
+
+/// Computes the oldest unheard video per followed YouTube channel (capped at `maxTourArtists`),
+/// loading each channel's configured scope through `source` and evaluating `nextUnheard` live
+/// against `finishedKeys` (#1113).
+public func youtubeNextStops(
+    followedChannels: [String],
+    source: YouTubeChannelSource,
+    finishedKeys: Set<String>,
+    preferences: [String: ArtistTourPreference] = [:]
+) async -> [YouTubeNextStop] {
+    var seen = Set<String>()
+    var capped: [String] = []
+    for raw in followedChannels {
+        let id = raw.hasPrefix("youtube:") ? String(raw.dropFirst("youtube:".count)) : raw
+        guard !id.isEmpty, seen.insert(id).inserted else { continue }
+        capped.append(id)
+        if capped.count >= maxTourArtists { break }
+    }
+    if capped.isEmpty { return [] }
+
+    return await withTaskGroup(of: (Int, YouTubeNextStop?).self) { group in
+        for (index, channelId) in capped.enumerated() {
+            let pref = preferences[youtubeChannelArtistKey(channelId)] ?? preferences[channelId]
+            let decoded = decodeChannelScopePreference(pref)
+            group.addTask {
+                let scope: [ChannelVideo]
+                switch decoded {
+                case .uploads:
+                    guard let uploads = try? await source.uploads(channelId: channelId) else {
+                        return (index, nil)
+                    }
+                    scope = tourScopeVideos(uploads: uploads, playlist: nil)
+                case let .playlist(playlistId):
+                    guard let videos = try? await source.playlistVideos(playlistId: playlistId) else {
+                        return (index, nil)
+                    }
+                    scope = tourScopeVideos(uploads: [], playlist: videos)
+                }
+                guard let next = nextUnheard(scope: scope, finishedKeys: finishedKeys) else {
+                    return (index, nil)
+                }
+                let info = (try? await source.channelInfo(channelId: channelId))
+                    ?? ChannelInfo(channelId: channelId, title: channelId, thumbnailURL: nil, uploadsPlaylistId: "")
+                return (index, YouTubeNextStop(channel: info, video: next))
+            }
+        }
+
+        var indexed: [(Int, YouTubeNextStop)] = []
+        for await (index, stop) in group {
+            if let stop {
+                indexed.append((index, stop))
+            }
+        }
+        return indexed.sorted { $0.0 < $1.0 }.map(\.1)
+    }
+}
