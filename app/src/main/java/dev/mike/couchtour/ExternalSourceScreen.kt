@@ -8,12 +8,26 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -39,7 +53,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.PlayerView
+import coil.compose.AsyncImage
 import androidx.compose.ui.window.Dialog
 import androidx.navigation.NavHostController
 import kotlinx.coroutines.CancellationException
@@ -50,17 +68,38 @@ internal const val EXTERNAL_ROUTE = "external?kind={kind}&value={value}"
 internal fun externalRoute(ref: ExternalSourceRef): String = when (ref) {
     is ExternalSourceRef.Archive -> "external?kind=archive&value=${Uri.encode(ref.identifier)}"
     is ExternalSourceRef.M3u -> "external?kind=m3u&value=${Uri.encode(ref.url)}"
+    is ExternalSourceRef.YouTube -> when (val yt = ref.ref) {
+        is YouTubeRef.Video -> "external?kind=ytvideo&value=${Uri.encode(yt.videoId)}"
+        is YouTubeRef.Playlist -> {
+            val encoded = if (yt.startVideoId != null) "${yt.playlistId}:${yt.startVideoId}" else yt.playlistId
+            "external?kind=ytlist&value=${Uri.encode(encoded)}"
+        }
+    }
 }
 
 internal fun externalRefFromRoute(kind: String?, value: String?): ExternalSourceRef? = when {
     value.isNullOrBlank() -> null
     kind == "archive" -> value.takeIf(::isValidArchiveIdentifier)?.let { ExternalSourceRef.Archive(it) }
     kind == "m3u" -> ExternalSourceRef.M3u(value)
+    kind == "ytvideo" -> value.takeIf(::isValidYouTubeVideoId)?.let { ExternalSourceRef.YouTube(YouTubeRef.Video(it)) }
+    kind == "ytlist" -> {
+        val parts = value.split(':', limit = 2)
+        val listId = parts[0].takeIf(::isValidYouTubePlaylistId) ?: return null
+        val startId = parts.getOrNull(1)?.takeIf { it.isNotEmpty() }
+        if (startId != null && !isValidYouTubeVideoId(startId)) return null
+        ExternalSourceRef.YouTube(YouTubeRef.Playlist(listId, startId))
+    }
     else -> null
 }
 
-internal fun externalSubtitle(ref: ExternalSourceRef) =
-    if (ref is ExternalSourceRef.Archive) "archive.org" else "M3U playlist"
+internal fun externalSubtitle(ref: ExternalSourceRef) = when (ref) {
+    is ExternalSourceRef.Archive -> "archive.org"
+    is ExternalSourceRef.M3u -> "M3U playlist"
+    is ExternalSourceRef.YouTube -> when (ref.ref) {
+        is YouTubeRef.Video -> "YouTube"
+        is YouTubeRef.Playlist -> "YouTube playlist"
+    }
+}
 
 private val URL_IN_TEXT = Regex("""https://[^\s<>"']+""", RegexOption.IGNORE_CASE)
 
@@ -108,6 +147,7 @@ suspend fun loadExternalSource(ref: ExternalSourceRef): LoadedExternal = when (r
         if (r.entries.isEmpty()) throw NoPlayableEntriesException()
         LoadedExternal(m3uTitle(ref.url), r.entries, r.rejectedCount)
     }
+    is ExternalSourceRef.YouTube -> throw UnsupportedOperationException("YouTube sources load via PlayerViewModel")
 }
 
 /**
@@ -158,6 +198,21 @@ private fun failureMessage(e: Throwable) = when (e) {
 
 @Composable
 fun ExternalSourceScreen(ref: ExternalSourceRef, vm: PlayerViewModel, nav: NavHostController) {
+    if (ref is ExternalSourceRef.YouTube) {
+        when (val yt = ref.ref) {
+            is YouTubeRef.Video -> YouTubeVideoScreen(
+                videoId = yt.videoId,
+                title = "",
+                thumbUrl = "",
+                artistName = "",
+                artistId = "",
+                vm = vm,
+                nav = nav,
+            )
+            is YouTubeRef.Playlist -> YouTubePlaylistScreen(yt, vm, nav)
+        }
+        return
+    }
     var attempt by remember { mutableIntStateOf(0) }
     val ui by produceState<ExternalUi>(ExternalUi.Loading, ref, attempt) {
         value = ExternalUi.Loading
@@ -187,6 +242,112 @@ fun ExternalSourceScreen(ref: ExternalSourceRef, vm: PlayerViewModel, nav: NavHo
                 TextButton(onClick = { attempt++ }) { Text("Retry") }
             }
             is ExternalUi.Ready -> ExternalTrackList(ref, s.data, saved, key, vm)
+        }
+    }
+}
+
+@androidx.annotation.OptIn(UnstableApi::class)
+@Composable
+private fun YouTubePlaylistScreen(ref: YouTubeRef.Playlist, vm: PlayerViewModel, nav: NavHostController) {
+    val state by vm.state.collectAsState()
+    val playbackError by vm.playbackError.collectAsState()
+    val targetKey = ytlistQueueKey(ref.playlistId)
+    val alreadyPlaying = state.queueKey == targetKey && state.hasQueue
+
+    LaunchedEffect(ref, alreadyPlaying) {
+        if (!alreadyPlaying) {
+            vm.playYouTubePlaylist(ref)
+        }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        Header(state.queueTitle.takeIf { alreadyPlaying && it.isNotBlank() } ?: "YouTube playlist", nav)
+
+        if (alreadyPlaying && state.youTubeMode == YouTubePlaybackMode.VIDEO && vm.player != null) {
+            AndroidView(
+                factory = { context ->
+                    PlayerView(context).apply {
+                        useController = false
+                        setShutterBackgroundColor(android.graphics.Color.BLACK)
+                    }
+                },
+                update = { view -> view.player = vm.player },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 9f),
+            )
+        } else if (alreadyPlaying) {
+            AsyncImage(
+                model = state.artUrl,
+                contentDescription = state.trackTitle,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 9f)
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+            )
+        }
+
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            if (alreadyPlaying) {
+                Text(
+                    state.trackTitle.ifBlank { "YouTube playlist" },
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            } else if (playbackError == null) {
+                Loading()
+            }
+
+            playbackError?.let { message ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(top = 12.dp),
+                ) {
+                    Text(
+                        message,
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.weight(1f).testTag(A11yTags.EXTERNAL_ERROR),
+                    )
+                    TextButton(onClick = { vm.playYouTubePlaylist(ref) }) {
+                        Text("Retry")
+                    }
+                }
+            }
+
+            if (alreadyPlaying) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(top = 8.dp),
+                ) {
+                    IconButton(onClick = { vm.previous() }) {
+                        Icon(Icons.Default.SkipPrevious, contentDescription = "Previous")
+                    }
+                    IconButton(onClick = { vm.togglePlayPause() }) {
+                        if (state.isBuffering) {
+                            CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(
+                                if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                contentDescription = if (state.isPlaying) "Pause" else "Play",
+                            )
+                        }
+                    }
+                    IconButton(onClick = { vm.next() }) {
+                        Icon(Icons.Default.SkipNext, contentDescription = "Next")
+                    }
+                    TextButton(onClick = { vm.toggleYouTubeMode() }) {
+                        Icon(
+                            if (state.youTubeMode == YouTubePlaybackMode.VIDEO) Icons.Default.Headphones else Icons.Default.Videocam,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (state.youTubeMode == YouTubePlaybackMode.VIDEO) "Audio only" else "Watch video")
+                    }
+                }
+            }
         }
     }
 }
@@ -373,14 +534,14 @@ internal fun OpenUrlContent(onDismiss: () -> Unit, onOpen: (ExternalSourceRef) -
         OutlinedTextField(
             value = text,
             onValueChange = { text = it; error = false },
-            label = { Text("archive.org item or .m3u link") },
+            label = { Text("archive.org, .m3u, or YouTube link") },
             singleLine = true,
             isError = error,
             modifier = Modifier.fillMaxWidth().padding(top = 12.dp).testTag(A11yTags.OPEN_URL_FIELD),
         )
         if (error) {
             Text(
-                "That isn't an archive.org item or an https .m3u playlist.",
+                "That isn't an archive.org item, https .m3u playlist, or YouTube link.",
                 color = MaterialTheme.colorScheme.error,
                 fontSize = 12.sp,
                 modifier = Modifier.padding(top = 4.dp).testTag(A11yTags.OPEN_URL_ERROR),

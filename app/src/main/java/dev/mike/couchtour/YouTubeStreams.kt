@@ -1,5 +1,6 @@
 package dev.mike.couchtour
 
+import androidx.media3.common.MediaItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -10,7 +11,50 @@ import org.schabi.newpipe.extractor.downloader.Downloader
 import org.schabi.newpipe.extractor.downloader.Request
 import org.schabi.newpipe.extractor.downloader.Response
 import org.schabi.newpipe.extractor.localization.Localization
+import org.schabi.newpipe.extractor.playlist.PlaylistInfo
+import org.schabi.newpipe.extractor.stream.StreamInfoItem
 import java.util.Locale
+
+const val YOUTUBE_PLAYLIST_MAX_ENTRIES = 200
+
+data class YouTubePlaylistEntry(
+    val id: String,
+    val title: String,
+    val thumbnailUrl: String? = null,
+    val durationMs: Long = 0L,
+)
+
+data class ResolvedYouTubePlaylist(
+    val id: String,
+    val title: String,
+    val entries: List<YouTubePlaylistEntry>,
+)
+
+data class YouTubePlaylistQueue(
+    val items: List<MediaItem>,
+    val startIndex: Int,
+)
+
+/** Maps a resolved playlist to stub [MediaItem]s (capped at 200) plus the start index. */
+fun youtubePlaylistQueue(
+    playlist: ResolvedYouTubePlaylist,
+    startVideoId: String? = null,
+): YouTubePlaylistQueue {
+    val capped = playlist.entries.take(YOUTUBE_PLAYLIST_MAX_ENTRIES)
+    val startIndex = if (startVideoId != null) {
+        capped.indexOfFirst { it.id == startVideoId }.takeIf { it >= 0 } ?: 0
+    } else {
+        0
+    }
+    val items = capped.mapIndexed { index, entry ->
+        youtubePlaylistStubItem(entry, playlist.id, playlist.title, index)
+    }
+    return YouTubePlaylistQueue(items, startIndex)
+}
+
+interface YouTubePlaylistResolver {
+    suspend fun resolve(playlistId: String): ResolvedYouTubePlaylist
+}
 
 /**
  * The seam between browse metadata ([YouTubeApi] — YouTube Data API v3, which never returns
@@ -43,6 +87,10 @@ object NewPipeStreamResolver : YouTubeStreamResolver {
         NewPipe.init(YouTubeDownloader(), Localization.fromLocale(Locale.US))
     }
 
+    internal fun ensureInit() {
+        initOnce
+    }
+
     override suspend fun resolve(videoId: String): ResolvedStreams = withContext(Dispatchers.IO) {
         initOnce
         val info = try {
@@ -66,6 +114,9 @@ object NewPipeStreamResolver : YouTubeStreamResolver {
             audioStreamUrl = audio.content,
             videoStreamUrl = video.content,
             durationMs = info.duration * 1000,
+            title = info.name?.takeIf { it.isNotBlank() },
+            thumbnailUrl = info.thumbnails.maxByOrNull { it.width * it.height }?.url
+                ?: info.thumbnails.firstOrNull()?.url,
         )
     }
 
@@ -78,6 +129,60 @@ object NewPipeStreamResolver : YouTubeStreamResolver {
             ServiceList.YouTube,
             "https://www.youtube.com/watch?v=$videoId",
         )
+}
+
+/**
+ * NewPipeExtractor-backed playlist resolution (#1107). Uses `PlaylistInfo.getInfo` plus
+ * `getMoreItems` paging, capped at [YOUTUBE_PLAYLIST_MAX_ENTRIES] (200) entries.
+ */
+object NewPipePlaylistResolver : YouTubePlaylistResolver {
+    override suspend fun resolve(playlistId: String): ResolvedYouTubePlaylist = withContext(Dispatchers.IO) {
+        NewPipeStreamResolver.ensureInit()
+        val url = "https://www.youtube.com/playlist?list=$playlistId"
+        val info = try {
+            PlaylistInfo.getInfo(ServiceList.YouTube, url)
+        } catch (e: Exception) {
+            throw StreamResolutionException("Failed to resolve playlist $playlistId: ${e.message}")
+        }
+
+        val entries = mutableListOf<YouTubePlaylistEntry>()
+        fun collect(items: List<StreamInfoItem>) {
+            for (item in items) {
+                if (entries.size >= YOUTUBE_PLAYLIST_MAX_ENTRIES) break
+                val videoRef = parseYouTubeUrl(item.url.orEmpty()) as? YouTubeRef.Video ?: continue
+                val thumb = item.thumbnails.maxByOrNull { it.width * it.height }?.url
+                    ?: item.thumbnails.firstOrNull()?.url
+                entries += YouTubePlaylistEntry(
+                    id = videoRef.videoId,
+                    title = item.name?.takeIf { it.isNotBlank() } ?: videoRef.videoId,
+                    thumbnailUrl = thumb,
+                    durationMs = if (item.duration > 0) item.duration * 1000L else 0L,
+                )
+            }
+        }
+
+        collect(info.relatedItems)
+        var nextPage = info.nextPage
+        while (entries.size < YOUTUBE_PLAYLIST_MAX_ENTRIES && nextPage != null) {
+            val more = try {
+                PlaylistInfo.getMoreItems(ServiceList.YouTube, url, nextPage)
+            } catch (e: Exception) {
+                if (entries.isNotEmpty()) break
+                throw StreamResolutionException("Failed to page playlist $playlistId: ${e.message}")
+            }
+            collect(more.items)
+            nextPage = if (more.hasNextPage()) more.nextPage else null
+        }
+
+        if (entries.isEmpty()) {
+            throw StreamResolutionException("Playlist $playlistId has no playable entries")
+        }
+        ResolvedYouTubePlaylist(
+            id = playlistId,
+            title = info.name?.takeIf { it.isNotBlank() } ?: playlistId,
+            entries = entries,
+        )
+    }
 }
 
 /**

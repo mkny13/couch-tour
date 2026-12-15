@@ -27,7 +27,7 @@ class ExternalSourcesStoreTest {
 
     @Test
     fun `opening a source records it unsaved`() {
-        val r = ExternalSourcesStore.upsert(archive, "Saint Nick", now = 5L)
+        val r = ExternalSourcesStore.upsert(archive, "Saint Nick", now = 5L)!!
         assertEquals("archive:stnickspicks2024.flac16", r.queueKey)
         assertEquals("archive", r.kind)
         assertEquals("stnickspicks2024.flac16", r.value)
@@ -40,7 +40,7 @@ class ExternalSourcesStoreTest {
     fun `reopening keeps saved and addedAt but refreshes the title`() {
         ExternalSourcesStore.upsert(archive, "Old", now = 1L)
         ExternalSourcesStore.setSaved("archive:stnickspicks2024.flac16", true)
-        val again = ExternalSourcesStore.upsert(archive, "New", now = 99L)
+        val again = ExternalSourcesStore.upsert(archive, "New", now = 99L)!!
         assertTrue(again.saved)
         assertEquals(1L, again.addedAt)
         assertEquals("New", again.title)
@@ -49,7 +49,7 @@ class ExternalSourcesStoreTest {
 
     @Test
     fun `save and unsave flip the flag and the library list`() {
-        val key = ExternalSourcesStore.upsert(m3u, "Christmas").queueKey
+        val key = ExternalSourcesStore.upsert(m3u, "Christmas")!!.queueKey
         ExternalSourcesStore.setSaved(key, true)
         assertEquals(listOf(key), ExternalSourcesStore.saved().map { it.queueKey })
         ExternalSourcesStore.setSaved(key, false)
@@ -60,7 +60,7 @@ class ExternalSourcesStoreTest {
 
     @Test
     fun `m3u hash resolves back to its url and an unknown hash does not`() {
-        val key = ExternalSourcesStore.upsert(m3u, "Christmas").queueKey
+        val key = ExternalSourcesStore.upsert(m3u, "Christmas")!!.queueKey
         assertEquals(m3uQueueKey(m3u.url), key)
         assertEquals(m3u.url, ExternalSourcesStore.m3uUrlFor(key))
         assertNull(ExternalSourcesStore.m3uUrlFor("m3u:" + "0".repeat(64)))
@@ -68,7 +68,7 @@ class ExternalSourcesStoreTest {
 
     @Test
     fun `records survive a re-init from disk`() {
-        val key = ExternalSourcesStore.upsert(m3u, "Christmas", now = 7L).queueKey
+        val key = ExternalSourcesStore.upsert(m3u, "Christmas", now = 7L)!!.queueKey
         ExternalSourcesStore.setSaved(key, true)
         ExternalSourcesStore.init(app)
         val r = ExternalSourcesStore.record(key)!!
@@ -93,7 +93,7 @@ class ExternalSourcesStoreTest {
 
     @Test
     fun `upsert and setSaved bump updatedAt so changedSince offers them for push`() {
-        val key = ExternalSourcesStore.upsert(m3u, "Christmas", now = 10L).queueKey
+        val key = ExternalSourcesStore.upsert(m3u, "Christmas", now = 10L)!!.queueKey
         assertEquals(listOf(key), ExternalSourcesStore.changedSince(0L).map { it.queueKey })
         assertTrue(ExternalSourcesStore.changedSince(10L).isEmpty())
         ExternalSourcesStore.upsert(m3u, "Christmas 2", now = 20L)
@@ -121,7 +121,7 @@ class ExternalSourcesStoreTest {
 
     @Test
     fun `applyFromSync is last-write-wins on updatedAt`() {
-        val key = ExternalSourcesStore.upsert(m3u, "Local", now = 100L).queueKey
+        val key = ExternalSourcesStore.upsert(m3u, "Local", now = 100L)!!.queueKey
         ExternalSourcesStore.applyFromSync(
             listOf(ExternalSourceRecord(key, "m3u", m3u.url, "Older", saved = true, addedAt = 1L, updatedAt = 50L))
         )
@@ -135,7 +135,7 @@ class ExternalSourcesStoreTest {
 
     @Test
     fun `a pulled tombstone hides the record`() {
-        val key = ExternalSourcesStore.upsert(m3u, "Christmas", now = 1L).queueKey
+        val key = ExternalSourcesStore.upsert(m3u, "Christmas", now = 1L)!!.queueKey
         ExternalSourcesStore.setSaved(key, true, now = 2L)
         ExternalSourcesStore.applyFromSync(
             listOf(ExternalSourceRecord(key, "m3u", m3u.url, "Christmas", saved = true, addedAt = 1L, updatedAt = 9L, deletedAt = 9L))

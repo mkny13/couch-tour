@@ -84,4 +84,24 @@ class FakePlayer : SimpleBasePlayer(Looper.getMainLooper()) {
         requestedPositionMs = if (positionMs == C.TIME_UNSET) 0 else positionMs
         return Futures.immediateVoidFuture()
     }
+
+    override fun handleReplaceMediaItems(
+        fromIndex: Int,
+        toIndex: Int,
+        mediaItems: MutableList<MediaItem>,
+    ): ListenableFuture<*> {
+        val next = items.toMutableList()
+        next.subList(fromIndex, toIndex).clear()
+        next.addAll(fromIndex, mediaItems)
+        items = next
+        return Futures.immediateVoidFuture()
+    }
+
+    override fun handleRemoveMediaItems(fromIndex: Int, toIndex: Int): ListenableFuture<*> {
+        val next = items.toMutableList()
+        next.subList(fromIndex, toIndex).clear()
+        items = next
+        if (index >= items.size && items.isNotEmpty()) index = items.lastIndex
+        return Futures.immediateVoidFuture()
+    }
 }

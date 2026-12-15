@@ -150,6 +150,14 @@ class ExternalSourcesTest {
         assertEquals(ExternalSourceRef.Archive("abc"), parseExternalSourceUrl("https://www.archive.org/details/abc/extra"))
         assertEquals(ExternalSourceRef.M3u("https://example.com/a/list.M3U8"), parseExternalSourceUrl("https://example.com/a/list.M3U8"))
         assertEquals(ExternalSourceRef.M3u("https://example.com/a.m3u?x=1"), parseExternalSourceUrl("https://example.com/a.m3u?x=1"))
+        assertEquals(
+            ExternalSourceRef.YouTube(YouTubeRef.Video("dQw4w9WgXcQ")),
+            parseExternalSourceUrl("https://youtu.be/dQw4w9WgXcQ"),
+        )
+        assertEquals(
+            ExternalSourceRef.YouTube(YouTubeRef.Playlist("PLabc123_def", "dQw4w9WgXcQ")),
+            parseExternalSourceUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PLabc123_def"),
+        )
         assertNull(parseExternalSourceUrl("http://archive.org/details/abc"))
         assertNull(parseExternalSourceUrl("http://example.com/a.m3u"))
         assertNull(parseExternalSourceUrl("https://archive.org/details/bad%20id"))

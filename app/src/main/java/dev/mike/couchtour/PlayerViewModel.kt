@@ -156,6 +156,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
      * NewPipe and is verified on device (UAT); unit tests swap in a fake.
      */
     internal var youtubeStreamResolver: YouTubeStreamResolver = NewPipeStreamResolver
+    internal var youtubePlaylistResolver: YouTubePlaylistResolver = NewPipePlaylistResolver
+    private val resolvingPlaylistVideoIds = mutableSetOf<String>()
 
     /**
      * The live session player, for #234's video surface — a same-process [PlayerView]
@@ -204,6 +206,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         controller = player
         player.addListener(object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) = refresh()
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                resolveAheadForYouTubePlaylist(player)
+            }
         })
         refresh()
     }
@@ -663,6 +668,94 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
+     * Play a YouTube playlist (#1107) under key `ytlist:<id>`. Resolves only the start item
+     * up front, then resolves each following item one ahead on `onMediaItemTransition` and
+     * swaps it in with `replaceMediaItem` so stream URLs don't expire before playback.
+     */
+    fun playYouTubePlaylist(
+        ref: YouTubeRef.Playlist,
+        isResume: Boolean = false,
+        startIndexOverride: Int? = null,
+        startPositionMs: Long = 0L,
+    ) {
+        activeShowSummary = null
+        _postShowPrompt.value = null
+        lastResolvedEndedShowDate = null
+        viewModelScope.launch {
+            _playbackError.value = null
+            val playlist = runCatching { youtubePlaylistResolver.resolve(ref.playlistId) }
+                .getOrElse { e ->
+                    Log.w("PlayerViewModel", "playYouTubePlaylist(${ref.playlistId}) failed: ${e.javaClass.simpleName}: ${e.message}")
+                    _playbackError.value = "Couldn't load this playlist. Check your connection and try again."
+                    return@launch
+                }
+            val queue = youtubePlaylistQueue(playlist, ref.startVideoId)
+            val mutableItems = queue.items.toMutableList()
+            if (mutableItems.isEmpty()) {
+                _playbackError.value = "No playable videos in this playlist."
+                return@launch
+            }
+            val targetIdx = (startIndexOverride ?: queue.startIndex).coerceIn(0, mutableItems.lastIndex)
+            var posMs = startPositionMs
+            var started = false
+            while (mutableItems.isNotEmpty()) {
+                val idx = targetIdx.coerceIn(0, mutableItems.lastIndex)
+                val stub = mutableItems[idx]
+                val resolved = runCatching { youtubeStreamResolver.resolve(stub.mediaId) }.getOrNull()
+                if (resolved != null) {
+                    mutableItems[idx] = resolveYouTubePlaylistItem(stub, resolved)
+                    start(mutableItems, idx, posMs, isResume = isResume)
+                    started = true
+                    break
+                } else {
+                    val title = stub.mediaMetadata.title?.toString().orEmpty().ifBlank { stub.mediaId }
+                    _playbackError.value = "Skipped \"$title\" (couldn't load stream)."
+                    mutableItems.removeAt(idx)
+                    posMs = 0L
+                }
+            }
+            if (started) {
+                controller?.let { resolveAheadForYouTubePlaylist(it) }
+            }
+        }
+    }
+
+    private fun resolveAheadForYouTubePlaylist(c: Player) {
+        val current = c.currentMediaItem ?: return
+        val key = current.mediaMetadata.extras?.getString(Keys.QUEUE_KEY) ?: return
+        if (parseQueueKey(key)?.kind != QueueKind.YOUTUBE_PLAYLIST) return
+
+        fun resolveSlot(slotIdx: Int) {
+            if (slotIdx !in 0 until c.mediaItemCount) return
+            val item = c.getMediaItemAt(slotIdx)
+            if (!isUnresolvedYouTubePlaylistItem(item)) return
+            if (!resolvingPlaylistVideoIds.add(item.mediaId)) return
+            viewModelScope.launch {
+                try {
+                    val resolved = runCatching { youtubeStreamResolver.resolve(item.mediaId) }.getOrNull()
+                    val liveIdx = (0 until c.mediaItemCount).firstOrNull { c.getMediaItemAt(it).mediaId == item.mediaId }
+                        ?: return@launch
+                    if (resolved != null) {
+                        val replacement = resolveYouTubePlaylistItem(c.getMediaItemAt(liveIdx), resolved)
+                        runCatching { c.replaceMediaItem(liveIdx, replacement) }
+                    } else {
+                        val title = item.mediaMetadata.title?.toString().orEmpty().ifBlank { item.mediaId }
+                        _playbackError.value = "Skipped \"$title\" (couldn't load stream)."
+                        runCatching { c.removeMediaItem(liveIdx) }
+                        resolveAheadForYouTubePlaylist(c)
+                    }
+                } finally {
+                    resolvingPlaylistVideoIds.remove(item.mediaId)
+                }
+            }
+        }
+
+        val currentIdx = c.currentMediaItemIndex
+        resolveSlot(currentIdx)
+        resolveSlot(currentIdx + 1)
+    }
+
+    /**
      * Swap the current YouTube item between audio-only and the muxed video stream. The
      * replacement item carries the same mediaId, queue key and metadata with only the URI
      * changed, so [Player.replaceMediaItem] keeps the queue and the playback position —
@@ -832,7 +925,12 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 artistName = progress.artist.ifBlank { "Phish" },
                 isResume = true,
             )
-            QueueKind.YOUTUBE_PLAYLIST -> Unit
+            QueueKind.YOUTUBE_PLAYLIST -> playYouTubePlaylist(
+                YouTubeRef.Playlist(ref.id),
+                isResume = true,
+                startIndexOverride = index,
+                startPositionMs = position,
+            )
         }
     }
 

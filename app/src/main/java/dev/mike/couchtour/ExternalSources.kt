@@ -20,11 +20,11 @@ import java.util.concurrent.TimeUnit
 sealed interface ExternalSourceRef {
     data class Archive(val identifier: String) : ExternalSourceRef
     data class M3u(val url: String) : ExternalSourceRef
+    data class YouTube(val ref: YouTubeRef) : ExternalSourceRef
 }
 
 /**
- * Parsed YouTube video or playlist URL (#1106, D388). Kept separate from [ExternalSourceRef]
- * until the playback sub-issues wire it into the external-source UI.
+ * Parsed YouTube video or playlist URL (#1106, D388).
  */
 sealed interface YouTubeRef {
     data class Video(val videoId: String) : YouTubeRef
@@ -43,6 +43,7 @@ private val IDENTIFIER_RE = Regex("^[A-Za-z0-9._-]+$")
 internal fun isValidArchiveIdentifier(id: String) = IDENTIFIER_RE.matches(id)
 
 fun parseExternalSourceUrl(input: String): ExternalSourceRef? {
+    parseYouTubeUrl(input)?.let { return ExternalSourceRef.YouTube(it) }
     val trimmed = input.trim()
     if (!trimmed.startsWith("https://", ignoreCase = true)) return null
     val uri = try { URI(trimmed) } catch (_: Exception) { return null }

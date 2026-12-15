@@ -43,6 +43,10 @@ data class ExternalSourceRecord(
 fun externalQueueKey(ref: ExternalSourceRef): String = when (ref) {
     is ExternalSourceRef.Archive -> archiveQueueKey(ref.identifier)
     is ExternalSourceRef.M3u -> m3uQueueKey(ref.url)
+    is ExternalSourceRef.YouTube -> when (val yt = ref.ref) {
+        is YouTubeRef.Video -> youtubeProgressKey(yt.videoId)
+        is YouTubeRef.Playlist -> ytlistQueueKey(yt.playlistId)
+    }
 }
 
 /**
@@ -97,7 +101,8 @@ object ExternalSourcesStore {
      * only when something changed, so merely reopening a source doesn't queue a push.
      */
     @Synchronized
-    fun upsert(ref: ExternalSourceRef, title: String, now: Long = System.currentTimeMillis()): ExternalSourceRecord {
+    fun upsert(ref: ExternalSourceRef, title: String, now: Long = System.currentTimeMillis()): ExternalSourceRecord? {
+        if (ref is ExternalSourceRef.YouTube) return null
         val key = externalQueueKey(ref)
         val existing = all.firstOrNull { it.queueKey == key }
         val updated = when {
@@ -106,6 +111,7 @@ object ExternalSourcesStore {
             else -> when (ref) {
                 is ExternalSourceRef.Archive -> ExternalSourceRecord(key, "archive", ref.identifier, title, false, now, now)
                 is ExternalSourceRef.M3u -> ExternalSourceRecord(key, "m3u", ref.url.trim(), title, false, now, now)
+                is ExternalSourceRef.YouTube -> return null
             }
         }
         persist(if (existing == null) all + updated else all.map { if (it.queueKey == key) updated else it })

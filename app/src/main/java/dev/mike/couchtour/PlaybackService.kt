@@ -867,7 +867,18 @@ class PlaybackService : MediaLibraryService() {
                     )
                 } ?: emptyList()
             }
-            QueueKind.YOUTUBE_PLAYLIST -> emptyList()
+            QueueKind.YOUTUBE_PLAYLIST -> {
+                runCatching {
+                    val playlist = NewPipePlaylistResolver.resolve(ref.id)
+                    val items = youtubePlaylistQueue(playlist, null).items.toMutableList()
+                    if (items.isEmpty()) return@runCatching emptyList()
+                    val startIdx = if (progress == null || progress.finished) 0 else progress.trackIndex.coerceIn(0, items.lastIndex)
+                    val resolved = NewPipeStreamResolver.resolve(items[startIdx].mediaId)
+                    items[startIdx] = resolveYouTubePlaylistItem(items[startIdx], resolved)
+                    externalStart = startIdx
+                    items
+                }.getOrDefault(emptyList())
+            }
         }
         if (progress == null || progress.finished || all.isEmpty()) return all
         return all.drop((externalStart ?: progress.trackIndex).coerceIn(0, all.lastIndex))
