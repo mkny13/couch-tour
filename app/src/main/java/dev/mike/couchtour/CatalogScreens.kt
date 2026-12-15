@@ -439,8 +439,11 @@ internal fun YouTubeVideoScreen(
         }
     }
 
+    val displayTitle = state.trackTitle.takeIf { alreadyPlaying && it.isNotBlank() } ?: title
+    val displayThumb = state.artUrl?.takeIf { alreadyPlaying && it.isNotBlank() } ?: thumbUrl.ifBlank { null }
+
     Column(Modifier.fillMaxSize()) {
-        Header(title.ifBlank { "YouTube" }, nav)
+        Header(displayTitle.ifBlank { "YouTube" }, nav)
 
         // 16:9 surface: the real video when one is showing, the thumbnail otherwise.
         if (state.youTubeMode == YouTubePlaybackMode.VIDEO && vm.player != null) {
@@ -458,8 +461,8 @@ internal fun YouTubeVideoScreen(
             )
         } else {
             AsyncImage(
-                model = thumbUrl.ifBlank { null },
-                contentDescription = title,
+                model = displayThumb,
+                contentDescription = displayTitle,
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(16f / 9f)
@@ -469,7 +472,7 @@ internal fun YouTubeVideoScreen(
 
         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
             Text(
-                title.ifBlank { videoId },
+                displayTitle.ifBlank { videoId },
                 fontSize = 17.sp,
                 fontWeight = FontWeight.SemiBold,
             )

@@ -576,3 +576,103 @@ internal fun youtubeItemForMode(item: MediaItem, mode: YouTubePlaybackMode): Med
         .setMediaMetadata(meta)
         .build()
 }
+
+/**
+ * Unresolved stub [MediaItem] for a `ytlist:` playlist entry (#1107). Carries no stream URI
+ * yet so stream URLs don't expire before playback; [resolveYouTubePlaylistItem] swaps in the
+ * real stream URLs one ahead via [Player.replaceMediaItem].
+ */
+internal fun youtubePlaylistStubItem(
+    entry: YouTubePlaylistEntry,
+    playlistId: String,
+    playlistTitle: String,
+    position: Int,
+): MediaItem {
+    val info = QueueInfo(
+        key = ytlistQueueKey(playlistId),
+        title = playlistTitle.ifBlank { "YouTube playlist" },
+        subtitle = "YouTube",
+        art = entry.thumbnailUrl,
+        artist = playlistTitle.ifBlank { "YouTube" },
+        artistId = "",
+    )
+    val extras = mediaItemExtras(
+        info = info,
+        id = entry.id,
+        waveformUrl = null,
+        backend = Backend.YOUTUBE.id,
+        likedByUser = false,
+        likesCount = 0,
+        mp3Url = "",
+        flacUrl = null,
+        usesFlac = false,
+        showDate = null,
+        venueName = null,
+        artist = info.artist,
+        artistId = "",
+        showRating = 0.0,
+        tapeLineage = null,
+        setName = "",
+        trackPosition = position,
+        durationMs = entry.durationMs,
+        levelingKey = null,
+    )
+    val meta = mediaMetadata(
+        title = entry.title.ifBlank { entry.id },
+        artist = info.artist,
+        art = entry.thumbnailUrl,
+        showDate = null,
+        venueName = null,
+        info = info,
+        extras = extras,
+    )
+    return MediaItem.Builder()
+        .setMediaId(entry.id)
+        .setMediaMetadata(meta)
+        .build()
+}
+
+/** Fills a [youtubePlaylistStubItem] with resolved audio/video stream URLs for [mode]. */
+internal fun resolveYouTubePlaylistItem(
+    stub: MediaItem,
+    resolved: ResolvedStreams,
+    mode: YouTubePlaybackMode = YouTubePlaybackMode.AUDIO,
+): MediaItem {
+    val audioUrl = resolved.audioStreamUrl.requireHttps()
+    val videoUrl = resolved.videoStreamUrl.requireHttps()
+    val url = (if (mode == YouTubePlaybackMode.AUDIO) audioUrl else videoUrl).requireHttps()
+    val oldExtras = stub.mediaMetadata.extras ?: Bundle()
+    val nextExtras = Bundle(oldExtras).apply {
+        putString(Keys.YOUTUBE_AUDIO_URL, audioUrl)
+        putString(Keys.YOUTUBE_VIDEO_URL, videoUrl)
+        putString(Keys.YOUTUBE_MODE, mode.id)
+        if (resolved.durationMs > 0) {
+            putLong(Keys.DURATION_MS, resolved.durationMs)
+        }
+        val existingArt = getString(Keys.QUEUE_ART)
+        if (existingArt.isNullOrBlank() && !resolved.thumbnailUrl.isNullOrBlank()) {
+            putString(Keys.QUEUE_ART, resolved.thumbnailUrl.requireHttps())
+        }
+    }
+    val metaBuilder = stub.mediaMetadata.buildUpon().setExtras(nextExtras)
+    val currentTitle = stub.mediaMetadata.title?.toString().orEmpty()
+    if (currentTitle.isBlank() || currentTitle == stub.mediaId) {
+        resolved.title?.takeIf { it.isNotBlank() }?.let { metaBuilder.setTitle(it) }
+    }
+    if (stub.mediaMetadata.artworkUri == null && !resolved.thumbnailUrl.isNullOrBlank()) {
+        metaBuilder.setArtworkUri(android.net.Uri.parse(resolved.thumbnailUrl.requireHttps()))
+    }
+    return stub.buildUpon()
+        .setUri(url)
+        .setMimeType(mode.mimeType())
+        .setMediaMetadata(metaBuilder.build())
+        .build()
+}
+
+internal fun isUnresolvedYouTubePlaylistItem(item: MediaItem?): Boolean {
+    if (item == null) return false
+    val extras = item.mediaMetadata.extras ?: return false
+    val key = extras.getString(Keys.QUEUE_KEY) ?: return false
+    if (parseQueueKey(key)?.kind != QueueKind.YOUTUBE_PLAYLIST) return false
+    return extras.getString(Keys.YOUTUBE_AUDIO_URL).isNullOrBlank()
+}

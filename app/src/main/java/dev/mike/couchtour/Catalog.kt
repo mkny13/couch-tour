@@ -408,9 +408,13 @@ data class ResolvedStreams(
     val audioStreamUrl: String,
     val videoStreamUrl: String,
     val durationMs: Long,
+    val title: String? = null,
+    val thumbnailUrl: String? = null,
 )
 
 fun YouTubeVideo.withStreams(resolved: ResolvedStreams): YouTubeVideo = copy(
+    title = title.ifBlank { resolved.title.orEmpty() },
+    thumbnailUrl = thumbnailUrl ?: resolved.thumbnailUrl,
     audioStreamUrl = resolved.audioStreamUrl,
     videoStreamUrl = resolved.videoStreamUrl,
     durationMs = resolved.durationMs,

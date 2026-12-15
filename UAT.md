@@ -314,3 +314,7 @@ Long-standing items that predate this sprint.
 ## Android bounded resume audio cache (#964)
 
 - [ ] `uat-094` **Resume plays from cache with airplane mode on** (Android) — Play a show on Wi-Fi, pause, force-stop, turn on airplane mode, relaunch, tap play → audio starts from cache. On cellular, confirm no prefetch traffic happens while streaming still works.
+
+## Android paste YouTube video or playlist URL (#1107)
+
+- [ ] `uat-095` **Paste a YouTube video, playlist, or `watch?v=&list=` URL** (Android) — Library → "Open URL", paste a YouTube video URL, a playlist URL, and a `watch?v=…&list=…` URL. Each plays audio-only, the audio/video toggle works per item, playlists advance to the next video (starting at `v=` when given), the lock screen shows the video title and thumbnail, and after force-quitting, resuming from History reopens the playlist at the saved video.
