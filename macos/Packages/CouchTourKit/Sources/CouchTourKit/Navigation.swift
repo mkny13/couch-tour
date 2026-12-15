@@ -32,6 +32,8 @@ public enum Route: Hashable {
     /// (#231) — but the route and its crumb are defined here so that wiring only has to
     /// push a value that already routes.
     case youtube(YouTubeVideo)
+    /// A YouTube channel page opened from a pasted channel URL (#1112).
+    case youtubeChannel(YouTubeChannelLocator, title: String)
     /// A pasted archive.org item or M3U playlist (#882). `title` is the crumb: the route has
     /// to name itself before the fetch that finds the real title has finished.
     case externalSource(ExternalSourceRef, title: String)
@@ -59,6 +61,7 @@ public enum Route: Hashable {
         case .show(let show): return show.date
         case .localPlaylist(let playlist): return playlist.name
         case .youtube(let video): return video.title
+        case .youtubeChannel(_, let title): return title
         case .externalSource(_, let title): return title
         case .venue(let venue): return venue.name
         case .tag(let tag): return tag.name
