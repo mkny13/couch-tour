@@ -10,6 +10,7 @@ public enum AXIdentifiers {
     public static let sidebarFavoritesHeader = "sidebar.favorites.header"
     public static let sidebarFavoritesList = "sidebar.favorites.list"
     public static let sidebarFavoritesRow = "sidebar.favorites.row"
+    public static let sidebarFavoritesChannelRow = "sidebar.favorites.channelRow"
 
     // Toolbar Back / Forward (#1083)
     public static let navBack = "nav.back"
@@ -22,6 +23,9 @@ public enum AXIdentifiers {
     public static let homeTrackTour = "home.track_tour"
     public static let tourPickerSheet = "tour_picker.sheet"
     public static let homeBrowsePlaylists = "home.browse_playlists"
+    public static let homeFollowedChannels = "home.followed_channels"
+    public static let homeFollowedChannelCard = "home.followed_channels.card"
+    public static let homeNextStopYouTubeRow = "home.next_tour_stops.youtube"
 
     // Destination screens (#520)
     public static let homeScreen = "home.screen"
@@ -117,6 +121,8 @@ public enum AXIdentifiers {
     public static let youtubeChannelMissingKey = "youtubeChannel.missingKey"
     public static let youtubeChannelError = "youtubeChannel.error"
     public static let youtubeChannelRetry = "youtubeChannel.retry"
+    public static let youtubeChannelFollow = "youtubeChannel.follow"
+    public static let youtubeChannelTourMenu = "youtubeChannel.tourMenu"
 
     // Public playlists (#428)
     public static let publicPlaylistsList = "public_playlists.list"
