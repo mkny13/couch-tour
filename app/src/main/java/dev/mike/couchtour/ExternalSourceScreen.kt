@@ -74,6 +74,7 @@ internal fun externalRoute(ref: ExternalSourceRef): String = when (ref) {
             val encoded = if (yt.startVideoId != null) "${yt.playlistId}:${yt.startVideoId}" else yt.playlistId
             "external?kind=ytlist&value=${Uri.encode(encoded)}"
         }
+        is YouTubeRef.Channel -> ""
     }
 }
 
@@ -98,6 +99,7 @@ internal fun externalSubtitle(ref: ExternalSourceRef) = when (ref) {
     is ExternalSourceRef.YouTube -> when (ref.ref) {
         is YouTubeRef.Video -> "YouTube"
         is YouTubeRef.Playlist -> "YouTube playlist"
+        is YouTubeRef.Channel -> "YouTube channel"
     }
 }
 
@@ -210,6 +212,7 @@ fun ExternalSourceScreen(ref: ExternalSourceRef, vm: PlayerViewModel, nav: NavHo
                 nav = nav,
             )
             is YouTubeRef.Playlist -> YouTubePlaylistScreen(yt, vm, nav)
+            is YouTubeRef.Channel -> Unit // Wired by #1110.
         }
         return
     }

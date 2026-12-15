@@ -9,11 +9,19 @@ public enum ExternalSourceRef: Hashable, Sendable {
     case m3u(String)
 }
 
-/// Parsed YouTube video or playlist URL (#1106, D388). Kept separate from `ExternalSourceRef`
+/// Parsed YouTube video, playlist, or channel URL (#1106, #1109, D388, D389). Kept separate from `ExternalSourceRef`
 /// until the playback sub-issues wire it into the external-source UI.
+public enum YouTubeChannelLocator: Hashable, Sendable {
+    case channelId(String)
+    case handle(String)
+    case custom(String)
+    case user(String)
+}
+
 public enum YouTubeRef: Hashable, Sendable {
     case video(String)
     case playlist(String, startVideoId: String?)
+    case channel(YouTubeChannelLocator)
 }
 
 public struct ExternalQueue: Equatable, Sendable {
@@ -70,13 +78,21 @@ private let youtubeHosts: Set<String> = [
     "music.youtube.com",
 ]
 
-private func isAsciiId(_ id: String, min: Int, max: Int) -> Bool {
+private let youtubeChannelTabs: Set<String> = [
+    "videos",
+    "playlists",
+    "featured",
+    "streams",
+]
+
+private func isAsciiId(_ id: String, min: Int, max: Int, allowDot: Bool = false) -> Bool {
     guard id.count >= min, id.count <= max else { return false }
     return id.unicodeScalars.allSatisfy { s in
         (s.value >= 65 && s.value <= 90)   // A-Z
             || (s.value >= 97 && s.value <= 122) // a-z
             || (s.value >= 48 && s.value <= 57)  // 0-9
             || s.value == 95 || s.value == 45    // _ -
+            || (allowDot && s.value == 46)       // .
     }
 }
 
@@ -86,6 +102,21 @@ func isValidYouTubeVideoId(_ id: String) -> Bool {
 
 func isValidYouTubePlaylistId(_ id: String) -> Bool {
     isAsciiId(id, min: 2, max: 64) && !id.hasPrefix("RD")
+}
+
+func isValidYouTubeChannelId(_ id: String) -> Bool {
+    id.hasPrefix("UC") && id.count == 24 && isAsciiId(String(id.dropFirst(2)), min: 22, max: 22)
+}
+
+/// Follow key for a YouTube channel artist (`youtube:<channelId>`).
+public func youtubeChannelArtistKey(_ channelId: String) -> String {
+    "youtube:\(channelId)"
+}
+
+/// True when `key` is a `youtube:<channelId>` artist follow key (24-char `UC...` id, distinct from 11-char video progress keys).
+public func isYouTubeChannelArtistKey(_ key: String) -> Bool {
+    guard key.hasPrefix("youtube:") else { return false }
+    return isValidYouTubeChannelId(String(key.dropFirst("youtube:".count)))
 }
 
 private func rawQueryParams(_ percentEncodedQuery: String?) -> [String: String] {
@@ -106,44 +137,77 @@ private func rawQueryParams(_ percentEncodedQuery: String?) -> [String: String] 
 
 public func parseYouTubeUrl(_ input: String) -> YouTubeRef? {
     let s = input.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard isHttpsUrl(s), let c = URLComponents(string: s), let host = c.host?.lowercased() else { return nil }
+    let lower = s.lowercased()
+    let isHttps = lower.hasPrefix("https://")
+    let isHttp = lower.hasPrefix("http://")
+    guard (isHttps || isHttp), !s.contains(where: \.isWhitespace),
+          let c = URLComponents(string: s), let host = c.host?.lowercased(), !host.isEmpty else { return nil }
     let segments = c.percentEncodedPath.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
 
-    if host == "youtu.be" {
-        guard segments.count == 1, isValidYouTubeVideoId(segments[0]) else { return nil }
-        return .video(segments[0])
-    }
-
-    guard youtubeHosts.contains(host) else { return nil }
-
-    if segments.count == 2 && (segments[0] == "shorts" || segments[0] == "live") {
-        return isValidYouTubeVideoId(segments[1]) ? .video(segments[1]) : nil
-    }
-
-    guard segments.count == 1 else { return nil }
-    let params = rawQueryParams(c.percentEncodedQuery)
-
-    switch segments[0] {
-    case "playlist":
-        guard let listId = params["list"], isValidYouTubePlaylistId(listId) else { return nil }
-        return .playlist(listId, startVideoId: nil)
-    case "watch":
-        let listId = params["list"]
-        let videoId = params["v"]
-        if listId == nil || listId!.isEmpty || listId!.hasPrefix("RD") {
-            guard let videoId, isValidYouTubeVideoId(videoId) else { return nil }
-            return .video(videoId)
-        } else {
-            guard let listId, isValidYouTubePlaylistId(listId) else { return nil }
-            let startVideoId: String?
-            if let videoId, !videoId.isEmpty {
-                guard isValidYouTubeVideoId(videoId) else { return nil }
-                startVideoId = videoId
-            } else {
-                startVideoId = nil
-            }
-            return .playlist(listId, startVideoId: startVideoId)
+    // Video and playlist URLs require https:// and always take precedence over channel parsing.
+    if isHttps {
+        if host == "youtu.be" {
+            guard segments.count == 1, isValidYouTubeVideoId(segments[0]) else { return nil }
+            return .video(segments[0])
         }
+
+        guard youtubeHosts.contains(host) else { return nil }
+
+        if segments.count == 2 && (segments[0] == "shorts" || segments[0] == "live") {
+            return isValidYouTubeVideoId(segments[1]) ? .video(segments[1]) : nil
+        }
+
+        if segments.count == 1 {
+            let params = rawQueryParams(c.percentEncodedQuery)
+            switch segments[0] {
+            case "playlist":
+                guard let listId = params["list"], isValidYouTubePlaylistId(listId) else { return nil }
+                return .playlist(listId, startVideoId: nil)
+            case "watch":
+                let listId = params["list"]
+                let videoId = params["v"]
+                if listId == nil || listId!.isEmpty || listId!.hasPrefix("RD") {
+                    guard let videoId, isValidYouTubeVideoId(videoId) else { return nil }
+                    return .video(videoId)
+                } else {
+                    guard let listId, isValidYouTubePlaylistId(listId) else { return nil }
+                    let startVideoId: String?
+                    if let videoId, !videoId.isEmpty {
+                        guard isValidYouTubeVideoId(videoId) else { return nil }
+                        startVideoId = videoId
+                    } else {
+                        startVideoId = nil
+                    }
+                    return .playlist(listId, startVideoId: startVideoId)
+                }
+            default:
+                break
+            }
+        }
+    }
+
+    guard youtubeHosts.contains(host), let locator = parseYouTubeChannelSegments(segments) else { return nil }
+    return .channel(locator)
+}
+
+private func parseYouTubeChannelSegments(_ segments: [String]) -> YouTubeChannelLocator? {
+    guard !segments.isEmpty else { return nil }
+    if segments[0].hasPrefix("@") {
+        guard segments.count <= 2 else { return nil }
+        if segments.count == 2, !youtubeChannelTabs.contains(segments[1]) { return nil }
+        let handle = String(segments[0].dropFirst())
+        return isAsciiId(handle, min: 3, max: 30, allowDot: true) ? .handle(handle) : nil
+    }
+    guard (2...3).contains(segments.count) else { return nil }
+    if segments.count == 3, !youtubeChannelTabs.contains(segments[2]) { return nil }
+    let rawName = segments[1]
+    switch segments[0] {
+    case "channel":
+        return isValidYouTubeChannelId(rawName) ? .channelId(rawName) : nil
+    case "c":
+        return isAsciiId(rawName, min: 1, max: 100, allowDot: true) ? .custom(rawName) : nil
+    case "user":
+        return isAsciiId(rawName, min: 1, max: 100, allowDot: true) ? .user(rawName) : nil
     default:
         return nil
     }

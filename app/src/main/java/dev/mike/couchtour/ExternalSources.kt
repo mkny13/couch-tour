@@ -24,11 +24,19 @@ sealed interface ExternalSourceRef {
 }
 
 /**
- * Parsed YouTube video or playlist URL (#1106, D388).
+ * Parsed YouTube video, playlist, or channel URL (#1106, #1109, D388, D389).
  */
+sealed interface YouTubeChannelLocator {
+    data class ChannelId(val id: String) : YouTubeChannelLocator
+    data class Handle(val name: String) : YouTubeChannelLocator
+    data class Custom(val name: String) : YouTubeChannelLocator
+    data class User(val name: String) : YouTubeChannelLocator
+}
+
 sealed interface YouTubeRef {
     data class Video(val videoId: String) : YouTubeRef
     data class Playlist(val playlistId: String, val startVideoId: String? = null) : YouTubeRef
+    data class Channel(val locator: YouTubeChannelLocator) : YouTubeRef
 }
 
 data class ExternalQueue(val title: String, val tracks: List<PlayableTrack>)
@@ -62,6 +70,10 @@ fun parseExternalSourceUrl(input: String): ExternalSourceRef? {
 
 private val YOUTUBE_VIDEO_ID_RE = Regex("^[A-Za-z0-9_-]{11}$")
 private val YOUTUBE_PLAYLIST_ID_RE = Regex("^[A-Za-z0-9_-]{2,64}$")
+private val YOUTUBE_CHANNEL_ID_RE = Regex("^UC[A-Za-z0-9_-]{22}$")
+private val YOUTUBE_HANDLE_RE = Regex("^[A-Za-z0-9._-]{3,30}$")
+private val YOUTUBE_CUSTOM_OR_USER_RE = Regex("^[A-Za-z0-9._-]{1,100}$")
+private val YOUTUBE_CHANNEL_TABS = setOf("videos", "playlists", "featured", "streams")
 private val YOUTUBE_HOSTS = setOf(
     "youtube.com",
     "www.youtube.com",
@@ -73,6 +85,15 @@ internal fun isValidYouTubeVideoId(id: String): Boolean = YOUTUBE_VIDEO_ID_RE.ma
 
 internal fun isValidYouTubePlaylistId(id: String): Boolean =
     YOUTUBE_PLAYLIST_ID_RE.matches(id) && !id.startsWith("RD")
+
+internal fun isValidYouTubeChannelId(id: String): Boolean = YOUTUBE_CHANNEL_ID_RE.matches(id)
+
+/** Follow key for a YouTube channel artist (`youtube:<channelId>`). */
+fun youtubeChannelArtistKey(channelId: String): String = "youtube:$channelId"
+
+/** True when [key] is a `youtube:<channelId>` artist follow key (24-char `UC...` id, distinct from 11-char video progress keys). */
+fun isYouTubeChannelArtistKey(key: String): Boolean =
+    key.startsWith("youtube:") && isValidYouTubeChannelId(key.removePrefix("youtube:"))
 
 private fun rawQueryParams(rawQuery: String?): Map<String, String> {
     if (rawQuery.isNullOrEmpty()) return emptyMap()
@@ -89,42 +110,68 @@ private fun rawQueryParams(rawQuery: String?): Map<String, String> {
 
 fun parseYouTubeUrl(input: String): YouTubeRef? {
     val trimmed = input.trim()
-    if (!trimmed.startsWith("https://", ignoreCase = true) || trimmed.any { it.isWhitespace() }) return null
+    val isHttps = trimmed.startsWith("https://", ignoreCase = true)
+    val isHttp = trimmed.startsWith("http://", ignoreCase = true)
+    if ((!isHttps && !isHttp) || trimmed.any { it.isWhitespace() }) return null
     val uri = try { URI(trimmed) } catch (_: Exception) { return null }
     val host = uri.host?.lowercase() ?: return null
     val segments = uri.rawPath.orEmpty().split('/').filter { it.isNotEmpty() }
 
-    if (host == "youtu.be") {
-        if (segments.size != 1) return null
-        return segments[0].takeIf(::isValidYouTubeVideoId)?.let { YouTubeRef.Video(it) }
+    // Video and playlist URLs require https:// and always take precedence over channel parsing.
+    if (isHttps) {
+        if (host == "youtu.be") {
+            if (segments.size != 1) return null
+            return segments[0].takeIf(::isValidYouTubeVideoId)?.let { YouTubeRef.Video(it) }
+        }
+
+        if (host !in YOUTUBE_HOSTS) return null
+
+        if (segments.size == 2 && (segments[0] == "shorts" || segments[0] == "live")) {
+            return segments[1].takeIf(::isValidYouTubeVideoId)?.let { YouTubeRef.Video(it) }
+        }
+
+        if (segments.size == 1) {
+            val params = rawQueryParams(uri.rawQuery)
+            when (segments[0]) {
+                "playlist" -> {
+                    val listId = params["list"] ?: return null
+                    return listId.takeIf(::isValidYouTubePlaylistId)?.let { YouTubeRef.Playlist(it, null) }
+                }
+                "watch" -> {
+                    val listId = params["list"]
+                    val videoId = params["v"]
+                    return if (listId.isNullOrEmpty() || listId.startsWith("RD")) {
+                        videoId?.takeIf(::isValidYouTubeVideoId)?.let { YouTubeRef.Video(it) }
+                    } else {
+                        if (!isValidYouTubePlaylistId(listId)) return null
+                        val startVideoId = if (videoId.isNullOrEmpty()) null
+                        else videoId.takeIf(::isValidYouTubeVideoId) ?: return null
+                        YouTubeRef.Playlist(listId, startVideoId)
+                    }
+                }
+            }
+        }
     }
 
     if (host !in YOUTUBE_HOSTS) return null
+    return parseYouTubeChannelSegments(segments)?.let { YouTubeRef.Channel(it) }
+}
 
-    if (segments.size == 2 && (segments[0] == "shorts" || segments[0] == "live")) {
-        return segments[1].takeIf(::isValidYouTubeVideoId)?.let { YouTubeRef.Video(it) }
+private fun parseYouTubeChannelSegments(segments: List<String>): YouTubeChannelLocator? {
+    if (segments.isEmpty()) return null
+    if (segments[0].startsWith("@")) {
+        if (segments.size > 2) return null
+        if (segments.size == 2 && segments[1] !in YOUTUBE_CHANNEL_TABS) return null
+        val handle = segments[0].substring(1)
+        return handle.takeIf { YOUTUBE_HANDLE_RE.matches(it) }?.let { YouTubeChannelLocator.Handle(it) }
     }
-
-    if (segments.size != 1) return null
-    val params = rawQueryParams(uri.rawQuery)
-
+    if (segments.size !in 2..3) return null
+    if (segments.size == 3 && segments[2] !in YOUTUBE_CHANNEL_TABS) return null
+    val rawName = segments[1]
     return when (segments[0]) {
-        "playlist" -> {
-            val listId = params["list"] ?: return null
-            listId.takeIf(::isValidYouTubePlaylistId)?.let { YouTubeRef.Playlist(it, null) }
-        }
-        "watch" -> {
-            val listId = params["list"]
-            val videoId = params["v"]
-            if (listId.isNullOrEmpty() || listId.startsWith("RD")) {
-                videoId?.takeIf(::isValidYouTubeVideoId)?.let { YouTubeRef.Video(it) }
-            } else {
-                if (!isValidYouTubePlaylistId(listId)) return null
-                val startVideoId = if (videoId.isNullOrEmpty()) null
-                else videoId.takeIf(::isValidYouTubeVideoId) ?: return null
-                YouTubeRef.Playlist(listId, startVideoId)
-            }
-        }
+        "channel" -> rawName.takeIf(::isValidYouTubeChannelId)?.let { YouTubeChannelLocator.ChannelId(it) }
+        "c" -> rawName.takeIf { YOUTUBE_CUSTOM_OR_USER_RE.matches(it) }?.let { YouTubeChannelLocator.Custom(it) }
+        "user" -> rawName.takeIf { YOUTUBE_CUSTOM_OR_USER_RE.matches(it) }?.let { YouTubeChannelLocator.User(it) }
         else -> null
     }
 }
