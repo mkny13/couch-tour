@@ -658,6 +658,35 @@ final class Player: NSObject, ObservableObject {
         )
     }
 
+    /// Resumes a YouTube video or playlist from its saved `ProgressStore` row if one exists
+    /// and isn't finished, otherwise starts from the beginning (#1108).
+    func playYoutubeFromSavedProgress(ref: YouTubeRef, initialTitle: String? = nil) {
+        let key: String?
+        switch ref {
+        case .video(let id): key = youtubeQueueKey(id)
+        case .playlist(let id, _): key = ytlistQueueKey(id)
+        case .channel: key = nil
+        }
+        if let key, let saved = try? progressStore?.get(key: key), !saved.finished {
+            let startIndex: Int
+            if case .playlist(_, startVideoId: nil) = ref {
+                startIndex = max(0, saved.trackIndex)
+            } else {
+                startIndex = 0
+            }
+            let startSeconds = Double(max(0, saved.positionMs)) / 1000.0
+            playYoutube(
+                ref: ref,
+                initialTitle: initialTitle ?? saved.title,
+                thumbnailURL: saved.artUrl,
+                startIndex: startIndex,
+                startSeconds: startSeconds
+            )
+            return
+        }
+        playYoutube(ref: ref, initialTitle: initialTitle)
+    }
+
     /// Plays a YouTube video or playlist through the IFrame embed surface (#1108, D256, D388).
     func playYoutube(
         ref: YouTubeRef,
@@ -744,12 +773,17 @@ final class Player: NSObject, ObservableObject {
     }
 
     func handleYouTubeEvent(_ event: YouTubePlayerEvent) {
-        guard let session = youtubeSession else { return }
+        guard var session = youtubeSession else { return }
 
         switch event.kind {
         case .ready:
             youtubeError = nil
             youtubeWebView?.evaluateJavaScript("window.couchTourSetVolume && window.couchTourSetVolume(\(Int((volume * 100).rounded())))", completionHandler: nil)
+            let resolvedRef = YouTubeEmbed.resolvedPlaylistRef(for: session.ref, event: event)
+            if resolvedRef != session.ref {
+                session.ref = resolvedRef
+                youtubeSession = session
+            }
             applyYouTubeMetadata(event, ref: session.ref)
             updateNowPlayingInfo()
 
@@ -770,6 +804,11 @@ final class Player: NSObject, ObservableObject {
                     break
                 }
             }
+            let resolvedRef = YouTubeEmbed.resolvedPlaylistRef(for: session.ref, event: event)
+            if resolvedRef != session.ref {
+                session.ref = resolvedRef
+                youtubeSession = session
+            }
             applyYouTubeMetadata(event, ref: session.ref)
             saveYouTubeProgress(ref: session.ref, event: event, force: true)
             if event.state == 0, case .video(let vid) = session.ref {
@@ -778,6 +817,11 @@ final class Player: NSObject, ObservableObject {
             updateNowPlayingInfo()
 
         case .timeUpdate:
+            let resolvedRef = YouTubeEmbed.resolvedPlaylistRef(for: session.ref, event: event)
+            if resolvedRef != session.ref {
+                session.ref = resolvedRef
+                youtubeSession = session
+            }
             applyYouTubeMetadata(event, ref: session.ref)
             saveYouTubeProgress(ref: session.ref, event: event, force: false)
             updateNowPlayingElapsedTime()
@@ -1602,7 +1646,7 @@ final class Player: NSObject, ObservableObject {
 
 struct YouTubePlaybackSession: Equatable {
     let id: UUID
-    let ref: YouTubeRef
+    var ref: YouTubeRef
     let startIndex: Int
     let startSeconds: Double
 }

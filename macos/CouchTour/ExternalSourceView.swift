@@ -40,11 +40,11 @@ struct ExternalSourceView: View {
                     VStack(spacing: 12) {
                         Text(title.isEmpty ? initialTitle : title)
                             .font(.title2.weight(.semibold))
-                        Text("Playing in Now Playing")
+                        Text("Plays in Now Playing")
                             .font(.callout)
                             .foregroundStyle(.secondary)
                         Button {
-                            player.playYoutube(ref: yt, initialTitle: title.isEmpty ? initialTitle : title)
+                            player.playYoutubeFromSavedProgress(ref: yt, initialTitle: title.isEmpty ? initialTitle : title)
                         } label: {
                             Label("Play", systemImage: "play.fill")
                         }
@@ -125,9 +125,8 @@ struct ExternalSourceView: View {
     }
 
     private func load() async {
-        if case .youtube(let yt) = ref {
+        if case .youtube = ref {
             title = initialTitle
-            player.playYoutube(ref: yt, initialTitle: initialTitle)
             phase = .loaded
             return
         }

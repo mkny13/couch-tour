@@ -95,7 +95,7 @@ private struct YouTubeWebView: NSViewRepresentable {
             for: session.ref,
             startIndex: startIndex,
             startSeconds: startSeconds,
-            autoplay: true
+            autoplay: player.isPlaying
         )
         webView.loadHTMLString(html, baseURL: URL(string: "https://www.youtube.com"))
     }

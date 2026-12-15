@@ -319,4 +319,18 @@ public enum YouTubeEmbed {
     public static func thumbnailURL(for videoId: String) -> String {
         "https://i.ytimg.com/vi/\(videoId)/hqdefault.jpg"
     }
+
+    /// Once a `watch?v=&list=` session starts playing or advances, the player has resolved the
+    /// playlist index, so subsequent surface reloads (e.g. switching between rail and expanded
+    /// Now Playing) must resume by `index` rather than restarting at `startVideoId`.
+    public static func resolvedPlaylistRef(
+        for ref: YouTubeRef,
+        event: YouTubePlayerEvent
+    ) -> YouTubeRef {
+        guard case .playlist(let listId, let startVideoId?) = ref else { return ref }
+        let isLivePlayback = event.kind == .timeUpdate
+            || (event.kind == .stateChange && (event.state == 1 || event.state == 2))
+            || (event.videoId != nil && event.videoId != startVideoId)
+        return isLivePlayback ? .playlist(listId, startVideoId: nil) : ref
+    }
 }

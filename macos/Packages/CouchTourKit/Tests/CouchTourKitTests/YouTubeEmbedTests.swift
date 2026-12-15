@@ -129,4 +129,19 @@ final class YouTubeEmbedTests: XCTestCase {
             "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg"
         )
     }
+
+    func testResolvedPlaylistRefClearsStartVideoIdAfterPlaybackStarts() {
+        let initial = YouTubeRef.playlist("PL123456", startVideoId: "vidX")
+        let ready = YouTubePlayerEvent(kind: .ready, videoId: "vidX", playlistIndex: 2)
+        XCTAssertEqual(YouTubeEmbed.resolvedPlaylistRef(for: initial, event: ready), initial)
+
+        let playing = YouTubePlayerEvent(kind: .stateChange, state: 1, videoId: "vidY", playlistIndex: 3, currentTimeSeconds: 15)
+        let resolved = YouTubeEmbed.resolvedPlaylistRef(for: initial, event: playing)
+        XCTAssertEqual(resolved, .playlist("PL123456", startVideoId: nil))
+
+        let vars = YouTubeEmbed.embedPlayerVars(for: resolved, startIndex: 3, startSeconds: 15)
+        XCTAssertEqual(vars["index"] as? Int, 3)
+        XCTAssertEqual(vars["start"] as? Int, 15)
+        XCTAssertNil(YouTubeEmbed.embedVideoId(for: resolved))
+    }
 }
