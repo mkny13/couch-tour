@@ -251,12 +251,12 @@ final class CouchTourUITests: XCTestCase {
             play.click()
 
             XCTAssertTrue(rail.staticTexts["External fixture track"].waitForExistence(timeout: 10))
-            let firstRow = app.buttons["externalsource.track.0"].firstMatch
+            let firstRow = app.descendants(matching: .any)["externalsource.track.0"].firstMatch
             XCTAssertTrue(firstRow.waitForExistence(timeout: 5), "\(source): row 0 missing")
             XCTAssertTrue(firstRow.staticTexts["externalsource.track.playing"].waitForExistence(timeout: 5),
                           "\(source): PLAYING tag should appear on track 0 after pressing Play")
 
-            let targetRow = app.buttons["externalsource.track.\(secondIndex)"].firstMatch
+            let targetRow = app.descendants(matching: .any)["externalsource.track.\(secondIndex)"].firstMatch
             XCTAssertTrue(targetRow.waitForExistence(timeout: 10), "\(source): row '\(secondTrack)' not found")
             targetRow.click()
 

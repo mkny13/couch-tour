@@ -168,56 +168,55 @@ private struct ExternalTrackRow: View {
     @Environment(\.ledgerColors) private var colors
 
     var body: some View {
-        Button(action: onTap) {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(track.title)
-                        .fontWeight(isCurrent ? .medium : .regular)
-                        .foregroundStyle(isCurrent ? colors.accent : colors.textPrimary)
-                    // Mixed-artist items (#1082) name the performer per track.
-                    if let artist = track.artist, !artist.isEmpty {
-                        Text(artist)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                if isPlaying {
-                    Text("PLAYING")
-                        .font(.system(size: 9, weight: .semibold))
-                        .tracking(1.1)
-                        .foregroundStyle(colors.accent)
-                        .accessibilityIdentifier(AXIdentifiers.externalSourceTrackPlaying)
-                }
-                Spacer()
-                if track.durationMs > 0 {
-                    Text(fmt(track.durationMs))
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(track.title)
+                    .fontWeight(isCurrent ? .medium : .regular)
+                    .foregroundStyle(isCurrent ? colors.accent : colors.textPrimary)
+                // Mixed-artist items (#1082) name the performer per track.
+                if let artist = track.artist, !artist.isEmpty {
+                    Text(artist)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
             }
-            .padding(.vertical, 8)
-            .padding(.horizontal, isCurrent ? 10 : 0)
-            .contentShape(Rectangle())
-            .background(
-                Group {
-                    if isCurrent {
-                        ZStack(alignment: .leading) {
-                            colors.accent.opacity(colors.isDark ? 0.28 : 0.12)
-                            Rectangle()
-                                .fill(colors.accent)
-                                .frame(width: 3)
-                        }
-                        .clipShape(RoundedRectangle(cornerRadius: 4))
-                    } else {
-                        Color.clear
-                    }
-                }
-            )
-            .overlay(alignment: .bottom) {
-                Divider().overlay(colors.divider)
+            if isPlaying {
+                Text("PLAYING")
+                    .font(.system(size: 9, weight: .semibold))
+                    .tracking(1.1)
+                    .foregroundStyle(colors.accent)
+                    .accessibilityIdentifier(AXIdentifiers.externalSourceTrackPlaying)
+            }
+            Spacer()
+            if track.durationMs > 0 {
+                Text(fmt(track.durationMs))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
-        .buttonStyle(.plain)
+        .padding(.vertical, 8)
+        .padding(.horizontal, isCurrent ? 10 : 0)
+        .contentShape(Rectangle())
+        .background(
+            Group {
+                if isCurrent {
+                    ZStack(alignment: .leading) {
+                        colors.accent.opacity(colors.isDark ? 0.28 : 0.12)
+                        Rectangle()
+                            .fill(colors.accent)
+                            .frame(width: 3)
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 4))
+                } else {
+                    Color.clear
+                }
+            }
+        )
+        .overlay(alignment: .bottom) {
+            Divider().overlay(colors.divider)
+        }
+        .clickableRow(action: onTap)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("\(AXIdentifiers.externalSourceTrack).\(track.position)")
     }
 }
