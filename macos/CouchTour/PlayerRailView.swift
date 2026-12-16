@@ -271,11 +271,13 @@ struct PlayerRailView: View {
                             .tracking(1.6)
                             .foregroundStyle(colors.textMuted)
 
-                        Text(player.currentTrack?.title ?? "—")
-                            .font(.system(size: 23, weight: .medium))
-                            .foregroundStyle(colors.textPrimary)
-                            .padding(.top, 4)
-                            .lineLimit(1)
+                        MarqueeText(
+                            text: player.currentTrack?.title ?? "—",
+                            font: .system(size: 23, weight: .medium),
+                            foregroundColor: colors.textPrimary
+                        )
+                        .padding(.top, 4)
+                        .accessibilityIdentifier(AXIdentifiers.playerRailTrackTitle)
 
                         let jamChartNotes = player.currentTrack?.jamChartNote
                         let isJamChart = jamChartNotes != nil

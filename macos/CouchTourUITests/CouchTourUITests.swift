@@ -621,4 +621,24 @@ final class CouchTourUITests: XCTestCase {
             XCTFail("sets did not move side by side at wide width")
         }
     }
+
+    func testPlayerRailLongTrackTitleExposesFullTitle() {
+        app.terminate()
+        app.launchEnvironment["COUCHTOUR_UI_TEST_SCREEN"] = "external_rail"
+        app.launch()
+
+        let longTitleButton = app.buttons["Play long-title fixture"]
+        XCTAssertTrue(longTitleButton.waitForExistence(timeout: 10))
+        longTitleButton.click()
+
+        let rail = app.descendants(matching: .any)["player.rail"].firstMatch
+        XCTAssertTrue(rail.waitForExistence(timeout: 10), "player.rail not found")
+
+        let expectedTitle = "s2t02 Brick Fields - Sweet Little Sixteen (Live at The Capitol Theatre, 1971)"
+        let trackTitle = rail.descendants(matching: .any)["player.rail.track_title"].firstMatch
+        XCTAssertTrue(trackTitle.waitForExistence(timeout: 10), "player.rail.track_title not found")
+        let exposedTitle = (trackTitle.value as? String).flatMap { $0.isEmpty ? nil : $0 } ?? trackTitle.label
+        XCTAssertEqual(exposedTitle, expectedTitle, "player.rail.track_title did not expose full title")
+        XCTAssertEqual(rail.frame.width, 392, accuracy: 1, "rail is \(rail.frame.width)pt wide, not 392pt")
+    }
 }
