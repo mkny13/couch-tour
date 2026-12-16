@@ -108,6 +108,8 @@ public enum AXIdentifiers {
     public static let externalSourcePlay = "externalsource.play"
     public static let externalSourceSave = "externalsource.save"
     public static let externalSourceSetHeader = "externalsource.setheader"
+    public static let externalSourceTrack = "externalsource.track"
+    public static let externalSourceTrackPlaying = "externalsource.track.playing"
 
     // YouTube channel page (#1112)
     public static let youtubeChannelScreen = "youtubeChannel.screen"

@@ -210,16 +210,33 @@ private struct ExternalRailHarnessView: View {
                 ExternalSourceView(ref: ref, initialTitle: "External fixture", loadSource: { ref in
                     switch ref {
                     case .archive(let id):
-                        let data = Data(#"{"metadata":{"title":"Archive fixture"},"files":[{"name":"fixture.mp3","title":"External fixture track"}]}"#.utf8)
+                        let data = Data(#"""
+                        {
+                          "metadata": {"title": "Archive fixture"},
+                          "files": [
+                            {"name": "s1t01.mp3", "title": "External fixture track", "artist": "Artist One"},
+                            {"name": "s1t02.mp3", "title": "Second set-one track", "artist": "Artist Two"},
+                            {"name": "s2t01.mp3", "title": "Set two opener", "artist": "Artist Three"},
+                            {"name": "s2t02.mp3", "title": "Set two closer", "artist": "Artist Four"}
+                          ]
+                        }
+                        """#.utf8)
                         let queue = try parseArchiveMetadata(identifier: id, data: data)
                         // archive.org files must be .mp3 to parse; play the cached fixture instead.
                         let tracks = queue.tracks.map {
-                            PlayableTrack(id: $0.id, title: $0.title, position: $0.position,
-                                          durationMs: $0.durationMs, url: UITestAudioFixture.externalURL)
+                            PlayableTrack(id: $0.id, title: $0.title, setName: $0.setName,
+                                          position: $0.position, durationMs: $0.durationMs,
+                                          url: UITestAudioFixture.externalURL, artist: $0.artist)
                         }
                         return (queue.title, tracks, 0)
                     case .m3u:
-                        let result = parseM3u("#EXTM3U\n#EXTINF:120,External fixture track\n\(UITestAudioFixture.externalURL)")
+                        let result = parseM3u("""
+                        #EXTM3U
+                        #EXTINF:120,External fixture track
+                        \(UITestAudioFixture.externalURL)
+                        #EXTINF:120,Second M3U track
+                        \(UITestAudioFixture.externalURL)
+                        """)
                         return ("M3U fixture", result.entries, result.rejectedCount)
                     case .youtube:
                         throw ExternalSourceLoadError.noPlayableEntries
