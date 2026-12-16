@@ -1,8 +1,9 @@
 name: macOS unit tests
 
 # Runs CouchTourKit's plain SwiftPM test suite alongside unsigned Debug and Release builds of the
-# macOS app target (macos/CouchTour) and a small deterministic XCUITest suite
-# (macos/CouchTourUITests) on a GitHub-hosted macOS runner. This ensures that neither
+# macOS app target (macos/CouchTour) plus an unsigned Release build of the CouchTourBeta app
+# target (macos/CouchTourBeta, dev.mike.couchtour.mac.beta), and a small deterministic XCUITest
+# suite (macos/CouchTourUITests) on a GitHub-hosted macOS runner. This ensures that neither
 # changes to shared core logic (API clients, catalog model, queue-key grammar, progress
 # storage) nor UI/app-layer changes silently break compilation, tests, or the UI chrome
 # covered by the harness (sort, tag filter, context menu, artwork badge).
@@ -64,7 +65,14 @@ jobs:
         run: xcodebuild -project CouchTour.xcodeproj -scheme CouchTour -configuration Debug -destination 'platform=macOS' build CODE_SIGNING_ALLOWED=NO
 
       # Release (optimized) app-target builds type-check differently from Debug; without
-      # this gate Release-only errors in macos/CouchTour only surface in macos-release.yml.
+      # this gate Release-only errors in macos/CouchTourBeta (`#if BETA`-gated code,
+      # AppIcon-Beta, beta Info.plist/entitlements) only surface in macos-release.yml.
+      - name: Build macOS beta app (Release, unsigned)
+        working-directory: macos
+        run: xcodebuild -project CouchTour.xcodeproj -scheme CouchTourBeta -configuration Release -destination 'platform=macOS' build CODE_SIGNING_ALLOWED=NO
+
+      # Release (optimized) app-target builds type-check differently from Debug; without
+      # this gate Release-only errors in macos/CouchTour only surface in macos-release.yml (#946).
       - name: Build macOS app (Release, unsigned)
         working-directory: macos
         run: xcodebuild -project CouchTour.xcodeproj -scheme CouchTour -configuration Release -destination 'platform=macOS' build CODE_SIGNING_ALLOWED=NO
