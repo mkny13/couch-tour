@@ -1,6 +1,6 @@
 name: macOS unit tests
 
-# Runs CouchTourKit's plain SwiftPM test suite alongside an unsigned Debug build of the
+# Runs CouchTourKit's plain SwiftPM test suite alongside unsigned Debug and Release builds of the
 # macOS app target (macos/CouchTour) and a small deterministic XCUITest suite
 # (macos/CouchTourUITests) on a GitHub-hosted macOS runner. This ensures that neither
 # changes to shared core logic (API clients, catalog model, queue-key grammar, progress
@@ -62,6 +62,12 @@ jobs:
       - name: Build macOS app (Debug, unsigned)
         working-directory: macos
         run: xcodebuild -project CouchTour.xcodeproj -scheme CouchTour -configuration Debug -destination 'platform=macOS' build CODE_SIGNING_ALLOWED=NO
+
+      # Release (optimized) app-target builds type-check differently from Debug; without
+      # this gate Release-only errors in macos/CouchTour only surface in macos-release.yml.
+      - name: Build macOS app (Release, unsigned)
+        working-directory: macos
+        run: xcodebuild -project CouchTour.xcodeproj -scheme CouchTour -configuration Release -destination 'platform=macOS' build CODE_SIGNING_ALLOWED=NO
 
       # Ad-hoc signed ("Sign to Run Locally") because the test host / XCUITest runner
       # must be signed to launch; the unsigned build above stays as the plain compile gate.
