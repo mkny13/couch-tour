@@ -22,7 +22,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
 
@@ -40,6 +40,15 @@ jobs:
 
       - name: Run unit tests (including Compose UI suites)
         run: JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./gradlew testDebugUnitTest
+
+      # Beta and prod APKs are only otherwise assembled post-merge in build-debug-apk.yml, so a
+      # broken beta icon/manifest placeholder or packaging error would first surface at release.
+      # Separate invocations so each -P flag is evaluated on its own, as in the release workflow.
+      - name: Assemble beta APK (-PsideInstall=true)
+        run: JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./gradlew assembleDebug -PsideInstall=true
+
+      - name: Assemble prod APK (-PsyncProd=true)
+        run: JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./gradlew assembleDebug -PsyncProd=true
 
       # The HTML report is the useful artifact on a failure; Gradle's console output only
       # names the failing test, not the assertion.
