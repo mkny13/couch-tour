@@ -398,13 +398,17 @@ struct ExpandedNowPlayingView: View {
                                 .padding(.bottom, 4)
 
                             HStack(spacing: 12) {
-                                Text(trackTitle)
-                                    .font(.system(size: 44, weight: .medium))
-                                    .foregroundStyle(colors.textPrimary)
+                                MarqueeText(
+                                    text: trackTitle,
+                                    font: .system(size: 44, weight: .medium),
+                                    foregroundColor: colors.textPrimary
+                                )
+                                .accessibilityIdentifier(AXIdentifiers.playerExpandedTrackTitle)
 
                                 // The codec of the stream actually playing, MP3 included (#1079).
                                 if player.currentTrack != nil {
                                     StatusPill.codec(isFlac: player.playsFlac(player.currentTrack))
+                                        .fixedSize()
                                         .accessibilityElement(children: .combine)
                                         .accessibilityIdentifier(AXIdentifiers.playerExpandedCodec)
                                 }

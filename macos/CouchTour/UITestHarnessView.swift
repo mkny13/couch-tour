@@ -195,6 +195,17 @@ private struct ExternalRailHarnessView: View {
                         player.play(detail: ShowDetail(summary: ShowSummary(artist: artist, date: "1998-12-31"),
                                                        tracks: [track]))
                     }
+                    Button("Play long-title fixture") {
+                        let artist = ArtistRef(backend: .phishin, id: "phish", name: "Phish")
+                        let track = PlayableTrack(
+                            id: "456",
+                            title: "s2t02 Brick Fields - Sweet Little Sixteen (Live at The Capitol Theatre, 1971)",
+                            durationMs: 120_000,
+                            url: UITestAudioFixture.nativeURL
+                        )
+                        player.play(detail: ShowDetail(summary: ShowSummary(artist: artist, date: "1998-12-31"),
+                                                       tracks: [track]))
+                    }
                 }
                 ExternalSourceView(ref: ref, initialTitle: "External fixture", loadSource: { ref in
                     switch ref {
