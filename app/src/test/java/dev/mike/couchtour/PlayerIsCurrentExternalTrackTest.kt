@@ -25,4 +25,13 @@ class PlayerIsCurrentExternalTrackTest {
     fun nothingLoadedMatchesNothing() {
         assertFalse(PlayerState().isCurrentExternalTrack(key, "m3u:abc123/2"))
     }
+
+    @Test
+    fun matchesMultiSetArchiveTrackByQueueKeyAndTrackId() {
+        val archiveKey = "archive:mistletapes2026"
+        val state = PlayerState(queueKey = archiveKey, trackId = "archive:mistletapes2026/s2t04.mp3")
+        assertTrue(state.isCurrentExternalTrack(archiveKey, "archive:mistletapes2026/s2t04.mp3"))
+        assertFalse(state.isCurrentExternalTrack(archiveKey, "archive:mistletapes2026/s1t01.mp3"))
+        assertFalse(state.isCurrentExternalTrack("archive:other", "archive:mistletapes2026/s2t04.mp3"))
+    }
 }

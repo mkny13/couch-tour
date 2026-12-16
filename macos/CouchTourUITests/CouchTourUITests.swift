@@ -238,6 +238,36 @@ final class CouchTourUITests: XCTestCase {
         }
     }
 
+    func testExternalSourceHighlightsPlayingTrack() {
+        for (source, secondIndex, secondTrack) in [("archive", 3, "Set two closer"), ("m3u", 1, "Second M3U track")] {
+            app.terminate()
+            app.launchEnvironment["COUCHTOUR_UI_TEST_SCREEN"] = "external_rail"
+            app.launchEnvironment["COUCHTOUR_UI_TEST_SOURCE"] = source
+            app.launch()
+
+            let rail = app.descendants(matching: .any)["player.rail"].firstMatch
+            let play = app.buttons["externalsource.play"]
+            XCTAssertTrue(play.waitForExistence(timeout: 10), "Play button missing for \(source)")
+            play.click()
+
+            XCTAssertTrue(rail.staticTexts["External fixture track"].waitForExistence(timeout: 10))
+            let firstRow = app.descendants(matching: .any)["externalsource.track.0"].firstMatch
+            XCTAssertTrue(firstRow.waitForExistence(timeout: 5), "\(source): row 0 missing")
+            XCTAssertTrue(firstRow.staticTexts["externalsource.track.playing"].waitForExistence(timeout: 5),
+                          "\(source): PLAYING tag should appear on track 0 after pressing Play")
+
+            let targetRow = app.descendants(matching: .any)["externalsource.track.\(secondIndex)"].firstMatch
+            XCTAssertTrue(targetRow.waitForExistence(timeout: 10), "\(source): row '\(secondTrack)' not found")
+            targetRow.click()
+
+            XCTAssertTrue(rail.staticTexts[secondTrack].waitForExistence(timeout: 10))
+            XCTAssertTrue(targetRow.staticTexts["externalsource.track.playing"].waitForExistence(timeout: 5),
+                          "\(source): PLAYING tag should move to '\(secondTrack)' after clicking it")
+            XCTAssertFalse(firstRow.staticTexts["externalsource.track.playing"].exists,
+                           "\(source): PLAYING tag should leave track 0")
+        }
+    }
+
     func testHomeShowsLoadingSpinnerUntilLoaded() {
         app.terminate()
         // setUp launches the UI-test harness, which has no Home; the spinner lives on the real

@@ -53,47 +53,41 @@ struct ExternalSourceView: View {
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
-                    List {
-                    header
-                    ForEach(trackGroups(tracks), id: \.setName) { group in
-                        if !group.setName.isEmpty {
-                            Text(group.setName)
-                                .font(.headline)
-                                .padding(.top, 8)
-                                .accessibilityIdentifier("\(AXIdentifiers.externalSourceSetHeader).\(group.setName)")
-                        }
-                        ForEach(group.tracks, id: \.position) { track in
-                            // Position, not id, identifies an entry here (the ForEach does the same).
-                            let isCurrent = player.queueKey == queueKey && player.currentTrack?.position == track.position
-                            Button { play(startingAt: track) } label: {
-                                HStack {
-                                    VStack(alignment: .leading, spacing: 1) {
-                                        Text(track.title)
-                                            .fontWeight(isCurrent ? .medium : .regular)
-                                            .foregroundStyle(isCurrent ? colors.accent : colors.textPrimary)
-                                        // Mixed-artist items (#1082) name the performer per track.
-                                        if let artist = track.artist, !artist.isEmpty {
-                                            Text(artist).font(.caption).foregroundStyle(.secondary)
-                                        }
-                                    }
-                                    if isCurrent && player.isPlaying {
-                                        Text("PLAYING")
-                                            .font(.system(size: 9, weight: .semibold))
-                                            .tracking(1.1)
-                                            .foregroundStyle(colors.accent)
-                                    }
-                                    Spacer()
-                                    if track.durationMs > 0 {
-                                        Text(fmt(track.durationMs)).font(.caption).foregroundStyle(.secondary)
-                                    }
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 0) {
+                            header
+                                .padding(.horizontal, 24)
+                                .padding(.top, 16)
+                                .padding(.bottom, 12)
+
+                            ForEach(trackGroups(tracks), id: \.setName) { group in
+                                if !group.setName.isEmpty {
+                                    Text(group.setName)
+                                        .font(.headline)
+                                        .padding(.horizontal, 24)
+                                        .padding(.top, 16)
+                                        .padding(.bottom, 6)
+                                        .accessibilityIdentifier("\(AXIdentifiers.externalSourceSetHeader).\(group.setName)")
                                 }
-                                .contentShape(Rectangle())
+                                ForEach(group.tracks, id: \.position) { track in
+                                    let isCurrent = isCurrentExternalTrack(
+                                        playerQueueKey: player.queueKey,
+                                        currentTrack: player.currentTrack,
+                                        queueKey: queueKey,
+                                        track: track
+                                    )
+                                    ExternalTrackRow(
+                                        track: track,
+                                        isCurrent: isCurrent,
+                                        isPlaying: isCurrent && player.isPlaying,
+                                        onTap: { play(startingAt: track) }
+                                    )
+                                    .padding(.horizontal, 24)
+                                }
                             }
-                            .buttonStyle(.plain)
-                            .listRowBackground(isCurrent ? colors.accent.opacity(colors.isDark ? 0.28 : 0.12) : nil)
+                            .padding(.bottom, 24)
                         }
                     }
-                }
                 }
             }
         }
@@ -162,5 +156,67 @@ struct ExternalSourceView: View {
         let detail = externalSourceShowDetail(ref, title: title, tracks: tracks)
         let index = track.flatMap { t in tracks.firstIndex { $0.position == t.position } } ?? 0
         player.play(detail: detail, startIndex: index)
+    }
+}
+
+private struct ExternalTrackRow: View {
+    let track: PlayableTrack
+    let isCurrent: Bool
+    let isPlaying: Bool
+    let onTap: () -> Void
+
+    @Environment(\.ledgerColors) private var colors
+
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(track.title)
+                    .fontWeight(isCurrent ? .medium : .regular)
+                    .foregroundStyle(isCurrent ? colors.accent : colors.textPrimary)
+                // Mixed-artist items (#1082) name the performer per track.
+                if let artist = track.artist, !artist.isEmpty {
+                    Text(artist)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            if isPlaying {
+                Text("PLAYING")
+                    .font(.system(size: 9, weight: .semibold))
+                    .tracking(1.1)
+                    .foregroundStyle(colors.accent)
+                    .accessibilityIdentifier(AXIdentifiers.externalSourceTrackPlaying)
+            }
+            Spacer()
+            if track.durationMs > 0 {
+                Text(fmt(track.durationMs))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.vertical, 8)
+        .padding(.horizontal, isCurrent ? 10 : 0)
+        .contentShape(Rectangle())
+        .background(
+            Group {
+                if isCurrent {
+                    ZStack(alignment: .leading) {
+                        colors.accent.opacity(colors.isDark ? 0.28 : 0.12)
+                        Rectangle()
+                            .fill(colors.accent)
+                            .frame(width: 3)
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 4))
+                } else {
+                    Color.clear
+                }
+            }
+        )
+        .overlay(alignment: .bottom) {
+            Divider().overlay(colors.divider)
+        }
+        .clickableRow(action: onTap)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("\(AXIdentifiers.externalSourceTrack).\(track.position)")
     }
 }

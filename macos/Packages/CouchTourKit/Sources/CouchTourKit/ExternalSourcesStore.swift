@@ -263,3 +263,15 @@ public func isExternalSourceQueueKey(_ key: String?) -> Bool {
     guard let key, let kind = parseQueueKey(key)?.kind else { return false }
     return kind == .archive || kind == .m3u
 }
+
+/// Whether `track` in an external-source view (`queueKey`) is the player's current track.
+/// Matches by `queueKey` and `position` (not `id`, since M3U entries can repeat a URL).
+public func isCurrentExternalTrack(
+    playerQueueKey: String?,
+    currentTrack: PlayableTrack?,
+    queueKey: String,
+    track: PlayableTrack
+) -> Bool {
+    guard let playerQueueKey, let currentTrack else { return false }
+    return playerQueueKey == queueKey && currentTrack.position == track.position
+}
