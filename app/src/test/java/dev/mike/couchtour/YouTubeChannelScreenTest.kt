@@ -315,9 +315,12 @@ class YouTubeChannelScreenTest {
         assertEquals(1, port.playlistsCalls)
 
         ui.compose.onNodeWithContentDescription("Refresh").performClick()
+        // Idle explicitly: a condition that short-circuits on the port counter never fetches
+        // semantics, so nothing drives the recomposition that relaunches the effects.
+        ui.compose.waitForIdle()
         ui.waitFor {
-            port.playlistsCalls == 2 &&
-                ui.compose.onNodeWithTag(A11yTags.youtubeChannelPlaylistRow("PLtest123")).fetchSemanticsNodeOrNull() != null
+            ui.compose.onNodeWithTag(A11yTags.youtubeChannelPlaylistRow("PLtest123")).fetchSemanticsNodeOrNull() != null &&
+                port.playlistsCalls == 2
         }
         assertEquals(2, port.playlistsCalls)
 
@@ -421,9 +424,12 @@ class YouTubeChannelScreenTest {
         assertEquals(1, port.playlistVideosCalls)
 
         ui.compose.onNodeWithContentDescription("Refresh").performClick()
+        // Idle explicitly: a condition that short-circuits on the port counter never fetches
+        // semantics, so nothing drives the recomposition that relaunches the effects.
+        ui.compose.waitForIdle()
         ui.waitFor {
-            port.playlistVideosCalls == 2 &&
-                ui.compose.onNodeWithText("Highlight 1").fetchSemanticsNodeOrNull() != null
+            ui.compose.onNodeWithText("Highlight 1").fetchSemanticsNodeOrNull() != null &&
+                port.playlistVideosCalls == 2
         }
         assertEquals(2, port.playlistVideosCalls)
 
