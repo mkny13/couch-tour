@@ -218,3 +218,76 @@ final class ExternalSourceFetchPolicyTests: XCTestCase {
         XCTAssertFalse(isExternalSourceQueueKey(nil))
     }
 }
+
+final class IsCurrentExternalTrackTests: XCTestCase {
+    func testMatchesMultiSetArchiveTrackByQueueKeyAndPosition() throws {
+        let json = """
+        {
+          "metadata": { "title": "Mistletapes 2026" },
+          "files": [
+            { "name": "s1t01.mp3", "title": "Opener" },
+            { "name": "s2t01.mp3", "title": "Set 2 Opener" },
+            { "name": "s2t04.mp3", "title": "s2t04 David Lowery - Merry Christmas Emily" }
+          ]
+        }
+        """
+        let queue = try parseArchiveMetadata(identifier: "mistletapes2026", data: Data(json.utf8))
+        let detail = externalSourceShowDetail(.archive("mistletapes2026"), title: queue.title, tracks: queue.tracks)
+        let playing = queue.tracks[2]
+
+        XCTAssertEqual(playing.setName, "Set 2")
+        XCTAssertEqual(playing.position, 2)
+        XCTAssertTrue(isCurrentExternalTrack(
+            playerQueueKey: detail.queueKey,
+            currentTrack: playing,
+            queueKey: ExternalSourcesStore.queueKey(for: .archive("mistletapes2026")),
+            track: queue.tracks[2]
+        ))
+        XCTAssertFalse(isCurrentExternalTrack(
+            playerQueueKey: detail.queueKey,
+            currentTrack: playing,
+            queueKey: ExternalSourcesStore.queueKey(for: .archive("mistletapes2026")),
+            track: queue.tracks[0]
+        ))
+        XCTAssertFalse(isCurrentExternalTrack(
+            playerQueueKey: "archive:other",
+            currentTrack: playing,
+            queueKey: ExternalSourcesStore.queueKey(for: .archive("mistletapes2026")),
+            track: queue.tracks[2]
+        ))
+        XCTAssertFalse(isCurrentExternalTrack(
+            playerQueueKey: nil,
+            currentTrack: nil,
+            queueKey: ExternalSourcesStore.queueKey(for: .archive("mistletapes2026")),
+            track: queue.tracks[2]
+        ))
+    }
+
+    func testMatchesDuplicateM3uUrlsByPositionAndSurvivesSkipFiller() {
+        let url = "https://example.com/list.m3u"
+        let result = parseM3u("""
+        #EXTM3U
+        #EXTINF:60,Tuning
+        https://example.com/dup.mp3
+        #EXTINF:120,Song Two
+        https://example.com/dup.mp3
+        """)
+        let queueKey = ExternalSourcesStore.queueKey(for: .m3u(url))
+        let filtered = filterPlaybackTracks(tracks: result.entries, startIndex: 0, skipFiller: true)
+        let playing = filtered.tracks[filtered.startIndex]
+
+        XCTAssertEqual(playing.title, "Song Two")
+        XCTAssertFalse(isCurrentExternalTrack(
+            playerQueueKey: queueKey,
+            currentTrack: playing,
+            queueKey: queueKey,
+            track: result.entries[0]
+        ))
+        XCTAssertTrue(isCurrentExternalTrack(
+            playerQueueKey: queueKey,
+            currentTrack: playing,
+            queueKey: queueKey,
+            track: result.entries[1]
+        ))
+    }
+}

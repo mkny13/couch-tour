@@ -238,6 +238,36 @@ final class CouchTourUITests: XCTestCase {
         }
     }
 
+    func testExternalSourceHighlightsPlayingTrack() {
+        for (source, secondIndex, secondTrack) in [("archive", 3, "Set two closer"), ("m3u", 1, "Second M3U track")] {
+            app.terminate()
+            app.launchEnvironment["COUCHTOUR_UI_TEST_SCREEN"] = "external_rail"
+            app.launchEnvironment["COUCHTOUR_UI_TEST_SOURCE"] = source
+            app.launch()
+
+            let rail = app.descendants(matching: .any)["player.rail"].firstMatch
+            let play = app.buttons["externalsource.play"]
+            XCTAssertTrue(play.waitForExistence(timeout: 10), "Play button missing for \(source)")
+            play.click()
+
+            XCTAssertTrue(rail.staticTexts["External fixture track"].waitForExistence(timeout: 10))
+            let firstRow = app.descendants(matching: .any)["externalsource.track.0"].firstMatch
+            XCTAssertTrue(firstRow.waitForExistence(timeout: 5), "\(source): row 0 missing")
+            XCTAssertTrue(firstRow.staticTexts["externalsource.track.playing"].waitForExistence(timeout: 5),
+                          "\(source): PLAYING tag should appear on track 0 after pressing Play")
+
+            let targetRow = app.descendants(matching: .any)["externalsource.track.\(secondIndex)"].firstMatch
+            XCTAssertTrue(targetRow.waitForExistence(timeout: 10), "\(source): row '\(secondTrack)' not found")
+            targetRow.click()
+
+            XCTAssertTrue(rail.staticTexts[secondTrack].waitForExistence(timeout: 10))
+            XCTAssertTrue(targetRow.staticTexts["externalsource.track.playing"].waitForExistence(timeout: 5),
+                          "\(source): PLAYING tag should move to '\(secondTrack)' after clicking it")
+            XCTAssertFalse(firstRow.staticTexts["externalsource.track.playing"].exists,
+                           "\(source): PLAYING tag should leave track 0")
+        }
+    }
+
     func testHomeShowsLoadingSpinnerUntilLoaded() {
         app.terminate()
         // setUp launches the UI-test harness, which has no Home; the spinner lives on the real
@@ -620,5 +650,25 @@ final class CouchTourUITests: XCTestCase {
             print("AXDUMP:\n\(app.debugDescription)")
             XCTFail("sets did not move side by side at wide width")
         }
+    }
+
+    func testPlayerRailLongTrackTitleExposesFullTitle() {
+        app.terminate()
+        app.launchEnvironment["COUCHTOUR_UI_TEST_SCREEN"] = "external_rail"
+        app.launch()
+
+        let longTitleButton = app.buttons["Play long-title fixture"]
+        XCTAssertTrue(longTitleButton.waitForExistence(timeout: 10))
+        longTitleButton.click()
+
+        let rail = app.descendants(matching: .any)["player.rail"].firstMatch
+        XCTAssertTrue(rail.waitForExistence(timeout: 10), "player.rail not found")
+
+        let expectedTitle = "s2t02 Brick Fields - Sweet Little Sixteen (Live at The Capitol Theatre, 1971)"
+        let trackTitle = rail.descendants(matching: .any)["player.rail.track_title"].firstMatch
+        XCTAssertTrue(trackTitle.waitForExistence(timeout: 10), "player.rail.track_title not found")
+        let exposedTitle = (trackTitle.value as? String).flatMap { $0.isEmpty ? nil : $0 } ?? trackTitle.label
+        XCTAssertEqual(exposedTitle, expectedTitle, "player.rail.track_title did not expose full title")
+        XCTAssertEqual(rail.frame.width, 392, accuracy: 1, "rail is \(rail.frame.width)pt wide, not 392pt")
     }
 }
