@@ -36,15 +36,10 @@ class TagShowsTest {
         server.enqueue(
             MockResponse().setBody(
                 """
-                {
-                  "tags": [
-                    {"slug": "sbd", "name": "SBD", "description": "Soundboard", "priority": 10, "shows_count": 50, "tracks_count": 0, "group": "Recording"},
-                    {"slug": "jamcharts", "name": "Jamcharts", "description": "Notable jams", "priority": 5, "shows_count": 0, "tracks_count": 400, "group": "Performance"}
-                  ],
-                  "total_entries": 2,
-                  "total_pages": 1,
-                  "current_page": 1
-                }
+                [
+                  {"slug": "sbd", "name": "SBD", "description": "Soundboard", "priority": 10, "shows_count": 50, "tracks_count": 0, "group": "Recording"},
+                  {"slug": "jamcharts", "name": "Jamcharts", "description": "Notable jams", "priority": 5, "shows_count": 0, "tracks_count": 400, "group": "Performance"}
+                ]
                 """.trimIndent()
             )
         )

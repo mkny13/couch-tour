@@ -42,12 +42,7 @@ object TagCatalog {
         mutex.withLock {
             if (loaded) return
             try {
-                val all = mutableListOf<TagInfo>()
-                val first = PhishInApi.tags(page = 1, perPage = 100)
-                all += first.tags
-                for (p in 2..first.totalPages) {
-                    all += PhishInApi.tags(page = p, perPage = 100).tags
-                }
+                val all = PhishInApi.tags()
                 _tags.value = all
                 slugByLowerName = all.associate { it.name.lowercase() to it.slug }
                 loaded = true
