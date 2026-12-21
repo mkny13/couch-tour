@@ -1127,13 +1127,51 @@ android::open_external() {
   android::tap "library.open-url" || { ANDROID_STEP_ERR="could not tap library.open-url"; return 1; }
   # Back closes the dialog on failure so later journeys still find the bottom bar.
   android::wait_for_tag "open-url.field" "$TIMEOUT" || { ANDROID_STEP_ERR="open-url.field not shown"; android::back; return 1; }
-  android::tap "open-url.field" || true
-  sleep 0.5
-  android::text "$url"
-  sleep 0.5
-  android::dump >/dev/null || true
+
+  # Enter the URL and verify the field actually received it (adb shell input text can drop
+  # characters if the IME is still animating open). Retry once if needed.
+  local entered=false attempt field_text=""
+  for attempt in 1 2; do
+    android::tap "open-url.field" || true
+    sleep 0.5
+    if [[ $attempt -gt 1 ]]; then
+      # Select-all + delete before retrying so partial text doesn't remain.
+      adb_cmd shell input keycombination 113 29 >/dev/null 2>&1 || true
+      adb_cmd shell input keyevent 67 >/dev/null 2>&1 || true
+      sleep 0.2
+    fi
+    android::text "$url"
+    sleep 0.5
+    android::dump >/dev/null || true
+    field_text="$(android::node_text "open-url.field")"
+    if [[ "$field_text" == *"$url"* ]]; then
+      entered=true
+      break
+    fi
+    smoke::log "open-url.field did not receive full URL on attempt $attempt (got: '$field_text'); retrying..."
+  done
+  if [[ "$entered" != "true" ]]; then
+    ANDROID_STEP_ERR="open-url.field did not receive URL (got: '$field_text')"
+    android::back; android::back
+    return 1
+  fi
+
   android::tap "open-url.confirm" || { ANDROID_STEP_ERR="could not tap open-url.confirm"; android::back; android::back; return 1; }
-  android::wait_for_tag "external.play" "$TIMEOUT" || { ANDROID_STEP_ERR="external.play not shown after opening the fixture URL"; return 1; }
+  if ! android::wait_for_tag "external.play" "$TIMEOUT"; then
+    android::dump >/dev/null || true
+    if [[ "$(android::count "open-url.error")" -gt 0 ]]; then
+      ANDROID_STEP_ERR="open-url.error shown: $(android::node_text "open-url.error")"
+      android::back; android::back
+    elif [[ "$(android::count "open-url.field")" -gt 0 ]]; then
+      ANDROID_STEP_ERR="open-url dialog still open after tapping open-url.confirm (field='$(android::node_text "open-url.field")')"
+      android::back; android::back
+    elif [[ "$(android::count "external.error")" -gt 0 ]]; then
+      ANDROID_STEP_ERR="external.error shown: $(android::node_text "external.error")"
+    else
+      ANDROID_STEP_ERR="external.play not shown after opening the fixture URL"
+    fi
+    return 1
+  fi
 }
 
 android::play_external() {

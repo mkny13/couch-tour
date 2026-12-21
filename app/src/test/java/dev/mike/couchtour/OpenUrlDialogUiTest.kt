@@ -1,8 +1,10 @@
 package dev.mike.couchtour
 
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Before
@@ -59,5 +61,16 @@ class OpenUrlDialogUiTest {
         assertEquals(ExternalSourceRef.Archive(ExternalServers.ARCHIVE_ID), opened)
         assertEquals(0, ui.compose.onAllNodesWithTag(A11yTags.OPEN_URL_ERROR).fetchSemanticsNodes().size)
         assertEquals(ExternalSourceRef.M3u(ExternalServers.M3U_URL), parseExternalSourceUrl(ExternalServers.M3U_URL))
+    }
+
+    @Test
+    fun `open url field requests focus on open and accepts typed archive url`() {
+        var opened: ExternalSourceRef? = null
+        ui.setScreen { OpenUrlContent(onDismiss = {}, onOpen = { opened = it }) }
+        ui.compose.onNodeWithTag(A11yTags.OPEN_URL_FIELD).assertIsFocused()
+        ui.compose.onNodeWithTag(A11yTags.OPEN_URL_FIELD).performTextInput("https://archive.org/details/${ExternalServers.ARCHIVE_ID}")
+        ui.compose.onNodeWithTag(A11yTags.OPEN_URL_CONFIRM).performClick()
+        assertEquals(ExternalSourceRef.Archive(ExternalServers.ARCHIVE_ID), opened)
+        assertEquals(0, ui.compose.onAllNodesWithTag(A11yTags.OPEN_URL_ERROR).fetchSemanticsNodes().size)
     }
 }

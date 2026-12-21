@@ -593,6 +593,153 @@ check "n4: mac runner not invoked" bash -c "[[ ! -s '$TMP/n4/calls.mac' ]]"
 check "n4: pkill quits launched app on exit" test "$(grep -c -- '-x Couch Tour Beta' "$TMP/n4/calls.pkill" 2>/dev/null || echo 0)" -ge 2
 check "n4: report names readiness timeout" grep -q "Couch Tour Beta window not ready" "$TMP/n4/out/$TAG.md"
 
+# ==============================================================================
+# (o) android::open_external URL verification, retry, and error diagnostics (#1144)
+# ==============================================================================
+check "o1: open-url-plays-external retries text input when open-url.field drops chars and passes" bash -c '
+  mkdir -p "'"$TMP"'/o1"
+  touch "'"$TMP"'/o1/fake.apk"
+  echo "home" > "'"$TMP"'/o1/state"
+  echo "0" > "'"$TMP"'/o1/typed_count"
+  cat > "'"$TMP"'/o1/adb" << STUB_ADB
+#!/usr/bin/env bash
+state_file="'"$TMP"'/o1/state"
+typed_file="'"$TMP"'/o1/typed_count"
+case "\$*" in
+  devices*) printf "List of devices attached\nstub-emu\tdevice\n" ;;
+  *"install"*) echo "Success" ;;
+  *"shell pm list packages"*) echo "package:dev.mike.couchtour.beta" ;;
+  *"shell input tap 10 10"*) echo "library" > "\$state_file" ;;
+  *"shell input tap 20 20"*) echo "dialog" > "\$state_file" ;;
+  *"shell input text"*)
+    n=\$(cat "\$typed_file")
+    n=\$((n + 1))
+    echo "\$n" > "\$typed_file"
+    if [[ \$n -eq 1 ]]; then
+      echo "dialog_partial" > "\$state_file"
+    else
+      echo "dialog_full" > "\$state_file"
+    fi
+    ;;
+  *"shell input tap 40 40"*)
+    if [[ "\$(cat "\$state_file")" == "dialog_full" ]]; then
+      echo "external" > "\$state_file"
+    else
+      echo "dialog_error" > "\$state_file"
+    fi
+    ;;
+  *"shell input tap 50 50"*) echo "playing" > "\$state_file" ;;
+  *"exec-out cat /sdcard/cctv-ui.xml"*)
+    st=\$(cat "\$state_file")
+    case "\$st" in
+      home)
+        echo "<hierarchy><node resource-id=\"dev.mike.couchtour.beta:id/nav.library\" bounds=\"[0,0][20,20]\" /></hierarchy>" ;;
+      library)
+        echo "<hierarchy><node resource-id=\"dev.mike.couchtour.beta:id/library.open-url\" bounds=\"[10,10][30,30]\" /></hierarchy>" ;;
+      dialog)
+        echo "<hierarchy><node resource-id=\"dev.mike.couchtour.beta:id/open-url.field\" text=\"\" bounds=\"[20,20][40,40]\" /><node resource-id=\"dev.mike.couchtour.beta:id/open-url.confirm\" bounds=\"[30,30][50,50]\" /></hierarchy>" ;;
+      dialog_partial)
+        echo "<hierarchy><node resource-id=\"dev.mike.couchtour.beta:id/open-url.field\" text=\"tps://archive.org\" bounds=\"[20,20][40,40]\" /><node resource-id=\"dev.mike.couchtour.beta:id/open-url.confirm\" bounds=\"[30,30][50,50]\" /></hierarchy>" ;;
+      dialog_full)
+        echo "<hierarchy><node resource-id=\"dev.mike.couchtour.beta:id/open-url.field\" text=\"https://archive.org/details/stnickspicks2024.flac16\" bounds=\"[20,20][40,40]\" /><node resource-id=\"dev.mike.couchtour.beta:id/open-url.confirm\" bounds=\"[30,30][50,50]\" /></hierarchy>" ;;
+      dialog_error)
+        echo "<hierarchy><node resource-id=\"dev.mike.couchtour.beta:id/open-url.field\" text=\"tps://archive.org\" bounds=\"[20,20][40,40]\" /><node resource-id=\"dev.mike.couchtour.beta:id/open-url.error\" text=\"Invalid\" bounds=\"[20,40][40,60]\" /><node resource-id=\"dev.mike.couchtour.beta:id/open-url.confirm\" bounds=\"[30,30][50,50]\" /></hierarchy>" ;;
+      external)
+        echo "<hierarchy><node resource-id=\"dev.mike.couchtour.beta:id/external.play\" bounds=\"[40,40][60,60]\" /><node resource-id=\"dev.mike.couchtour.beta:id/external.track.0\" bounds=\"[0,60][100,80]\" /></hierarchy>" ;;
+      playing)
+        echo "<hierarchy><node resource-id=\"dev.mike.couchtour.beta:id/miniplayer.row\" bounds=\"[0,80][100,100]\" /></hierarchy>" ;;
+    esac
+    ;;
+  *) exit 0 ;;
+esac
+exit 0
+STUB_ADB
+  chmod +x "'"$TMP"'/o1/adb"
+  PATH="'"$TMP"'/o1:$PATH" \
+    "'"$DIR"'/run-android.sh" --serial stub-emu --apk "'"$TMP"'/o1/fake.apk" --journey open-url-plays-external --out "'"$TMP"'/o1/out.tsv" --timeout 2 >/dev/null 2>&1
+  grep -q "open-url-plays-external	PASS" "'"$TMP"'/o1/out.tsv" && test "$(cat "'"$TMP"'/o1/typed_count")" -eq 2
+'
+
+check "o2: open-url-plays-external reports external.error message when source fails to load" bash -c '
+  mkdir -p "'"$TMP"'/o2"
+  touch "'"$TMP"'/o2/fake.apk"
+  echo "home" > "'"$TMP"'/o2/state"
+  cat > "'"$TMP"'/o2/adb" << STUB_ADB
+#!/usr/bin/env bash
+state_file="'"$TMP"'/o2/state"
+case "\$*" in
+  devices*) printf "List of devices attached\nstub-emu\tdevice\n" ;;
+  *"install"*) echo "Success" ;;
+  *"shell pm list packages"*) echo "package:dev.mike.couchtour.beta" ;;
+  *"shell input tap 10 10"*) echo "library" > "\$state_file" ;;
+  *"shell input tap 20 20"*) echo "dialog" > "\$state_file" ;;
+  *"shell input text"*) echo "dialog_full" > "\$state_file" ;;
+  *"shell input tap 40 40"*) echo "external_err" > "\$state_file" ;;
+  *"exec-out cat /sdcard/cctv-ui.xml"*)
+    st=\$(cat "\$state_file")
+    case "\$st" in
+      home)
+        echo "<hierarchy><node resource-id=\"dev.mike.couchtour.beta:id/nav.library\" bounds=\"[0,0][20,20]\" /></hierarchy>" ;;
+      library)
+        echo "<hierarchy><node resource-id=\"dev.mike.couchtour.beta:id/library.open-url\" bounds=\"[10,10][30,30]\" /></hierarchy>" ;;
+      dialog)
+        echo "<hierarchy><node resource-id=\"dev.mike.couchtour.beta:id/open-url.field\" text=\"\" bounds=\"[20,20][40,40]\" /><node resource-id=\"dev.mike.couchtour.beta:id/open-url.confirm\" bounds=\"[30,30][50,50]\" /></hierarchy>" ;;
+      dialog_full)
+        echo "<hierarchy><node resource-id=\"dev.mike.couchtour.beta:id/open-url.field\" text=\"https://archive.org/details/stnickspicks2024.flac16\" bounds=\"[20,20][40,40]\" /><node resource-id=\"dev.mike.couchtour.beta:id/open-url.confirm\" bounds=\"[30,30][50,50]\" /></hierarchy>" ;;
+      external_err)
+        echo "<hierarchy><node resource-id=\"dev.mike.couchtour.beta:id/external.error\" text=\"HTTP 503\" bounds=\"[10,10][90,30]\" /></hierarchy>" ;;
+    esac
+    ;;
+  *) exit 0 ;;
+esac
+exit 0
+STUB_ADB
+  chmod +x "'"$TMP"'/o2/adb"
+  PATH="'"$TMP"'/o2:$PATH" \
+    "'"$DIR"'/run-android.sh" --serial stub-emu --apk "'"$TMP"'/o2/fake.apk" --journey open-url-plays-external --out "'"$TMP"'/o2/out.tsv" --timeout 1 >/dev/null 2>&1
+  grep -q "open-url-plays-external	FAIL	external.error shown: HTTP 503" "'"$TMP"'/o2/out.tsv"
+'
+
+check "o3: open-url-plays-external reports open-url.error when dialog shows inline error" bash -c '
+  mkdir -p "'"$TMP"'/o3"
+  touch "'"$TMP"'/o3/fake.apk"
+  echo "home" > "'"$TMP"'/o3/state"
+  cat > "'"$TMP"'/o3/adb" << STUB_ADB
+#!/usr/bin/env bash
+state_file="'"$TMP"'/o3/state"
+case "\$*" in
+  devices*) printf "List of devices attached\nstub-emu\tdevice\n" ;;
+  *"install"*) echo "Success" ;;
+  *"shell pm list packages"*) echo "package:dev.mike.couchtour.beta" ;;
+  *"shell input tap 10 10"*) echo "library" > "\$state_file" ;;
+  *"shell input tap 20 20"*) echo "dialog" > "\$state_file" ;;
+  *"shell input text"*) echo "dialog_full" > "\$state_file" ;;
+  *"shell input tap 40 40"*) echo "dialog_error" > "\$state_file" ;;
+  *"exec-out cat /sdcard/cctv-ui.xml"*)
+    st=\$(cat "\$state_file")
+    case "\$st" in
+      home)
+        echo "<hierarchy><node resource-id=\"dev.mike.couchtour.beta:id/nav.library\" bounds=\"[0,0][20,20]\" /></hierarchy>" ;;
+      library)
+        echo "<hierarchy><node resource-id=\"dev.mike.couchtour.beta:id/library.open-url\" bounds=\"[10,10][30,30]\" /></hierarchy>" ;;
+      dialog)
+        echo "<hierarchy><node resource-id=\"dev.mike.couchtour.beta:id/open-url.field\" text=\"\" bounds=\"[20,20][40,40]\" /><node resource-id=\"dev.mike.couchtour.beta:id/open-url.confirm\" bounds=\"[30,30][50,50]\" /></hierarchy>" ;;
+      dialog_full)
+        echo "<hierarchy><node resource-id=\"dev.mike.couchtour.beta:id/open-url.field\" text=\"https://archive.org/details/stnickspicks2024.flac16\" bounds=\"[20,20][40,40]\" /><node resource-id=\"dev.mike.couchtour.beta:id/open-url.confirm\" bounds=\"[30,30][50,50]\" /></hierarchy>" ;;
+      dialog_error)
+        echo "<hierarchy><node resource-id=\"dev.mike.couchtour.beta:id/open-url.field\" text=\"https://archive.org/details/stnickspicks2024.flac16\" bounds=\"[20,20][40,40]\" /><node resource-id=\"dev.mike.couchtour.beta:id/open-url.error\" text=\"Bad URL\" bounds=\"[20,40][40,60]\" /><node resource-id=\"dev.mike.couchtour.beta:id/open-url.confirm\" bounds=\"[30,30][50,50]\" /></hierarchy>" ;;
+    esac
+    ;;
+  *) exit 0 ;;
+esac
+exit 0
+STUB_ADB
+  chmod +x "'"$TMP"'/o3/adb"
+  PATH="'"$TMP"'/o3:$PATH" \
+    "'"$DIR"'/run-android.sh" --serial stub-emu --apk "'"$TMP"'/o3/fake.apk" --journey open-url-plays-external --out "'"$TMP"'/o3/out.tsv" --timeout 1 >/dev/null 2>&1
+  grep -q "open-url-plays-external	FAIL	open-url.error shown: Bad URL" "'"$TMP"'/o3/out.tsv"
+'
+
 # --help lists the new flags
 help="$("$DIR/run-smoke.sh" --help)"
 for flag in --allow-focus --apk --serial --avd --build-apk; do
