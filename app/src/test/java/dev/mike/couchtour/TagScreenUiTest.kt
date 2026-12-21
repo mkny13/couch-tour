@@ -30,13 +30,10 @@ class TagScreenUiTest {
 
     private val servers = CatalogServers(
         phishIn = mapOf(
-            "/tags" to """{
-                "tags": [
-                    {"slug": "sbd", "name": "SBD", "description": "Soundboard recording", "priority": 10, "shows_count": 2, "tracks_count": 0, "group": "Recording"},
-                    {"slug": "jamcharts", "name": "Jamcharts", "description": "Notable jams", "priority": 5, "shows_count": 0, "tracks_count": 1, "group": "Performance"}
-                ],
-                "total_entries": 2, "total_pages": 1, "current_page": 1
-            }""",
+            "/tags" to """[
+                {"slug": "sbd", "name": "SBD", "description": "Soundboard recording", "priority": 10, "shows_count": 2, "tracks_count": 0, "group": "Recording"},
+                {"slug": "jamcharts", "name": "Jamcharts", "description": "Notable jams", "priority": 5, "shows_count": 0, "tracks_count": 1, "group": "Performance"}
+            ]""",
             "/years" to """[{"period":"1997","shows_count":1,"shows_with_audio_count":1}]""",
             "/shows/1997-11-22" to """{
                 "date": "1997-11-22",

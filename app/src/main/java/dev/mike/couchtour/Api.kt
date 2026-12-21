@@ -190,14 +190,6 @@ internal data class TracksPage(
 )
 
 @Serializable
-internal data class TagsPage(
-    val tags: List<TagInfo> = emptyList(),
-    @SerialName("total_entries") val totalEntries: Int = 0,
-    @SerialName("total_pages") val totalPages: Int = 1,
-    @SerialName("current_page") val currentPage: Int = 1,
-)
-
-@Serializable
 internal data class PlaylistsPage(
     val playlists: List<Playlist> = emptyList(),
     @SerialName("total_entries") val totalEntries: Int = 0,
@@ -305,12 +297,9 @@ object PhishInApi {
         return json.decodeFromString<ShowsPage>(get(url)).shows
     }
 
-    internal suspend fun tags(page: Int = 1, perPage: Int = 100): TagsPage {
-        val url = path("tags")
-            .addQueryParameter("page", page.toString())
-            .addQueryParameter("per_page", perPage.toString())
-            .build()
-        return json.decodeFromString<TagsPage>(get(url))
+    internal suspend fun tags(): List<TagInfo> {
+        val url = path("tags").build()
+        return json.decodeFromString<List<TagInfo>>(get(url))
     }
 
     internal suspend fun showsForTag(tagSlug: String, page: Int = 1, perPage: Int = 50): ShowsPage {
