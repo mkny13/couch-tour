@@ -127,7 +127,15 @@ class PlaybackService : MediaLibraryService() {
     private var localPlayer: ExoPlayer? = null
     private var castPlayer: RemoteCastPlayer? = null
     private var handoff: Handoff? = null
+    private var resumeProtection: ResumeProtection? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    private data class ResumeProtection(
+        val queueKey: String,
+        val targetIndex: Int,
+        val targetPositionMs: Long,
+        var protecting: Boolean = true,
+    )
 
     // Volume leveling (#267). The processor sits in the local player's render pipeline —
     // one instance for the service's lifetime, so its gain state survives track changes
@@ -370,6 +378,13 @@ class PlaybackService : MediaLibraryService() {
         }
 
         override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
+            val state = session?.player?.playbackState
+            if ((state == Player.STATE_READY || state == Player.STATE_ENDED) &&
+                (reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK ||
+                    reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
+            ) {
+                resumeProtection?.protecting = false
+            }
             val trackId = item?.mediaMetadata?.extras?.getString(Keys.TRACK_ID) ?: item?.mediaId
             if (currentTrackId != trackId) {
                 if (wasPlaying && currentTrackId != null) {
@@ -409,6 +424,13 @@ class PlaybackService : MediaLibraryService() {
                 "playWhenReady" to session?.player?.playWhenReady
             )
             if (state == Player.STATE_READY || state == Player.STATE_ENDED) {
+                val player = session?.player
+                val protection = resumeProtection
+                if (player != null && protection != null && protection.protecting &&
+                    hasReachedResumeTarget(player, protection, stateOverride = state)
+                ) {
+                    protection.protecting = false
+                }
                 saveNow(enqueuePrefetch = state == Player.STATE_ENDED)
                 SyncSession.requestDebouncedPush(progressDao())
             }
@@ -541,19 +563,21 @@ class PlaybackService : MediaLibraryService() {
         val requestedIdx = extras.getInt(Keys.START_INDEX, -1)
         val requestedPos = extras.getLong(Keys.START_POSITION_MS, 0L)
 
-        // Protect against initial preparation/transition replacing the requested resume target:
-        // 1) If the player is on a track before the target track, retain the target index.
-        val trackIndex = if (isResume && requestedIdx >= 0 && player.currentMediaItemIndex < requestedIdx) {
-            requestedIdx
-        } else {
-            player.currentMediaItemIndex
+        val protection = resumeProtection?.takeIf { it.queueKey == key }
+        if (protection == null && resumeProtection != null) {
+            resumeProtection = null
+        }
+        if (protection != null && protection.protecting && hasReachedResumeTarget(player, protection)) {
+            protection.protecting = false
         }
 
-        // 2) If the player has not yet advanced past the requested start timestamp, retain the requested position.
-        val positionMs = if (isResume && requestedPos > 0L && trackIndex == requestedIdx && player.currentPosition < requestedPos) {
-            requestedPos
+        // Protect against initial preparation/transition replacing the requested resume target,
+        // keeping target index and position together as a pair until the target is reached or
+        // the user seeks/changes track (#1155).
+        val (trackIndex, positionMs) = if (protection != null && protection.protecting) {
+            protection.targetIndex to protection.targetPositionMs
         } else {
-            player.currentPosition.coerceAtLeast(0)
+            player.currentMediaItemIndex to player.currentPosition.coerceAtLeast(0)
         }
 
         // A queue restored paused and not moved has nothing new to record. Stamping it with the
@@ -678,9 +702,43 @@ class PlaybackService : MediaLibraryService() {
             val tapped = mediaItems.singleOrNull()
                 ?.takeIf { it.localConfiguration == null }
                 ?.let { AutoTrackId.parse(it.mediaId) }
-                ?: return super.onSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs)
-            return scope.futureOf { autoQueue(tapped) }
+                ?: run {
+                    armResumeProtectionIfNeeded(mediaItems, startIndex, startPositionMs)
+                    return super.onSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs)
+                }
+            return scope.futureOf {
+                autoQueue(tapped).also { result ->
+                    armResumeProtectionIfNeeded(result.mediaItems, result.startIndex, result.startPositionMs)
+                }
+            }
         }
+    }
+
+    private fun armResumeProtectionIfNeeded(items: List<MediaItem>, startIndex: Int, startPositionMs: Long) {
+        val extras = items.firstOrNull()?.mediaMetadata?.extras
+        val isResume = extras?.getBoolean(Keys.IS_RESUME, false) == true
+        val key = extras?.getString(Keys.QUEUE_KEY)
+        resumeProtection = if (isResume && key != null && startIndex >= 0) {
+            ResumeProtection(key, startIndex, startPositionMs.coerceAtLeast(0L))
+        } else {
+            null
+        }
+    }
+
+    private fun hasReachedResumeTarget(
+        player: Player,
+        protection: ResumeProtection,
+        stateOverride: Int? = null,
+    ): Boolean {
+        val idx = player.currentMediaItemIndex
+        val pos = player.currentPosition.coerceAtLeast(0L)
+        val pastTarget = idx > protection.targetIndex ||
+            (idx == protection.targetIndex && pos > protection.targetPositionMs)
+        val atOrPastTarget = idx > protection.targetIndex ||
+            (idx == protection.targetIndex && pos >= protection.targetPositionMs)
+        val state = stateOverride ?: player.playbackState
+        val isReadyOrEnded = state == Player.STATE_READY || state == Player.STATE_ENDED
+        return pastTarget || (isReadyOrEnded && atOrPastTarget)
     }
 
     /** [childrenFor], with playable tracks re-keyed so a tap can be traced back to its queue. */
