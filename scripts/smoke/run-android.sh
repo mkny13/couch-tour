@@ -417,7 +417,18 @@ trap cleanup EXIT
 # -----------------------------------------------------------------------------
 # Dump & Node Query Layer Helpers
 # -----------------------------------------------------------------------------
+# Dumps the screen, first closing the "Update available" dialog a beta shows once a newer release
+# exists. It opens whenever the update check returns, and hides everything behind it from the dump.
 android::dump() {
+  android::dump_once || return 1
+  if grep -q 'text="Skip this version"' "$CURRENT_DUMP_FILE" && android::tap "Dismiss"; then
+    smoke::log "Dismissed the 'Update available' dialog"
+    sleep 0.5
+    android::dump_once
+  fi
+}
+
+android::dump_once() {
   local retries=1
   local attempt=0
   local success=false

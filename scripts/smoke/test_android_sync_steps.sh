@@ -32,6 +32,12 @@ case "$1" in
   exec-out)
     screen="$(cat "$S/screen")"
     echo "<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy rotation=\"0\">"
+    # The dialog's window hides the app's own nodes, as on a device.
+    if [[ -e "$S/update" ]]; then
+      echo '<node text="Skip this version" resource-id="" class="android.widget.TextView" content-desc="" bounds="[300,1500][600,1600]" />'
+      echo '<node text="Dismiss" resource-id="" class="android.widget.TextView" content-desc="" bounds="[700,1500][900,1600]" />'
+      echo "</hierarchy>"; exit 0
+    fi
     node nav.home "[50,2186][200,2300]"
     node nav.settings "[850,2186][1000,2300]"
     if [[ "$screen" == home ]]; then
@@ -80,7 +86,9 @@ case "$1" in
             echo "text $4" >> "$S/log" ;;
           tap)
             screen="$(cat "$S/screen")"; xy="$4,$5"
-            if [[ "$xy" == 125,2243 ]]; then echo home > "$S/screen"; echo "tap nav.home" >> "$S/log"
+            if [[ -e "$S/update" ]]; then
+              if [[ "$xy" == 800,1550 ]]; then rm -f "$S/update"; echo "tap Dismiss" >> "$S/log"; fi
+            elif [[ "$xy" == 125,2243 ]]; then echo home > "$S/screen"; echo "tap nav.home" >> "$S/log"
             elif [[ "$xy" == 925,2243 && "$screen" == sync ]]; then echo "tap nav.settings (no-op)" >> "$S/log"
             elif [[ "$xy" == 925,2243 ]]; then echo settings > "$S/screen"; echo "tap nav.settings" >> "$S/log"
             elif [[ "$screen" == settings && ( "$xy" == 375,730 || "$xy" == 900,730 ) ]]; then
@@ -169,6 +177,7 @@ pair_step() {
   rm -f "$TMP/state/"*; echo "${START_SCREEN:-home}" > "$TMP/state/screen"; : > "$TMP/state/log"
   [[ "$paired" == yes ]] && : > "$TMP/state/paired"
   [[ "$fail_join" == yes ]] && : > "$TMP/state/fail_join"
+  [[ -n "${UPDATE_DIALOG:-}" ]] && : > "$TMP/state/update"
   PATH="$TMP/bin:$PATH" STUB_STATE="$TMP/state" STUB_KEY=moe CCTV_SMOKE_SERIAL=stub \
     CCTV_SMOKE_PAIR_CODE="$code" \
     "$DIR/run-android.sh" --timeout 2 --sync-step "$syncstep" >/dev/null 2>"$TMP/$name.err"
@@ -199,6 +208,9 @@ check "pair-confirm (paired): exit 0" test "$RC" = 0
 # pair-join leaves the app on the Sync screen, where nav.settings is a no-op.
 START_SCREEN=sync pair_step confirm_on_sync pair-confirm "" yes
 check "pair-confirm (already on the Sync screen): exit 0" test "$RC" = 0
+
+UPDATE_DIALOG=1 pair_step confirm_update pair-confirm "" yes
+check "'Update available' dialog: dismissed, then the step runs" bash -c "test $RC = 0 && grep -qx 'tap Dismiss' '$TMP/state/log'"
 
 pair_step confirm_fail pair-confirm "" no
 check "pair-confirm (unpaired timeout): exit 3" test "$RC" = 3

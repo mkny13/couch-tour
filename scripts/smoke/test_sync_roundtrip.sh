@@ -123,6 +123,7 @@ check "pre-nohold: removal never ran" bash -c "! grep -qx 'mac favorite-remove' 
 # 6. Preflight failure: exit 2, later directions SKIP, teardown still runs.
 run preflight STUB_PREFLIGHT_mac=1
 check "preflight: exit 2" test "$RC" = 2
+check "preflight: says why the runner refused" grep -q "'profile-open': mac not ready" "$TMP/preflight.err"
 check "preflight: nothing was paired, so nothing is reset" reset_not_called
 check "preflight: no PASS lines" test "$(grep -c "	PASS	" "$TMP/preflight.tsv")" = 0
 

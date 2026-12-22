@@ -78,10 +78,10 @@ step_status() {
   esac
 }
 
-# The control the last step found missing, as ": <control>" (empty if it named none), so a SKIP row
+# What the last step said stopped it, as ": <reason>" (empty if it gave none), so a SKIP row
 # says why. A file, because step runs in a subshell.
 WHY_FILE="$(mktemp)"
-note_why() { sed -n 's/.*sync step unavailable: /: /p' "$1" | tail -n1 > "$WHY_FILE"; }
+note_why() { sed -nE 's/.*sync step unavailable: /: /p; s/^ERROR: /: /p' "$1" | tail -n1 > "$WHY_FILE"; }
 why() { cat "$WHY_FILE"; }
 
 # step <mac|android> <step> -> echoes OK | TIMEOUT | UNAVAILABLE | ABORT (runner exit 2) | ERROR.
@@ -113,7 +113,7 @@ pair_clients() {
   note_why "$errfile"; rm -f "$errfile"
   r="$(step_status "$rc")"
   if [[ "$r" == ABORT ]]; then
-    ABORT="mac runner failed preflight during sync step 'pair-start'"
+    ABORT="mac runner failed preflight during sync step 'pair-start'$(why)"
     return 0
   fi
   if [[ "$r" != OK ]]; then
@@ -130,7 +130,7 @@ pair_clients() {
 
   r="$(CCTV_SMOKE_PAIR_CODE="$code" step android pair-join)"
   if [[ "$r" == ABORT ]]; then
-    ABORT="android runner failed preflight during sync step 'pair-join'"
+    ABORT="android runner failed preflight during sync step 'pair-join'$(why)"
     return 0
   fi
   if [[ "$r" != OK ]]; then
@@ -141,7 +141,7 @@ pair_clients() {
   for plat in mac android; do
     r="$(step "$plat" pair-confirm)"
     if [[ "$r" == ABORT ]]; then
-      ABORT="$plat runner failed preflight during sync step 'pair-confirm'"
+      ABORT="$plat runner failed preflight during sync step 'pair-confirm'$(why)"
       return 0
     fi
     if [[ "$r" != OK ]]; then
@@ -169,11 +169,11 @@ direction() {
   for pre in $PRE; do
     pp="${pre%%:*}"; ps="${pre#*:}"
     r="$(step "$pp" "$ps")"
-    [[ "$r" != ABORT ]] || ABORT="$pp runner failed preflight during sync step '$ps'"
+    [[ "$r" != ABORT ]] || ABORT="$pp runner failed preflight during sync step '$ps'$(why)"
     [[ "$r" == OK ]] || { smoke::result sync "$id" SKIP "precondition $pp '$ps' not met ($r$(why)); starting state unknown"; return 0; }
   done
   r="$(step "$ap" "$as")"
-  [[ "$r" != ABORT ]] || ABORT="$ap runner failed preflight during sync step '$as'"
+  [[ "$r" != ABORT ]] || ABORT="$ap runner failed preflight during sync step '$as'$(why)"
   case "$r" in
     OK) ;;
     UNAVAILABLE) smoke::result sync "$id" SKIP "$ap $as: control or fixture unavailable (see $ap runner log)$(why)"; return 0 ;;
@@ -181,7 +181,7 @@ direction() {
     *) FAILED_IDS+=("$id"); smoke::result sync "$id" FAIL "$ap action '$as' did not complete ($r)"; return 0 ;;
   esac
   r="$(step "$bp" "$bs")"
-  [[ "$r" != ABORT ]] || ABORT="$bp runner failed preflight during sync step '$bs'"
+  [[ "$r" != ABORT ]] || ABORT="$bp runner failed preflight during sync step '$bs'$(why)"
   case "$r" in
     OK) smoke::result sync "$id" PASS "$ap '$as' observed on $bp via '$bs' within ${TIMEOUT}s" ;;
     TIMEOUT) FAILED_IDS+=("$id"); smoke::result sync "$id" FAIL "$bp '$bs' not satisfied within ${TIMEOUT}s of $ap '$as'" ;;
@@ -201,7 +201,7 @@ else
   r="$(step mac profile-open)"
   PROFILE_OPENED=true
   if [[ "$r" == ABORT ]]; then
-    ABORT="mac runner failed preflight during sync step 'profile-open'"
+    ABORT="mac runner failed preflight during sync step 'profile-open'$(why)"
   elif [[ "$r" != OK ]]; then
     PAIR_FAIL="not run: could not open the Mac beta's test profile ($r$(why))"
   else
