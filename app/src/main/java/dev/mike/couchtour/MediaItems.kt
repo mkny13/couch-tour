@@ -441,12 +441,13 @@ internal fun localPlaylistTrackItems(playlistId: String, name: String, resolved:
 internal fun externalTrackItems(queueKey: String, title: String, subtitle: String, tracks: List<PlayableTrack>): List<MediaItem> {
     val info = QueueInfo(queueKey, title, subtitle, art = null, artist = title, artistId = "")
     return tracks.map {
-        // Compilations put song, artist, date and venue in one title (#966); split it here as the
-        // list does, so Now Playing and scrobbles get the song and the gig instead of one long line.
+        // Compilations put song, artist, date and venue in one title (#966). The title itself stays
+        // whole because resume matches on it (externalResumeIndex); screens shorten it with
+        // displayTrackTitle.
         val parts = parseTitleParts(it.title)
         coreMediaItem(
             id = it.id,
-            title = parts?.song ?: it.title,
+            title = it.title,
             url = it.url,
             art = null,
             waveformUrl = it.waveformUrl,

@@ -1087,7 +1087,7 @@ internal fun MiniPlayer(state: PlayerState, vm: PlayerViewModel, nav: NavHostCon
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    text = state.trackTitle.ifEmpty { "Not Playing" },
+                    text = displayTrackTitle(state.trackTitle, state.queueKey).ifEmpty { "Not Playing" },
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Medium,
                     color = ledger.textPrimary,

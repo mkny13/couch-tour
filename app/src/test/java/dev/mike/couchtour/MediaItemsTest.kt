@@ -554,11 +554,14 @@ class MediaItemsTest {
     }
 
     @Test
-    fun `external compilation titles are split into song, artist and gig`() {
+    fun `external compilation titles give the artist and gig, and only the shown title is shortened`() {
         val title = "Little Drummer Boy - Jerry Joseph and the Jackmormons - 2025-12-27 - The Star Theater, Portland, OR"
         val tracks = listOf(PlayableTrack(id = "a", title = title, url = "https://x.test/a.mp3"))
         val meta = externalTrackItems("q", "Mistletapes 2026", "archive.org", tracks)[0].mediaMetadata
-        assertEquals("Little Drummer Boy", meta.title)
+        // Resume matches on the queued title, so it has to stay whole.
+        assertEquals(title, meta.title)
+        assertEquals("Little Drummer Boy", displayTrackTitle(title, "archive:mistletapes2026"))
+        assertEquals(title, displayTrackTitle(title, "show:1997-11-22"))
         assertEquals("Jerry Joseph and the Jackmormons", meta.extras?.getString(Keys.ARTIST_NAME))
         assertEquals("The Star Theater, Portland, OR · 2025-12-27", meta.extras?.getString(Keys.VENUE_NAME))
         // A show date, or an album starting with one, would link to an unrelated phish.in show.
