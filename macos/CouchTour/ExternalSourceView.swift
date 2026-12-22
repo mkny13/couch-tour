@@ -196,7 +196,8 @@ private struct ExternalTrackRow: View {
         }
         .padding(.vertical, 8)
         .padding(.horizontal, isCurrent ? 10 : 0)
-        .contentShape(Rectangle())
+        // No contentShape here: it made the HStack itself take clicks on the row's empty
+        // space, so they never reached the clickableRow button behind it (#1177, cf. #938).
         .background(
             Group {
                 if isCurrent {
