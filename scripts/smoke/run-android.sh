@@ -1564,7 +1564,13 @@ android_sync_step() {
     progress-clear) android_clear_progress ;;
     progress-ensure-absent)
       android::tap "nav.home" 2>/dev/null || true
-      if android::row_present "home.section.in-progress.row."; then android_clear_progress; fi
+      # One clear removes one row. sync-roundtrip.sh only pairs an emulator, so all of them are test rows.
+      local cleared=0
+      while android::row_present "home.section.in-progress.row." && ((cleared < 40)); do
+        android_clear_progress
+        cleared=$((cleared + 1))
+        sleep 1
+      done
       smoke::poll "$TIMEOUT" android::row_absent "home.section.in-progress.row." || exit "$SMOKE_STEP_TIMEOUT" ;;
     progress-present)
       android::tap "nav.home" 2>/dev/null || true

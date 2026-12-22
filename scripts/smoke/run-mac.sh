@@ -478,6 +478,8 @@ JXA
 # refuse with error -600 even though the process is gone (#1188), so a refused open is retried.
 mac::open_beta() {
   local attempt max=5 args=(-b "$BUNDLE_ID")
+  # The beta starts on empty throwaway data when given a profile (LaunchProfile.swift).
+  [[ -z "${MAC_OPEN_PROFILE:-}" ]] || args=(--env "COUCHTOUR_PROFILE=$MAC_OPEN_PROFILE" "${args[@]}")
   # Preserve focus by default in case the owner switched apps while Beta quit.
   [[ "$ALLOW_FOCUS" == "true" ]] || args=(-g "${args[@]}")
   for ((attempt = 1; attempt <= max; attempt++)); do
@@ -1549,8 +1551,26 @@ mac_like_toggle() {
   mac_like_rows >/dev/null
 }
 
+# Restarts the beta in the empty "smoke" profile. A beta too old to know profiles would open on the
+# owner's data, so it's told apart by the sidebar label only a profile shows.
+SMOKE_MAC_PROFILE="smoke"
+mac_profile_active() { [[ -n "$(mac::ax_query "sidebar.profile.$SMOKE_MAC_PROFILE" "$DEEP" "" first)" ]]; }
+
 mac_sync_step() {
   local step="$1" art="${CCTV_SMOKE_SYNC_ARTIST_MAC:-}"
+  case "$step" in
+    profile-open)
+      MAC_OPEN_PROFILE="$SMOKE_MAC_PROFILE"
+      mac::relaunch || mac_unavailable "the beta did not reopen in the test profile"
+      smoke::poll "$TIMEOUT" mac_profile_active || mac_unavailable "sidebar.profile.$SMOKE_MAC_PROFILE not shown (this beta has no test profile)"
+      exit 0 ;;
+    profile-close)
+      MAC_OPEN_PROFILE=""
+      mac::relaunch || mac_unavailable "the beta did not reopen on its own data"
+      exit 0 ;;
+  esac
+  # Every other step changes favorites, history or pairing, so never run one on the owner's data.
+  mac_profile_active || mac_unavailable "the beta is not in the test profile"
   # bash 3.2 (macOS) has no ;;& fall-through, so the shared favorite-step preamble lives here.
   case "$step" in
     favorite-*)
@@ -1560,7 +1580,9 @@ mac_sync_step() {
   case "$step" in
     favorite-add|favorite-remove) mac_toggle_favorite "$art" ;;
     favorite-ensure-absent)
-      # Known starting state: drop a leftover favorite so favorite-add can't toggle it off.
+      # Known starting state: drop a leftover favorite so favorite-add can't toggle it off. Android's
+      # own removal may still be on its way, and toggling after it lands would add the row back.
+      smoke::poll "$TIMEOUT" mac::row_absent "sidebar.favorites.row.$art" || true
       if mac::row_present "sidebar.favorites.row.$art"; then mac_toggle_favorite "$art"; fi
       smoke::poll "$TIMEOUT" mac::row_absent "sidebar.favorites.row.$art" || exit "$SMOKE_STEP_TIMEOUT" ;;
     favorite-present) smoke::poll "$TIMEOUT" mac::row_present "sidebar.favorites.row.$art" || exit "$SMOKE_STEP_TIMEOUT" ;;
@@ -1588,7 +1610,9 @@ mac_sync_step() {
     progress-clear) mac_clear_progress ;;
     progress-ensure-absent)
       mac::click "sidebar.nav.home" >/dev/null 2>&1 || true
-      if mac::row_present "home.in_progress.card"; then mac_clear_progress; fi
+      # The rows can only have come from Android, whose removals may still be on their way.
+      if smoke::poll "$TIMEOUT" mac::row_absent "home.in_progress.card"; then exit 0; fi
+      mac_clear_progress
       smoke::poll "$TIMEOUT" mac::row_absent "home.in_progress.card" || exit "$SMOKE_STEP_TIMEOUT" ;;
     progress-present)
       mac::click "sidebar.nav.home" >/dev/null 2>&1 || true

@@ -5,13 +5,13 @@
 # and mac->android for an M3U track like (#960).
 # Emits one result line per direction (platform "sync") in the lib.sh contract format.
 #
-# Usage: scripts/smoke/sync-roundtrip.sh [--tag <tag>] [--out <file>] [--timeout <s>] [--no-reset] [--serial <id>] [--avd <name>]
+# Usage: scripts/smoke/sync-roundtrip.sh [--tag <tag>] [--out <file>] [--timeout <s>] [--no-reset] [--serial <id>] [--avd <name>] [--allow-focus]
 #
-# Off by default: every direction SKIPs, and nothing is paired or reset, unless
-# CCTV_SMOKE_SYNC_ALLOW_OWNER_DATA=1, because the steps act on the Mac beta's real data.
-# Pairs both betas automatically against the staging group before running directions.
-# Teardown always runs scripts/smoke-sync-reset.sh --yes, even when a step fails,
-# so the group is left clean (which wipes pairings; the next run re-pairs automatically).
+# The Mac beta is restarted in an empty test profile first, so its real favorites, history and
+# pairing are never touched; every direction SKIPs if that beta has none. Android must be an emulator.
+# Pairs both betas automatically in a new staging group before running directions.
+# Teardown always runs, even when a step fails: it deletes that one group from staging
+# (other paired betas keep theirs) and reopens the Mac beta on its own data.
 #
 # Exit codes: 0 = ran (the result lines decide pass/fail), 1 = usage error,
 # 2 = a platform could not be driven or the staging reset failed.
@@ -26,7 +26,8 @@ RUN_MAC="${CCTV_SMOKE_RUN_MAC:-$SCRIPT_DIR/run-mac.sh}"
 RUN_ANDROID="${CCTV_SMOKE_RUN_ANDROID:-$SCRIPT_DIR/run-android.sh}"
 RESET="${CCTV_SMOKE_SYNC_RESET:-$SCRIPT_DIR/../smoke-sync-reset.sh}"
 
-TAG=""; OUT_FILE=""; TIMEOUT=30; DO_RESET=true
+TAG=""; OUT_FILE=""; TIMEOUT=30; DO_RESET=true; ALLOW_FOCUS=false
+PAIR_CODE=""; PROFILE_OPENED=false
 SERIAL="${CCTV_SMOKE_SERIAL:-}"; AVD="${CCTV_SMOKE_AVD:-}"
 
 while [[ $# -gt 0 ]]; do
@@ -37,7 +38,8 @@ while [[ $# -gt 0 ]]; do
     --no-reset) DO_RESET=false; shift ;;
     --serial) [[ -n "${2:-}" ]] || smoke::die 1 "--serial requires an id"; SERIAL="$2"; shift 2 ;;
     --avd) [[ -n "${2:-}" ]] || smoke::die 1 "--avd requires a name"; AVD="$2"; shift 2 ;;
-    -h|--help) sed -n '2,18p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --allow-focus) ALLOW_FOCUS=true; shift ;;
+    -h|--help) sed -n '2,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) smoke::die 1 "Unknown argument: $1" ;;
   esac
 done
@@ -49,10 +51,14 @@ PAIR_FAIL=""  # set to a reason when automatic pairing fails (directions SKIP, e
 teardown() {
   local rc=$?
   trap - EXIT
+  if [[ "$PROFILE_OPENED" == true && "$(step mac profile-close)" != OK ]]; then
+    echo "WARNING: the Mac beta could not be reopened on its own data; quit and reopen it" >&2
+  fi
   rm -f "$WHY_FILE"
-  if [[ "$DO_RESET" == true ]]; then
-    smoke::log "Teardown: resetting the staging sync group"
-    if ! "$RESET" --yes >&2; then
+  # No code means no group was created, so there is nothing of this run's on staging.
+  if [[ "$DO_RESET" == true && -n "$PAIR_CODE" ]]; then
+    smoke::log "Teardown: deleting this run's staging sync group"
+    if ! "$RESET" --pair-code="$PAIR_CODE" --yes >&2; then
       echo "ERROR: staging reset failed; the staging group may hold test rows" >&2
       [[ $rc -ne 0 ]] || rc=2
     fi
@@ -87,6 +93,8 @@ step() {
     runner="$RUN_ANDROID"
     [[ -z "$SERIAL" ]] || extra+=(--serial "$SERIAL")
     [[ -z "$AVD" ]] || extra+=(--avd "$AVD")
+  elif [[ "$ALLOW_FOCUS" == true ]]; then
+    extra+=(--allow-focus)
   fi
   errfile="$(mktemp)"
   "$runner" --tag "${TAG:-dev}" --timeout "$TIMEOUT" --sync-step "$name" ${extra[@]+"${extra[@]}"} >/dev/null 2>"$errfile" || rc=$?
@@ -97,9 +105,10 @@ step() {
 # pair_clients -> pairs Mac (pair-start) and Android (pair-join) and confirms both (pair-confirm).
 # Sets ABORT on runner exit 2, or PAIR_FAIL on any other failure so all directions SKIP.
 pair_clients() {
-  local code rc=0 r plat errfile
+  local code rc=0 r plat errfile extra=()
+  [[ "$ALLOW_FOCUS" != true ]] || extra+=(--allow-focus)
   errfile="$(mktemp)"
-  code="$("$RUN_MAC" --tag "${TAG:-dev}" --timeout "$TIMEOUT" --sync-step pair-start 2>"$errfile")" || rc=$?
+  code="$("$RUN_MAC" ${extra[@]+"${extra[@]}"} --tag "${TAG:-dev}" --timeout "$TIMEOUT" --sync-step pair-start 2>"$errfile")" || rc=$?
   cat "$errfile" >&2
   note_why "$errfile"; rm -f "$errfile"
   r="$(step_status "$rc")"
@@ -116,6 +125,8 @@ pair_clients() {
     PAIR_FAIL="pairing failed: mac pair-start returned empty code"
     return 0
   fi
+
+  PAIR_CODE="$code"
 
   r="$(CCTV_SMOKE_PAIR_CODE="$code" step android pair-join)"
   if [[ "$r" == ABORT ]]; then
@@ -180,13 +191,24 @@ direction() {
   esac
 }
 
-# The Mac client is the owner's own beta: pairing uploads its real history to staging, the steps
-# toggle its real favorites, and the reset drops every beta pairing. So this runs only on request.
-if [[ "${CCTV_SMOKE_SYNC_ALLOW_OWNER_DATA:-}" == 1 ]]; then
-  pair_clients
+# short_ok <plat> <step> -> whether an assertion already holds, without the full wait.
+short_ok() { [[ "$(TIMEOUT=5; step "$1" "$2")" == OK ]]; }
+
+HAD_FAVORITE=false HAD_PROGRESS=false
+if [[ "$SERIAL" != emulator-* && ( -n "$SERIAL" || -z "$AVD" ) ]]; then
+  PAIR_FAIL="not run: ${SERIAL:-the attached device} is not known to be an emulator (pass --serial emulator-N or --avd), and the sync steps clear its favorites and history"
 else
-  PAIR_FAIL="not run: the sync steps change the Mac beta's own favorites and history (set CCTV_SMOKE_SYNC_ALLOW_OWNER_DATA=1 to allow)"
-  DO_RESET=false
+  r="$(step mac profile-open)"
+  PROFILE_OPENED=true
+  if [[ "$r" == ABORT ]]; then
+    ABORT="mac runner failed preflight during sync step 'profile-open'"
+  elif [[ "$r" != OK ]]; then
+    PAIR_FAIL="not run: could not open the Mac beta's test profile ($r$(why))"
+  else
+    ! short_ok android favorite-present || HAD_FAVORITE=true
+    ! short_ok android progress-present || HAD_PROGRESS=true
+    pair_clients
+  fi
 fi
 
 PRE="android:favorite-ensure-absent mac:favorite-ensure-absent"
@@ -200,4 +222,11 @@ PRE="android:progress-present mac:progress-present"
 direction in-progress-syncs-mac-to-android mac     progress-clear  android progress-absent in-progress-syncs-android-to-mac
 PRE="android:like-ensure-absent mac:like-ensure-absent"
 direction track-like-syncs-mac-to-android mac     like-add        android like-present
+
+# The emulator's favorite and In Progress row are fixtures for its own journeys (seeded-favorite),
+# so put back what the directions above removed.
+if [[ -z "$ABORT" ]]; then
+  if [[ "$HAD_FAVORITE" == true ]] && ! short_ok android favorite-present; then step android favorite-add >/dev/null; fi
+  if [[ "$HAD_PROGRESS" == true ]] && ! short_ok android progress-present; then step android progress-start >/dev/null; fi
+fi
 exit 0

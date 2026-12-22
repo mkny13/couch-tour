@@ -6,6 +6,7 @@ public enum AXIdentifiers {
     public static let sidebarNavLibrary = "sidebar.nav.library"
     public static let sidebarNavHistory = "sidebar.nav.history"
     public static let sidebarNavSettings = "sidebar.nav.settings"
+    public static let sidebarProfile = "sidebar.profile"
     
     public static let sidebarFavoritesHeader = "sidebar.favorites.header"
     public static let sidebarFavoritesList = "sidebar.favorites.list"
