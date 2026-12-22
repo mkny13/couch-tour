@@ -676,10 +676,7 @@ public final class SyncSession: ObservableObject {
     public func startPairing(deviceName: String, platform: String) async throws -> PairStartResponse {
         let response = try await SyncAPI.pairStart(deviceName: deviceName, platform: platform, existingToken: store.deviceToken)
         if let token = response.deviceToken, let deviceId = response.deviceId {
-            store.tokenHost = SyncAPI.baseURL.host
-            store.deviceToken = token
-            store.deviceId = deviceId
-            paired = true
+            await applyNewGroup(deviceToken: token, deviceId: deviceId)
         }
         return response
     }
@@ -687,15 +684,28 @@ public final class SyncSession: ObservableObject {
     /// Claims a code shown on another device, joining its group.
     public func claimPairing(code: String, deviceName: String, platform: String) async throws {
         let response = try await SyncAPI.pairClaim(code: code, deviceName: deviceName, platform: platform)
+        await applyNewGroup(deviceToken: response.deviceToken, deviceId: response.deviceId)
+    }
+
+    private func applyNewGroup(deviceToken: String, deviceId: String) async {
         store.tokenHost = SyncAPI.baseURL.host
-        store.deviceToken = response.deviceToken
-        store.deviceId = response.deviceId
+        store.deviceToken = deviceToken
+        store.deviceId = deviceId
         store.lastSeq = 0
         store.lastPushWatermark = 0
         store.lastFavoritesPushWatermark = 0
         store.lastFavoriteShowsPushWatermark = 0
         store.lastLikedTracksPushWatermark = 0
         store.lastExternalSourcesPushWatermark = 0
+        // Re-mark all local rows (including tombstones) dirty so unlinking and pairing into a
+        // new group uploads existing favorites, likes, and external sources; adding a device to
+        // an existing group skips this path.
+        await MainActor.run {
+            favorites?.markAllDirty()
+            favoriteShows?.markAllDirty()
+            likedTracks?.markAllDirty()
+            externalSources?.markAllDirty()
+        }
         paired = true
     }
 

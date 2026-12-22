@@ -904,6 +904,177 @@ final class SyncSessionTests: XCTestCase {
         XCTAssertEqual(0, (json["favoriteShowChanges"] as? [[String: Any]])?.count ?? -1)
     }
 
+    @MainActor
+    func testUnlinkAndClaimPairingReuploadsFavoritesShowsLikesAndExternalSourcesIncludingTombstones() async throws {
+        let defaults = UserDefaults(suiteName: suiteName)!
+        let favorites = Favorites(defaults: defaults)
+        let shows = FavoriteShows(defaults: defaults)
+        let liked = LikedTracks(defaults: defaults)
+        let external = ExternalSourcesStore(defaults: defaults)
+        session.favorites = favorites
+        session.favoriteShows = shows
+        session.likedTracks = liked
+        session.externalSources = external
+
+        // Active + removed favorite artist
+        favorites.toggle("phish")
+        favorites.toggle("widespread-panic")
+        favorites.toggle("widespread-panic")
+
+        // Active + removed favorite show
+        shows.toggle(FavoriteShowRecord(artistKey: "phish", artistName: "Phish", date: "1997-11-17"))
+        let removedShow = FavoriteShowRecord(artistKey: "grateful-dead", artistName: "Grateful Dead", date: "1977-05-08")
+        shows.toggle(removedShow)
+        shows.toggle(removedShow)
+
+        // Active + removed liked track
+        liked.toggle(LikedTrackRecord(trackId: "relisten-1", backend: "relisten", showDate: "1997-11-17", title: "Tweezer", durationMs: 600_000))
+        let removedTrack = LikedTrackRecord(trackId: "relisten-2", backend: "relisten", showDate: "1977-05-08", title: "Scarlet Begonias", durationMs: 540_000)
+        liked.toggle(removedTrack)
+        liked.toggle(removedTrack)
+
+        // Active + tombstoned external source
+        external.upsert(.archive("gd77"), title: "GD 77")
+        let m3uUrl = "https://example.com/old.m3u"
+        let removedExtKey = ExternalSourcesStore.queueKey(for: .m3u(m3uUrl))
+
+        // First pairing: upload everything and clear dirty flags (plus pull a tombstoned external source).
+        try await claim()
+        server.enqueue("""
+        {
+          "seq": 1,
+          "changes": [],
+          "externalSourceChanges": [
+            {"queueKey":"\(removedExtKey)","kind":"m3u","value":"\(m3uUrl)","title":"Old M3U","saved":false,"addedAt":100,"updatedAt":200,"deletedAt":200}
+          ]
+        }
+        """)
+        try await session.sync(store, favorites: favorites)
+        _ = server.takeRequest()
+
+        // Sanity: second sync in the same group pushes nothing.
+        server.enqueue(#"{"seq":1,"changes":[]}"#)
+        try await session.sync(store, favorites: favorites)
+        let quietBody = server.takeRequest()!.bodyString!
+        let quietJson = try JSONSerialization.jsonObject(with: Data(quietBody.utf8)) as! [String: Any]
+        XCTAssertEqual(0, (quietJson["favoriteArtistChanges"] as? [[String: Any]])?.count ?? -1)
+        XCTAssertEqual(0, (quietJson["favoriteShowChanges"] as? [[String: Any]])?.count ?? -1)
+        XCTAssertEqual(0, (quietJson["likedTrackChanges"] as? [[String: Any]])?.count ?? -1)
+        XCTAssertEqual(0, (quietJson["externalSourceChanges"] as? [[String: Any]])?.count ?? -1)
+
+        // Unlink and pair into a new group via claimPairing.
+        session.unlink()
+        try await claim()
+
+        // Dirty flags must also be persisted across store re-instantiation.
+        XCTAssertEqual(2, Favorites(defaults: defaults).changedSince(0, onlyLocalDirty: true).count)
+        XCTAssertEqual(2, FavoriteShows(defaults: defaults).changedSince(0, onlyLocalDirty: true).count)
+        XCTAssertEqual(2, LikedTracks(defaults: defaults).changedSince(0, onlyLocalDirty: true).count)
+        XCTAssertEqual(2, ExternalSourcesStore(defaults: defaults).changedSince(0, onlyLocalDirty: true).count)
+
+        server.enqueue(#"{"seq":1,"changes":[]}"#)
+        try await session.sync(store, favorites: favorites)
+        let repushBody = server.takeRequest()!.bodyString!
+        let repushJson = try JSONSerialization.jsonObject(with: Data(repushBody.utf8)) as! [String: Any]
+
+        let pushedArtists = (repushJson["favoriteArtistChanges"] as? [[String: Any]]) ?? []
+        XCTAssertEqual(Set(["phish", "widespread-panic"]), Set(pushedArtists.compactMap { $0["artistKey"] as? String }))
+        XCTAssertNotNil(pushedArtists.first { ($0["artistKey"] as? String) == "widespread-panic" }?["deletedAt"] as? Int64)
+
+        let pushedShows = (repushJson["favoriteShowChanges"] as? [[String: Any]]) ?? []
+        XCTAssertEqual(Set(["phish/1997-11-17", "grateful-dead/1977-05-08"]), Set(pushedShows.compactMap { $0["showKey"] as? String }))
+        XCTAssertNotNil(pushedShows.first { ($0["showKey"] as? String) == "grateful-dead/1977-05-08" }?["deletedAt"] as? Int64)
+
+        let pushedLikes = (repushJson["likedTrackChanges"] as? [[String: Any]]) ?? []
+        XCTAssertEqual(Set(["relisten-1", "relisten-2"]), Set(pushedLikes.compactMap { $0["trackKey"] as? String }))
+        XCTAssertNotNil(pushedLikes.first { ($0["trackKey"] as? String) == "relisten-2" }?["deletedAt"] as? Int64)
+
+        let pushedExternal = (repushJson["externalSourceChanges"] as? [[String: Any]]) ?? []
+        XCTAssertEqual(Set(["archive:gd77", removedExtKey]), Set(pushedExternal.compactMap { $0["queueKey"] as? String }))
+        XCTAssertNotNil(pushedExternal.first { ($0["queueKey"] as? String) == removedExtKey }?["deletedAt"] as? Int64)
+    }
+
+    @MainActor
+    func testUnlinkAndStartPairingNewGroupReuploadsFavoritesShowsLikesAndExternalSources() async throws {
+        let defaults = UserDefaults(suiteName: suiteName)!
+        let favorites = Favorites(defaults: defaults)
+        let shows = FavoriteShows(defaults: defaults)
+        let liked = LikedTracks(defaults: defaults)
+        let external = ExternalSourcesStore(defaults: defaults)
+        session.favorites = favorites
+        session.favoriteShows = shows
+        session.likedTracks = liked
+        session.externalSources = external
+
+        favorites.toggle("phish")
+        shows.toggle(FavoriteShowRecord(artistKey: "phish", artistName: "Phish", date: "1997-11-17"))
+        liked.toggle(LikedTrackRecord(trackId: "relisten-1", backend: "relisten", showDate: "1997-11-17", title: "Tweezer", durationMs: 600_000))
+        external.upsert(.archive("gd77"), title: "GD 77")
+
+        try await claim()
+        server.enqueue(#"{"seq":1,"changes":[]}"#)
+        try await session.sync(store, favorites: favorites)
+        _ = server.takeRequest()
+
+        session.unlink()
+
+        // Bootstrapping a brand-new group via startPairing returns deviceId + deviceToken.
+        server.enqueue(#"{"code":"WXYZ5678","expiresAt":9999999999,"deviceId":"d3","deviceToken":"ct_z"}"#)
+        _ = try await session.startPairing(deviceName: "Mac", platform: "macos")
+        _ = server.takeRequest()
+
+        server.enqueue(#"{"seq":1,"changes":[]}"#)
+        try await session.sync(store, favorites: favorites)
+        let repushBody = server.takeRequest()!.bodyString!
+        let repushJson = try JSONSerialization.jsonObject(with: Data(repushBody.utf8)) as! [String: Any]
+
+        XCTAssertEqual(["phish"], ((repushJson["favoriteArtistChanges"] as? [[String: Any]]) ?? []).compactMap { $0["artistKey"] as? String })
+        XCTAssertEqual(["phish/1997-11-17"], ((repushJson["favoriteShowChanges"] as? [[String: Any]]) ?? []).compactMap { $0["showKey"] as? String })
+        XCTAssertEqual(["relisten-1"], ((repushJson["likedTrackChanges"] as? [[String: Any]]) ?? []).compactMap { $0["trackKey"] as? String })
+        XCTAssertEqual(["archive:gd77"], ((repushJson["externalSourceChanges"] as? [[String: Any]]) ?? []).compactMap { $0["queueKey"] as? String })
+    }
+
+    @MainActor
+    func testStartPairingExistingGroupDoesNotReDirtySyncedRows() async throws {
+        try await claim()
+        let defaults = UserDefaults(suiteName: suiteName)!
+        let favorites = Favorites(defaults: defaults)
+        let shows = FavoriteShows(defaults: defaults)
+        let liked = LikedTracks(defaults: defaults)
+        let external = ExternalSourcesStore(defaults: defaults)
+        session.favorites = favorites
+        session.favoriteShows = shows
+        session.likedTracks = liked
+        session.externalSources = external
+
+        server.enqueue(#"""
+        {
+          "seq": 5,
+          "changes": [],
+          "favoriteArtistChanges": [{"artistKey":"grateful-dead","updatedAt":9000,"deletedAt":null}],
+          "favoriteShowChanges": [{"showKey":"grateful-dead/1977-05-08","artistKey":"grateful-dead","artistName":"Grateful Dead","date":"1977-05-08","venue":"Barton Hall","location":"Ithaca, NY","updatedAt":9000,"deletedAt":null}],
+          "likedTrackChanges": [{"trackKey":"relisten-1","backend":"relisten","title":"Scarlet Begonias","showDate":"1977-05-08","artistName":"Grateful Dead","artistSlug":"grateful-dead","recordingId":"gd77-05-08","venueName":"Barton Hall","durationMs":540000,"artUrl":null,"streamUrl":null,"sourceUrl":null,"sourceTitle":null,"likedAt":100,"updatedAt":9000,"deletedAt":null}],
+          "externalSourceChanges": [{"queueKey":"archive:gd77","kind":"archive","value":"gd77","title":"GD 77","saved":true,"addedAt":100,"updatedAt":9000,"deletedAt":null}]
+        }
+        """#)
+        try await session.sync(store, favorites: favorites)
+        _ = server.takeRequest()
+
+        // Mint a pairing code for an existing group (no deviceToken/deviceId in response).
+        server.enqueue(#"{"code":"ADD12345","expiresAt":9999999999}"#)
+        _ = try await session.startPairing(deviceName: "Mac", platform: "macos")
+        _ = server.takeRequest()
+
+        server.enqueue(#"{"seq":5,"changes":[]}"#)
+        try await session.sync(store, favorites: favorites)
+        let nextBody = server.takeRequest()!.bodyString!
+        let json = try JSONSerialization.jsonObject(with: Data(nextBody.utf8)) as! [String: Any]
+        XCTAssertEqual(0, (json["favoriteArtistChanges"] as? [[String: Any]])?.count ?? -1)
+        XCTAssertEqual(0, (json["favoriteShowChanges"] as? [[String: Any]])?.count ?? -1)
+        XCTAssertEqual(0, (json["likedTrackChanges"] as? [[String: Any]])?.count ?? -1)
+        XCTAssertEqual(0, (json["externalSourceChanges"] as? [[String: Any]])?.count ?? -1)
+    }
+
     // ------------------------------------------------------------------ push chunking
     //
     // The server caps a push at 500 entries because D1 allows only 100 bound parameters per

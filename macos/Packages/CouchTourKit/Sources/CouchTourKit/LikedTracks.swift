@@ -260,6 +260,11 @@ public final class LikedTracks: ObservableObject {
             defaults.set(Array(dirtyIds), forKey: dirtyKey)
         }
     }
+
+    func markAllDirty() {
+        dirtyIds = Set(records.keys)
+        defaults.set(Array(dirtyIds), forKey: dirtyKey)
+    }
 }
 
 /// Which like control Now Playing shows for the current track (#973, #1027).
