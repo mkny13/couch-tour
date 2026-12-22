@@ -169,4 +169,57 @@ class FillerTracksTest {
         PlaybackSettings.setSkipFiller(false)
         assertFalse(PlaybackSettings.skipFiller.value)
     }
+
+    @Test
+    fun `resumeStartIndex resolves Ghost across skipFiller states`() {
+        val titles = listOf("Intro", "Tweezer", "Crowd Noise", "Ghost", "YEM")
+        val tracks = titles.mapIndexed { idx, title -> SimpleTrack("$idx", title) }
+
+        // Saved with skipFiller on: filtered queue is [Tweezer, Ghost, YEM], so Ghost is at index 1.
+        val fromFiltered = Progress(
+            queueKey = "show:1997-11-17",
+            title = "1997-11-17",
+            subtitle = "McNichols Arena",
+            artUrl = null,
+            trackIndex = 1,
+            positionMs = 45_000L,
+            trackTitle = "Ghost",
+            updatedAt = 1_000L,
+        )
+        val rawFromFiltered = resumeStartIndex(fromFiltered, titles)
+        assertEquals(3, rawFromFiltered)
+
+        val resumedOn = filterPlaybackTracks(tracks, rawFromFiltered, skipFiller = true) { it.title }
+        assertEquals(listOf("Tweezer", "Ghost", "YEM"), resumedOn.items.map { it.title })
+        assertEquals("Ghost", resumedOn.items[resumedOn.startIndex].title)
+
+        val resumedOff = filterPlaybackTracks(tracks, rawFromFiltered, skipFiller = false) { it.title }
+        assertEquals(titles, resumedOff.items.map { it.title })
+        assertEquals("Ghost", resumedOff.items[resumedOff.startIndex].title)
+
+        // Saved with skipFiller off: Ghost is at index 3.
+        val fromUnfiltered = fromFiltered.copy(trackIndex = 3)
+        val rawFromUnfiltered = resumeStartIndex(fromUnfiltered, titles)
+        assertEquals(3, rawFromUnfiltered)
+
+        val oppositeOn = filterPlaybackTracks(tracks, rawFromUnfiltered, skipFiller = true) { it.title }
+        assertEquals(listOf("Tweezer", "Ghost", "YEM"), oppositeOn.items.map { it.title })
+        assertEquals("Ghost", oppositeOn.items[oppositeOn.startIndex].title)
+    }
+
+    @Test
+    fun `resumeStartIndex resolves repeated title to occurrence nearest stored index`() {
+        val titles = listOf("Tweezer", "Crowd Noise", "Ghost", "YEM", "Tweezer")
+        assertEquals(0, resumeStartIndex("Tweezer", 1, titles))
+        assertEquals(4, resumeStartIndex("Tweezer", 3, titles))
+    }
+
+    @Test
+    fun `resumeStartIndex falls back to clamped index when title is missing or list empty`() {
+        val titles = listOf("Intro", "Tweezer", "Ghost")
+        assertEquals(0, resumeStartIndex("Ghost", 1, emptyList()))
+        assertEquals(2, resumeStartIndex("Missing", 99, titles))
+        assertEquals(0, resumeStartIndex("Missing", -3, titles))
+        assertEquals(1, resumeStartIndex("Missing", 1, titles))
+    }
 }

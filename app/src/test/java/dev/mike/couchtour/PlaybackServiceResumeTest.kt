@@ -42,6 +42,21 @@ class PlaybackServiceResumeTest {
                      "mp3_url":"https://example.invalid/3.mp3"}
                 ]
             }""",
+            "/shows/1997-11-17" to """{
+                "date":"1997-11-17","venue_name":"McNichols Arena","audio_status":"complete",
+                "tracks":[
+                    {"id":1,"title":"Intro","position":1,"duration":60000,"audio_status":"complete",
+                     "mp3_url":"https://example.invalid/1.mp3"},
+                    {"id":2,"title":"Tweezer","position":2,"duration":600000,"audio_status":"complete",
+                     "mp3_url":"https://example.invalid/2.mp3"},
+                    {"id":3,"title":"Crowd Noise","position":3,"duration":60000,"audio_status":"complete",
+                     "mp3_url":"https://example.invalid/3.mp3"},
+                    {"id":4,"title":"Ghost","position":4,"duration":600000,"audio_status":"complete",
+                     "mp3_url":"https://example.invalid/4.mp3"},
+                    {"id":5,"title":"YEM","position":5,"duration":600000,"audio_status":"complete",
+                     "mp3_url":"https://example.invalid/5.mp3"}
+                ]
+            }""",
         ),
         relisten = mapOf(
             "/v3/artists" to """[{"uuid":"a-1","name":"Widespread Panic","slug":"widespread-panic","show_count":100}]""",
@@ -593,5 +608,86 @@ class PlaybackServiceResumeTest {
         }
         assertNotNull("Progress should be saved in DB", recorded)
         assertEquals("Last position before destroy should be saved", newPositionMs, recorded!!.positionMs)
+    }
+
+    @Test
+    fun `resume and auto resumeChildren land on Ghost across skipFiller states`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val dao = PhishInDb.get(app).progressDao()
+        val fillerShowKey = "show:1997-11-17"
+        PlaybackSettings.init(app)
+        try {
+            val vm = PlayerViewModel(app)
+            vm.attach(controller)
+
+            // 1. Saved with skipFiller=true (filtered index 1 = Ghost), resumed with skipFiller=true
+            PlaybackSettings.setSkipFiller(true)
+            val savedFiltered = Progress(
+                queueKey = fillerShowKey,
+                title = "1997-11-17",
+                subtitle = "McNichols Arena",
+                artUrl = null,
+                trackIndex = 1,
+                positionMs = 45_000L,
+                trackTitle = "Ghost",
+                updatedAt = 2_000L,
+                artist = "Phish",
+            )
+            runBlocking { dao.put(savedFiltered) }
+
+            vm.resume(savedFiltered)
+            val d1 = System.currentTimeMillis() + 5_000
+            while (controller.mediaItemCount == 0 && System.currentTimeMillis() < d1) {
+                Thread.sleep(20)
+                shadowOf(Looper.getMainLooper()).idle()
+            }
+            assertEquals(3, controller.mediaItemCount)
+            assertEquals("Ghost", controller.currentMediaItem?.mediaMetadata?.title?.toString())
+            assertEquals(1, controller.currentMediaItemIndex)
+            assertEquals(
+                listOf("Ghost", "YEM"),
+                runBlocking { service.resumeChildren(fillerShowKey) }.map { it.mediaMetadata.title.toString() },
+            )
+
+            // 2. Saved with skipFiller=true (index 1 = Ghost), resumed with skipFiller=false
+            PlaybackSettings.setSkipFiller(false)
+            controller.clearMediaItems()
+            shadowOf(Looper.getMainLooper()).idle()
+            vm.resume(savedFiltered)
+            val d2 = System.currentTimeMillis() + 5_000
+            while (controller.mediaItemCount == 0 && System.currentTimeMillis() < d2) {
+                Thread.sleep(20)
+                shadowOf(Looper.getMainLooper()).idle()
+            }
+            assertEquals(5, controller.mediaItemCount)
+            assertEquals("Ghost", controller.currentMediaItem?.mediaMetadata?.title?.toString())
+            assertEquals(3, controller.currentMediaItemIndex)
+            assertEquals(
+                listOf("Ghost", "YEM"),
+                runBlocking { service.resumeChildren(fillerShowKey) }.map { it.mediaMetadata.title.toString() },
+            )
+
+            // 3. Saved with skipFiller=false (index 3 = Ghost), resumed with skipFiller=true
+            PlaybackSettings.setSkipFiller(true)
+            val savedUnfiltered = savedFiltered.copy(trackIndex = 3, updatedAt = 3_000L)
+            runBlocking { dao.put(savedUnfiltered) }
+            controller.clearMediaItems()
+            shadowOf(Looper.getMainLooper()).idle()
+            vm.resume(savedUnfiltered)
+            val d3 = System.currentTimeMillis() + 5_000
+            while (controller.mediaItemCount == 0 && System.currentTimeMillis() < d3) {
+                Thread.sleep(20)
+                shadowOf(Looper.getMainLooper()).idle()
+            }
+            assertEquals(3, controller.mediaItemCount)
+            assertEquals("Ghost", controller.currentMediaItem?.mediaMetadata?.title?.toString())
+            assertEquals(1, controller.currentMediaItemIndex)
+            assertEquals(
+                listOf("Ghost", "YEM"),
+                runBlocking { service.resumeChildren(fillerShowKey) }.map { it.mediaMetadata.title.toString() },
+            )
+        } finally {
+            PlaybackSettings.setSkipFiller(false)
+        }
     }
 }

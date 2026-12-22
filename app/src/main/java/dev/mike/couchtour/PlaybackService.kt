@@ -1001,6 +1001,17 @@ class PlaybackService : MediaLibraryService() {
             }
         }
         if (progress == null || progress.finished || all.isEmpty()) return ResumeQueue(all, 0, 0L)
+        val isFilterable = ref.kind == QueueKind.SHOW ||
+            ref.kind == QueueKind.PLAYLIST ||
+            ref.kind == QueueKind.RECORDING ||
+            ref.kind == QueueKind.LOCAL_PLAYLIST
+        if (isFilterable) {
+            val rawIndex = resumeStartIndex(progress, all.map { it.mediaMetadata.title?.toString().orEmpty() })
+            val filtered = filterPlaybackTracks(all, rawIndex, PlaybackSettings.skipFiller.value) {
+                it.mediaMetadata.title?.toString().orEmpty()
+            }
+            return ResumeQueue(filtered.items, filtered.startIndex, progress.positionMs)
+        }
         val index = (externalStart ?: progress.trackIndex).coerceIn(0, all.lastIndex)
         return ResumeQueue(all, index, if (savedTrackFound) progress.positionMs else 0L)
     }

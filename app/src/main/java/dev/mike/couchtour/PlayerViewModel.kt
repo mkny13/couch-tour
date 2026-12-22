@@ -830,18 +830,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private suspend fun localPlaylistItems(playlistId: String): List<MediaItem> {
-        val playlist = localPlaylistDao.playlist(playlistId) ?: return emptyList()
-        val resolved = resolveLocalPlaylistTracks(localPlaylistDao.tracksOnce(playlistId))
-        viewModelScope.launch(Dispatchers.IO) {
-            resumeCache.putLocalPlaylist(
-                localPlaylistQueueKey(playlistId),
-                ResumeCache.CachedLocalPlaylist(playlist.name, resolved),
-            )
-        }
-        return localPlaylistTrackItems(playlistId, playlist.name, resolved)
-    }
-
     /**
      * Resume a queue the user left earlier, re-fetching it from the API. Handles both
      * queue kinds; a finished queue restarts from the top, because its stored position is
@@ -880,10 +868,22 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
      */
     private suspend fun loadQueue(progress: Progress, ref: QueueRef, index: Int, position: Long, autoplay: Boolean) {
         when (ref.kind) {
-            QueueKind.PLAYLIST ->
-                playPlaylist(PhishInApi.playlist(ref.id), index, position, isResume = true, autoplay = autoplay)
-            QueueKind.SHOW ->
-                playShow(PhishInApi.show(ref.id), index, position, isResume = true, autoplay = autoplay)
+            QueueKind.PLAYLIST -> {
+                val playlist = PhishInApi.playlist(ref.id)
+                val startIndex = if (progress.finished) 0 else resumeStartIndex(
+                    progress,
+                    playlist.entries.filter { it.track.playable }.map { it.track.title },
+                )
+                playPlaylist(playlist, startIndex, position, isResume = true, autoplay = autoplay)
+            }
+            QueueKind.SHOW -> {
+                val show = PhishInApi.show(ref.id)
+                val startIndex = if (progress.finished) 0 else resumeStartIndex(
+                    progress,
+                    show.tracks.filter { it.playable }.map { it.title },
+                )
+                playShow(show, startIndex, position, isResume = true, autoplay = autoplay)
+            }
             QueueKind.RECORDING -> {
                 val rec = parseRecordingId(ref.id) ?: return
                 // The real ArtistRef, not a name-only stand-in: hasSets controls
@@ -897,9 +897,30 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 // The stored source id, not the current default tape — resuming
                 // must reopen the exact tape the position was recorded against.
                 val rawShow = RelistenApi.show(artist.id, rec.date)
-                playRecording(rawShow.toShowDetail(artist, rec.sourceId), index, position, isResume = true, autoplay = autoplay)
+                val detail = rawShow.toShowDetail(artist, rec.sourceId)
+                val startIndex = if (progress.finished) 0 else resumeStartIndex(
+                    progress,
+                    detail.tracks.map { it.title },
+                )
+                playRecording(detail, startIndex, position, isResume = true, autoplay = autoplay)
             }
-            QueueKind.LOCAL_PLAYLIST -> start(localPlaylistItems(ref.id), index, position, isResume = true, autoplay = autoplay)
+            QueueKind.LOCAL_PLAYLIST -> {
+                val playlist = localPlaylistDao.playlist(ref.id) ?: return
+                val resolved = resolveLocalPlaylistTracks(localPlaylistDao.tracksOnce(ref.id))
+                viewModelScope.launch(Dispatchers.IO) {
+                    resumeCache.putLocalPlaylist(
+                        localPlaylistQueueKey(ref.id),
+                        ResumeCache.CachedLocalPlaylist(playlist.name, resolved),
+                    )
+                }
+                val rawStartIndex = if (progress.finished) 0 else resumeStartIndex(
+                    progress,
+                    resolved.map { it.title },
+                )
+                val filtered = filterPlaybackTracks(resolved, rawStartIndex, PlaybackSettings.skipFiller.value) { it.title }
+                val items = localPlaylistTrackItems(ref.id, playlist.name, filtered.items)
+                start(items, filtered.startIndex, position, isResume = true, autoplay = autoplay)
+            }
             QueueKind.ARCHIVE, QueueKind.M3U -> {
                 // Re-fetched lists can shift under us; match by title, and start from
                 // the top if the saved track is gone rather than play a wrong one.
