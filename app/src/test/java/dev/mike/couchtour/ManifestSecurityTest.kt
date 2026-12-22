@@ -259,6 +259,8 @@ class ManifestSecurityTest {
         val expectedActions = setOf(
             "androidx.media3.session.MediaSessionService",
             "androidx.media3.session.MediaLibraryService",
+            // Android Auto discovers media apps through this action (#1153).
+            "android.media.browse.MediaBrowserService",
             "android.media.action.MEDIA_PLAY_FROM_SEARCH",
         )
         assertEquals(expectedActions, serviceActions)
