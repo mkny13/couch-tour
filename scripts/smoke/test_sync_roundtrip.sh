@@ -83,7 +83,7 @@ android pair-confirm"
 check "happy: CCTV_SMOKE_PAIR_CODE passed to pair-join" test "$(cat "$TMP/calls.pair")" = "PAIR1234"
 
 check "happy: the sender syncs before the receiver, then the receiver is checked" bash -c '
-  [[ "$(grep -A3 -x "android favorite-add" "$1" | tr "\n" ";")" == "android favorite-add;android sync-now;mac sync-now;mac favorite-present;" ]]
+  [[ "$(grep -m1 -A3 -x "android favorite-add" "$1" | tr "\n" ";")" == "android favorite-add;android sync-now;mac sync-now;mac favorite-present;" ]]
 ' _ "$TMP/calls"
 run no-sync-now STUB_RC_mac_sync_now=4
 check "no-sync-now: all SKIP, never FAIL" test "$(grep -c "	SKIP	" "$TMP/no-sync-now.tsv")" = 5
@@ -121,7 +121,7 @@ check "pre: removal checks both clients hold the favorite first" test "$(grep -B
 check "pre: progress ensure-absent ran" grep -qx 'mac progress-ensure-absent' "$TMP/calls"
 run pre-stale STUB_RC_mac_favorite_ensure_absent=3
 check "pre-stale: SKIP, not PASS" test "$(status pre-stale favorite-syncs-android-to-mac)" = SKIP
-check "pre-stale: action never ran" bash -c "! grep -qx 'android favorite-add' '$TMP/calls'"
+check "pre-stale: action never ran" bash -c "test \$(grep -cx 'android favorite-add' '$TMP/calls') = 1"
 run pre-nohold STUB_RC_android_favorite_present=3
 check "pre-nohold: removal SKIP" test "$(status pre-nohold favorite-syncs-mac-to-android)" = SKIP
 check "pre-nohold: removal never ran" bash -c "! grep -qx 'mac favorite-remove' '$TMP/calls'"
@@ -193,11 +193,13 @@ run no-device
 check "no-device: an unnamed device may be a real phone, so all SKIP" all_directions_skipped no-device
 check "no-device: nothing driven or reset" test ! -s "$TMP/calls"
 
-# 13. The emulator's own fixtures are put back when the directions removed them.
+# 13. The emulator starts empty and ends with only its own fixtures.
 run reseed
-check "reseed: still present, so not toggled again" test "$(grep -c '^android favorite-add$' "$TMP/calls")" = 1
-run no-seed STUB_RC_android_favorite_present=3
-check "no-seed: an emulator without the favorite doesn't gain one" test "$(grep -c '^android favorite-add$' "$TMP/calls")" = 1
+check "reseed: emptied before pairing" test "$(sed -n 2,3p "$TMP/calls" | tr '\n' ' ')" = "android fresh-start mac pair-start "
+check "reseed: ends emptied, then favorite and progress" test "$(grep '^android' "$TMP/calls" | tail -3 | tr '\n' ' ')" = "android fresh-start android favorite-add android progress-start "
+run no-fresh STUB_RC_android_fresh_start=4
+check "no-fresh: all SKIP" all_directions_skipped no-fresh
+check "no-fresh: never paired" bash -c "! grep -q pair- '$TMP/calls'"
 
 run confirm-unavail STUB_RC_android_pair_confirm=4
 check "confirm-unavail: reason names the missing control" grep -q "android pair-confirm (UNAVAILABLE: sync.pair not shown)" "$TMP/confirm-unavail.tsv"

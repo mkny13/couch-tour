@@ -131,7 +131,8 @@ round trip: an action on one client (`--sync-step <action>`), then an assertion 
 - **Test profile**: the Mac beta is restarted with `COUCHTOUR_PROFILE=smoke` (an empty, throwaway data
   set, wiped at each launch) and reopened normally afterwards, so its real favorites, history and
   pairing aren't touched. Every Mac step refuses to run without `sidebar.profile.smoke` on screen, so a
-  beta that predates profiles gives `SKIP`. Android must be an emulator.
+  beta that predates profiles gives `SKIP`. Android must be an emulator: its beta's data is erased first, and it is left with one
+  favorite and one In Progress show for the Android journeys that need them.
 - **Fixture `staging-group`**: both betas are installed and paired to the isolated staging sync group
   (#359). Pairing is automated by `sync-roundtrip.sh` (`pair-start` on Mac → `pair-join` on Android
   with `CCTV_SMOKE_PAIR_CODE` → `pair-confirm` on both). Env: `CCTV_SMOKE_SYNC_ARTIST_MAC` (`<backend>.<id>`)

@@ -8,7 +8,8 @@
 # Usage: scripts/smoke/sync-roundtrip.sh [--tag <tag>] [--out <file>] [--timeout <s>] [--no-reset] [--serial <id>] [--avd <name>] [--allow-focus]
 #
 # The Mac beta is restarted in an empty test profile first, so its real favorites, history and
-# pairing are never touched; every direction SKIPs if that beta has none. Android must be an emulator.
+# pairing are never touched; every direction SKIPs if that beta has none. Android must be an emulator:
+# its beta is emptied first, and left with one favorite and one In Progress show.
 # Pairs both betas automatically in a new staging group before running directions.
 # Teardown always runs, even when a step fails: it deletes that one group from staging
 # (other paired betas keep theirs) and reopens the Mac beta on its own data.
@@ -39,7 +40,7 @@ while [[ $# -gt 0 ]]; do
     --serial) [[ -n "${2:-}" ]] || smoke::die 1 "--serial requires an id"; SERIAL="$2"; shift 2 ;;
     --avd) [[ -n "${2:-}" ]] || smoke::die 1 "--avd requires a name"; AVD="$2"; shift 2 ;;
     --allow-focus) ALLOW_FOCUS=true; shift ;;
-    -h|--help) sed -n '2,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,21p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) smoke::die 1 "Unknown argument: $1" ;;
   esac
 done
@@ -199,10 +200,7 @@ direction() {
   esac
 }
 
-# short_ok <plat> <step> -> whether an assertion already holds, without the full wait.
-short_ok() { [[ "$(TIMEOUT=5; step "$1" "$2")" == OK ]]; }
-
-HAD_FAVORITE=false HAD_PROGRESS=false
+FRESH=false
 if [[ "$SERIAL" != emulator-* && ( -n "$SERIAL" || -z "$AVD" ) ]]; then
   PAIR_FAIL="not run: ${SERIAL:-the attached device} is not known to be an emulator (pass --serial emulator-N or --avd), and the sync steps clear its favorites and history"
 else
@@ -213,9 +211,15 @@ else
   elif [[ "$r" != OK ]]; then
     PAIR_FAIL="not run: could not open the Mac beta's test profile ($r$(why))"
   else
-    ! short_ok android favorite-present || HAD_FAVORITE=true
-    ! short_ok android progress-present || HAD_PROGRESS=true
-    pair_clients
+    r="$(step android fresh-start)"
+    if [[ "$r" == ABORT ]]; then
+      ABORT="android runner failed preflight during sync step 'fresh-start'$(why)"
+    elif [[ "$r" != OK ]]; then
+      PAIR_FAIL="not run: could not empty the emulator's beta ($r$(why))"
+    else
+      FRESH=true
+      pair_clients
+    fi
   fi
 fi
 
@@ -231,10 +235,11 @@ direction in-progress-syncs-mac-to-android mac     progress-clear  android progr
 PRE="android:like-ensure-absent $SYNC_BOTH mac:like-ensure-absent"
 direction track-like-syncs-mac-to-android mac     like-add        android like-present
 
-# The emulator's favorite and In Progress row are fixtures for its own journeys (seeded-favorite),
-# so put back what the directions above removed.
-if [[ -z "$ABORT" ]]; then
-  if [[ "$HAD_FAVORITE" == true ]] && ! short_ok android favorite-present; then step android favorite-add >/dev/null; fi
-  if [[ "$HAD_PROGRESS" == true ]] && ! short_ok android progress-present; then step android progress-start >/dev/null; fi
+# The emulator's own journeys need a favorite and an In Progress row (seeded-favorite), so leave it
+# with just those rather than with whatever the directions above ended on.
+if [[ "$FRESH" == true && -z "$ABORT" ]]; then
+  for seed in fresh-start favorite-add progress-start; do
+    [[ "$(step android "$seed")" == OK ]] || smoke::log "could not reseed the emulator: $seed$(why)"
+  done
 fi
 exit 0

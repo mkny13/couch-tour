@@ -23,11 +23,11 @@ cat > "$TMP/bin/adb" << 'STUB'
 S="$STUB_STATE"
 [[ "${1:-}" == -s ]] && shift 2
 read_n() { cat "$S/$1" 2>/dev/null || echo 0; }
-node() { # <resource-id> <bounds>
-  echo "<node index=\"0\" text=\"\" resource-id=\"dev.mike.couchtour.beta:id/$1\" class=\"android.view.View\" content-desc=\"\" bounds=\"$2\" />"
+node() { # <resource-id> <bounds> [content-desc]
+  echo "<node index=\"0\" text=\"\" resource-id=\"dev.mike.couchtour.beta:id/$1\" class=\"android.view.View\" content-desc=\"${3:-}\" bounds=\"$2\" />"
 }
 case "$1" in
-  devices) printf 'List of devices attached\nstub\tdevice\n' ;;
+  devices) printf 'List of devices attached\n%s\tdevice\n' "$STUB_SERIAL" ;;
   install|uninstall) echo Success ;;
   exec-out)
     screen="$(cat "$S/screen")"
@@ -62,7 +62,7 @@ case "$1" in
       fi
     else
       node artists.list "[0,200][1080,2100]"
-      (( $(read_n ascroll) >= 3 )) && node "artists.favorite.$STUB_KEY" "[900,1000][1000,1100]"
+      (( $(read_n ascroll) >= 3 )) && node "artists.favorite.$STUB_KEY" "[900,1000][1000,1100]" "$([[ -e "$S/fav" ]] && echo Unfavorite || echo Favorite) moe."
     fi
     echo "</hierarchy>" ;;
   shell)
@@ -118,7 +118,7 @@ case "$1" in
             else echo "tap miss $xy" >> "$S/log"; fi ;;
         esac ;;
       am) ;;
-      pm) echo "package:dev.mike.couchtour.beta" ;;
+      pm) echo "pm $3" >> "$S/log"; echo "package:dev.mike.couchtour.beta" ;;
     esac ;;
 esac
 exit 0
@@ -132,7 +132,7 @@ step() {
   [[ "$fav" == yes ]] && : > "$TMP/state/fav"
   [[ -n "${H0:-}" ]] && echo "$H0" > "$TMP/state/hscroll"
   # No --apk, as sync-roundtrip.sh calls it: a sync step must not need one (#740).
-  PATH="$TMP/bin:$PATH" STUB_STATE="$TMP/state" STUB_KEY=moe CCTV_SMOKE_SERIAL=stub \
+  PATH="$TMP/bin:$PATH" STUB_STATE="$TMP/state" STUB_KEY=moe STUB_SERIAL="${SERIAL_ID:-stub}" CCTV_SMOKE_SERIAL="${SERIAL_ID:-stub}" \
     CCTV_SMOKE_SYNC_ARTIST_ANDROID=moe CCTV_SMOKE_ANDROID_MAX_SCROLLS=6 \
     env -u CCTV_SMOKE_ANDROID_FAVORITE_TOGGLE -u CCTV_SMOKE_ANDROID_ARTIST_ENTRY_TAG \
     "$DIR/run-android.sh" --timeout 3 --sync-step "$syncstep" >/dev/null 2>"$TMP/$name.err"
@@ -167,6 +167,22 @@ step ensure-none favorite-ensure-absent no
 check "ensure-absent (already absent): exit 0" test "$RC" = 0
 check "ensure-absent (already absent): no taps on the star" bash -c "! grep -q 'artists.favorite' '$TMP/state/log'"
 
+step present favorite-present yes
+check "favorite-present: read from the star, not Home's list" test "$RC" = 0
+step not-present favorite-present no
+check "favorite-present (not favorited): exit 3" test "$RC" = 3
+step absent favorite-absent no
+check "favorite-absent: exit 0" test "$RC" = 0
+step not-absent favorite-absent yes
+check "favorite-absent (still favorited): exit 3" test "$RC" = 3
+
+step fresh-phone fresh-start no
+check "fresh-start on a phone: exit 4" test "$RC" = 4
+check "fresh-start on a phone: nothing erased" bash -c "! grep -qx 'pm clear' '$TMP/state/log'"
+SERIAL_ID=emulator-5554 step fresh-emu fresh-start no
+check "fresh-start on an emulator: exit 0" test "$RC" = 0
+check "fresh-start on an emulator: data erased" grep -qx 'pm clear' "$TMP/state/log"
+
 # A star that never shows up is "control unavailable" (exit 4), never a PASS.
 sed -i.bak 's/>= 3/>= 99/' "$TMP/bin/adb"
 step nostar favorite-add no
@@ -180,7 +196,7 @@ pair_step() {
   [[ "$paired" == yes ]] && : > "$TMP/state/paired"
   [[ "$fail_join" == yes ]] && : > "$TMP/state/fail_join"
   [[ -n "${UPDATE_DIALOG:-}" ]] && : > "$TMP/state/update"
-  PATH="$TMP/bin:$PATH" STUB_STATE="$TMP/state" STUB_KEY=moe CCTV_SMOKE_SERIAL=stub \
+  PATH="$TMP/bin:$PATH" STUB_STATE="$TMP/state" STUB_KEY=moe STUB_SERIAL="${SERIAL_ID:-stub}" CCTV_SMOKE_SERIAL="${SERIAL_ID:-stub}" \
     CCTV_SMOKE_PAIR_CODE="$code" \
     "$DIR/run-android.sh" --timeout 2 --sync-step "$syncstep" >/dev/null 2>"$TMP/$name.err"
   RC=$?
@@ -230,7 +246,7 @@ progress_step() {
   [[ "$in_prog" == yes ]] && : > "$TMP/state/in_progress"
   [[ "$next_stop" == yes ]] && : > "$TMP/state/next_stop"
   [[ "$discover" == yes ]] && : > "$TMP/state/discover"
-  PATH="$TMP/bin:$PATH" STUB_STATE="$TMP/state" STUB_KEY=moe CCTV_SMOKE_SERIAL=stub \
+  PATH="$TMP/bin:$PATH" STUB_STATE="$TMP/state" STUB_KEY=moe STUB_SERIAL="${SERIAL_ID:-stub}" CCTV_SMOKE_SERIAL="${SERIAL_ID:-stub}" \
     CCTV_SMOKE_ANDROID_PROGRESS_SEED_TAG="show.play" \
     CCTV_SMOKE_ANDROID_PROGRESS_CLEAR_TAG="home.section.in-progress.clear" \
     "$DIR/run-android.sh" --timeout 2 --sync-step "$syncstep" >/dev/null 2>"$TMP/$name.err"

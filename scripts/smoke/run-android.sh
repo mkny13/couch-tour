@@ -1490,13 +1490,23 @@ android_unavailable() { smoke::log "sync step unavailable: $*"; exit "$SMOKE_STE
 # Home -> Browse artists -> the star on <artistKey>'s row (artists.favorite.<key>, #533). Every
 # row has the star, favorited or not, so add and remove are the same tap.
 android_toggle_favorite() {
+  android_show_star "$1"
+  android::tap "artists.favorite.$1" || android_unavailable "cannot tap artists.favorite.$1"
+  android::back
+}
+
+# Home only lists favorites below its other sections, often off screen and so missing from the dump;
+# the star says "Unfavorite <name>" or "Favorite <name>" wherever the artist sits.
+android_starred() { android::dump >/dev/null || true; [[ "$(android::node_text "artists.favorite.$1")" == *Unfavorite* ]]; }
+android_unstarred() { ! android_starred "$1" && [[ "$(android::count "artists.favorite.$1")" -gt 0 ]]; }
+
+# Leaves the Artists list open with <artistKey>'s star on screen.
+android_show_star() {
   local star="artists.favorite.$1"
   android_scroll_to "home.browse-artists" "" up || android_unavailable "home.browse-artists not found on Home"
   android::tap "home.browse-artists" || android_unavailable "cannot tap home.browse-artists"
   android::wait_for_tag "artists.list" "$TIMEOUT" || android_unavailable "artists.list not shown"
   android_scroll_to "$star" "artists.list" || android_unavailable "$star not found in artists.list"
-  android::tap "$star" || android_unavailable "cannot tap $star"
-  android::back
 }
 
 android_clear_progress() {
@@ -1538,6 +1548,13 @@ android_open_sync_screen() {
 
 android_sync_step() {
   local step="$1" key="${CCTV_SMOKE_SYNC_ARTIST_ANDROID:-}"
+  if [[ "$step" == fresh-start ]]; then
+    # Erases the beta's data, so never on what could be the owner's phone.
+    [[ "$SERIAL" == emulator-* ]] || android_unavailable "fresh-start only runs on an emulator (serial: ${SERIAL:-none})"
+    adb_cmd shell pm clear "$BETA_PKG" >&2 || android_unavailable "could not clear $BETA_PKG's data"
+    # Clearing also revokes this, and its prompt would cover the app.
+    adb_cmd shell pm grant "$BETA_PKG" android.permission.POST_NOTIFICATIONS >&2 || true
+  fi
   # An installed-but-closed beta shows the launcher, so bring the app to the foreground first
   # (no force-stop: that would drop a still-running client's in-memory state mid round trip).
   adb_cmd shell am start -W -n "$BETA_PKG/dev.mike.couchtour.MainActivity" >&2 || android_unavailable "cannot launch $BETA_PKG"
@@ -1549,13 +1566,17 @@ android_sync_step() {
       android::tap "nav.home" 2>/dev/null || true ;;
   esac
   case "$step" in
+    fresh-start) ;;
     favorite-add|favorite-remove) android_toggle_favorite "$key" ;;
     favorite-ensure-absent)
       # Known starting state: drop a leftover favorite so favorite-add can't toggle it off.
-      if android::row_present "favorites.row.$key"; then android_toggle_favorite "$key"; fi
-      smoke::poll "$TIMEOUT" android::row_absent "favorites.row.$key" || exit "$SMOKE_STEP_TIMEOUT" ;;
-    favorite-present) smoke::poll "$TIMEOUT" android::row_present "favorites.row.$key" || exit "$SMOKE_STEP_TIMEOUT" ;;
-    favorite-absent) smoke::poll "$TIMEOUT" android::row_absent "favorites.row.$key" || exit "$SMOKE_STEP_TIMEOUT" ;;
+      android_show_star "$key"
+      if android_starred "$key"; then
+        android::tap "artists.favorite.$key" || android_unavailable "cannot tap artists.favorite.$key"
+      fi
+      smoke::poll "$TIMEOUT" android_unstarred "$key" || exit "$SMOKE_STEP_TIMEOUT" ;;
+    favorite-present) android_show_star "$key"; smoke::poll "$TIMEOUT" android_starred "$key" || exit "$SMOKE_STEP_TIMEOUT" ;;
+    favorite-absent) android_show_star "$key"; smoke::poll "$TIMEOUT" android_unstarred "$key" || exit "$SMOKE_STEP_TIMEOUT" ;;
     progress-start)
       local seed="${CCTV_SMOKE_ANDROID_PROGRESS_SEED_TAG:-}"
       [[ -n "$seed" ]] || android_unavailable "CCTV_SMOKE_ANDROID_PROGRESS_SEED_TAG (a track row to play) not set"
