@@ -867,7 +867,7 @@ public final class SyncSession: ObservableObject {
             store.deviceToken = rotatedToken
         }
 
-        for change in response.changes { try progressStore.put(change.toEntity()) }
+        for change in response.changes { try progressStore.applyFromSync(change.toEntity()) }
         // Surface the row Home's In Progress list now shows first, not just the best pulled one:
         // a pulled row older than another local row must not make Now Playing disagree with
         // In Progress (D364). Every sync path lands here, including the debounced push.
