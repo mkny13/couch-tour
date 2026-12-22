@@ -740,6 +740,73 @@ STUB_ADB
   grep -q "open-url-plays-external	FAIL	open-url.error shown: Bad URL" "'"$TMP"'/o3/out.tsv"
 '
 
+# ==============================================================================
+# (p) search-artist-hit search.field wait, text verification/retry, and IME dismissal
+# ==============================================================================
+check "p1: search-artist-hit retries text input when search.field drops chars, dismisses IME, and passes" bash -c '
+  mkdir -p "'"$TMP"'/p1"
+  touch "'"$TMP"'/p1/fake.apk"
+  echo "home" > "'"$TMP"'/p1/state"
+  echo "0" > "'"$TMP"'/p1/typed_count"
+  echo "true" > "'"$TMP"'/p1/ime"
+  cat > "'"$TMP"'/p1/adb" << STUB_ADB
+#!/usr/bin/env bash
+state_file="'"$TMP"'/p1/state"
+typed_file="'"$TMP"'/p1/typed_count"
+ime_file="'"$TMP"'/p1/ime"
+case "\$*" in
+  devices*) printf "List of devices attached\nstub-emu\tdevice\n" ;;
+  *"install"*) echo "Success" ;;
+  *"shell pm list packages"*) echo "package:dev.mike.couchtour.beta" ;;
+  *"shell dumpsys input_method"*)
+    if [[ "\$(cat "\$ime_file")" == "true" ]]; then
+      echo "mInputShown=true"
+    else
+      echo "mInputShown=false"
+    fi
+    ;;
+  *"shell input tap 10 10"*) echo "search" > "\$state_file" ;;
+  *"shell input text"*)
+    n=\$(cat "\$typed_file")
+    n=\$((n + 1))
+    echo "\$n" > "\$typed_file"
+    if [[ \$n -eq 1 ]]; then
+      echo "search_partial" > "\$state_file"
+    else
+      echo "search_results_ime" > "\$state_file"
+    fi
+    ;;
+  *"shell input keyevent 4"*)
+    echo "false" > "\$ime_file"
+    if [[ "\$(cat "\$state_file")" == "search_results_ime" ]]; then
+      echo "search_results_visible" > "\$state_file"
+    fi
+    ;;
+  *"exec-out cat /sdcard/cctv-ui.xml"*)
+    st=\$(cat "\$state_file")
+    case "\$st" in
+      home)
+        echo "<hierarchy><node resource-id=\"dev.mike.couchtour.beta:id/nav.search\" bounds=\"[0,0][20,20]\" /></hierarchy>" ;;
+      search)
+        echo "<hierarchy><node resource-id=\"dev.mike.couchtour.beta:id/search.field\" text=\"\" bounds=\"[20,20][40,40]\" /></hierarchy>" ;;
+      search_partial)
+        echo "<hierarchy><node resource-id=\"dev.mike.couchtour.beta:id/search.field\" text=\"oe\" bounds=\"[20,20][40,40]\" /></hierarchy>" ;;
+      search_results_ime)
+        echo "<hierarchy><node resource-id=\"dev.mike.couchtour.beta:id/search.field\" text=\"moe\" bounds=\"[20,20][40,40]\" /><node resource-id=\"dev.mike.couchtour.beta:id/search.results\" bounds=\"[0,40][100,100]\" /></hierarchy>" ;;
+      search_results_visible)
+        echo "<hierarchy><node resource-id=\"dev.mike.couchtour.beta:id/search.field\" text=\"moe\" bounds=\"[20,20][40,40]\" /><node resource-id=\"dev.mike.couchtour.beta:id/search.results\" bounds=\"[0,40][100,200]\" /><node resource-id=\"dev.mike.couchtour.beta:id/search.section.artists\" bounds=\"[0,50][100,150]\" /></hierarchy>" ;;
+    esac
+    ;;
+  *) exit 0 ;;
+esac
+exit 0
+STUB_ADB
+  chmod +x "'"$TMP"'/p1/adb"
+  PATH="'"$TMP"'/p1:$PATH" \
+    "'"$DIR"'/run-android.sh" --serial stub-emu --apk "'"$TMP"'/p1/fake.apk" --journey search-artist-hit --out "'"$TMP"'/p1/out.tsv" --timeout 2 >/dev/null 2>&1
+  grep -q "search-artist-hit	PASS" "'"$TMP"'/p1/out.tsv" && test "$(cat "'"$TMP"'/p1/typed_count")" -eq 2
+'
+
 # --help lists the new flags
 help="$("$DIR/run-smoke.sh" --help)"
 for flag in --allow-focus --apk --serial --avd --build-apk; do

@@ -720,6 +720,63 @@ android_run_browse_artists_to_artist() {
   fi
 }
 
+# Navigate to Search, focus search.field, enter <query> (verifying text landed and retrying
+# once if the IME animation dropped characters), wait for search.results, and dismiss the IME.
+# Sets ANDROID_STEP_ERR and returns 1 on failure.
+android_search_query() {
+  local query="$1"
+  ANDROID_STEP_ERR=""
+
+  android::dump >/dev/null || true
+  android::tap "nav.search" 2>/dev/null || true
+  if ! android::wait_for_tag "search.field" "$TIMEOUT"; then
+    ANDROID_STEP_ERR="tag search.field not rendered within ${TIMEOUT}s"
+    return 1
+  fi
+
+  local entered=false attempt field_text=""
+  for attempt in 1 2; do
+    android::tap "search.field" 2>/dev/null || true
+    sleep 0.3
+    android::dump >/dev/null || true
+    if [[ "$(android::count "search.clear")" -gt 0 ]]; then
+      android::tap "search.clear" 2>/dev/null || true
+      sleep 0.3
+    elif [[ $attempt -gt 1 ]]; then
+      # Select-all + delete before retrying so partial text doesn't remain.
+      adb_cmd shell input keycombination 113 29 >/dev/null 2>&1 || true
+      adb_cmd shell input keyevent 67 >/dev/null 2>&1 || true
+      sleep 0.2
+    fi
+    android::text "$query"
+    sleep 0.5
+    android::dump >/dev/null || true
+    field_text="$(android::node_text "search.field")"
+    if [[ "$field_text" == *"$query"* ]]; then
+      entered=true
+      break
+    fi
+    smoke::log "search.field did not receive '$query' on attempt $attempt (got: '$field_text'); retrying..."
+  done
+
+  if [[ "$entered" != "true" ]]; then
+    ANDROID_STEP_ERR="search.field did not receive query '$query' (got: '$field_text')"
+    return 1
+  fi
+
+  if ! android::wait_for_tag "search.results" "$TIMEOUT"; then
+    ANDROID_STEP_ERR="tag search.results not rendered within ${TIMEOUT}s"
+    return 1
+  fi
+
+  # Dismiss keyboard so search results have full vertical room (only if IME is shown)
+  if android::ime_shown; then
+    android::back
+    sleep 0.5
+  fi
+  return 0
+}
+
 android_run_search_artist_hit() {
   local id="search-artist-hit"
   smoke::require_journeys_file "$id"
@@ -730,21 +787,13 @@ android_run_search_artist_hit() {
     return 0
   fi
 
-  android::tap "nav.search" 2>/dev/null || true
-  sleep 0.5
-  android::dump >/dev/null || true
-
-  # Focus the field first so typed text lands in it, not on whatever had focus.
-  android::tap "search.field" 2>/dev/null || true
-  sleep 0.3
-  android::dump >/dev/null || true
-  if [[ "$(android::count "search.clear")" -gt 0 ]]; then
-    android::tap "search.clear" 2>/dev/null || true
-    sleep 0.3
+  if ! android_search_query "moe"; then
+    android_screenshot "$id"
+    smoke::result "android" "$id" "FAIL" "$ANDROID_STEP_ERR"
+    return 0
   fi
-  android::text "moe"
 
-  if android::wait_for_tag "search.section.artists" "$TIMEOUT"; then
+  if android_scroll_to "search.section.artists" "search.results"; then
     smoke::result "android" "$id" "PASS" "query 'moe' yielded hits in search.section.artists"
   else
     android_screenshot "$id"
@@ -880,30 +929,10 @@ android_run_search_result_sections() {
     return 0
   fi
 
-  android::tap "nav.search" 2>/dev/null || true
-  sleep 0.5
-  android::dump >/dev/null || true
-
-  # Focus the field first so typed text lands in it, not on whatever had focus.
-  android::tap "search.field" 2>/dev/null || true
-  sleep 0.3
-  android::dump >/dev/null || true
-  if [[ "$(android::count "search.clear")" -gt 0 ]]; then
-    android::tap "search.clear" 2>/dev/null || true
-    sleep 0.3
-  fi
-  android::text "ghost"
-
-  if ! android::wait_for_tag "search.results" "$TIMEOUT"; then
+  if ! android_search_query "ghost"; then
     android_screenshot "$id"
-    smoke::result "android" "$id" "FAIL" "tag search.results not rendered within ${TIMEOUT}s"
+    smoke::result "android" "$id" "FAIL" "$ANDROID_STEP_ERR"
     return 0
-  fi
-
-  # Dismiss keyboard so search results have full vertical room (only if IME is shown)
-  if android::ime_shown; then
-    android::back
-    sleep 0.5
   fi
 
   local missing=()
