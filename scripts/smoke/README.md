@@ -181,6 +181,10 @@ verification comment on each `covered` issue.
 android→mac and mac→android, plus an M3U track like mac→android). `run-smoke.sh --platform both` runs it after both platform runners; skip it
 with `--no-sync`. Run it alone: `scripts/smoke/sync-roundtrip.sh --tag <tag> --out <file> [--timeout 30] [--no-reset] [--serial <id>] [--avd <name>]`.
 
+**Off by default.** The steps act on the Mac beta's real favorites and history, copy that history to
+staging, and wipe every beta pairing afterwards, so all five journeys `SKIP` unless
+`CCTV_SMOKE_SYNC_ALLOW_OWNER_DATA=1` is set.
+
 Prerequisites:
 - Couch Tour Beta (macOS) running and an Android device with the beta attached (both betas default to the
   isolated staging sync group, D314). `sync-roundtrip.sh` pairs them automatically before the first

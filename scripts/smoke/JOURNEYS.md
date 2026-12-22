@@ -128,6 +128,9 @@ selected) and reported under platform `sync`, one result line per direction. Eac
 round trip: an action on one client (`--sync-step <action>`), then an assertion on the other client
 (`--sync-step <assertion>`) polled for the timeout (default **30s**, `--timeout`).
 
+- **Off by default**: the Mac client is the owner's own beta, so pairing uploads its real history to
+  staging, the steps change its real favorites, and the reset drops every beta pairing. All five
+  directions `SKIP`, with nothing paired or reset, unless `CCTV_SMOKE_SYNC_ALLOW_OWNER_DATA=1`.
 - **Fixture `staging-group`**: both betas are installed and paired to the isolated staging sync group
   (#359). Pairing is automated by `sync-roundtrip.sh` (`pair-start` on Mac → `pair-join` on Android
   with `CCTV_SMOKE_PAIR_CODE` → `pair-confirm` on both). Env: `CCTV_SMOKE_SYNC_ARTIST_MAC` (`<backend>.<id>`)

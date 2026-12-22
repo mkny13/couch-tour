@@ -1116,9 +1116,7 @@ android_run_entity_links() {
       smoke::result "android" "$id" "FAIL" "nowplaying.link.${link%%:*} not found on Now Playing"
       return 0
     fi
-    sleep 1.5
-    android::dump >/dev/null || true
-    if [[ "$(android::count "$expect")" -eq 0 ]]; then
+    if ! android::wait_for_tag "$expect" "$TIMEOUT"; then
       android_screenshot "$id"
       smoke::result "android" "$id" "FAIL" "tapping nowplaying.link.${link%%:*} did not reach $expect"
       return 0
@@ -1162,6 +1160,23 @@ android::to_bottom_bar() {
   android::row_present "nav.library"
 }
 
+# open-url.field holds <url> exactly once (text left from an earlier try would add a second "://").
+android::url_entered() {
+  local text rest
+  android::dump >/dev/null || true
+  text="$(android::node_text "open-url.field")"
+  [[ "$text" == *"$1"* ]] || return 1
+  rest=${text/"$1"/}
+  [[ "$rest" != *"://"* ]]
+}
+# Clears open-url.field; satisfied once no part of a URL is left in it.
+android::url_cleared() {
+  adb_cmd shell input keycombination 113 29 >/dev/null 2>&1 || true
+  adb_cmd shell input keyevent 67 >/dev/null 2>&1 || true
+  android::dump >/dev/null || true
+  [[ "$(android::node_text "open-url.field")" != *"http"* ]]
+}
+
 ANDROID_STEP_ERR=""
 # Library > Open URL > <url> > Open, then wait for the source screen's Play button.
 android::open_external() {
@@ -1181,19 +1196,16 @@ android::open_external() {
     android::tap "open-url.field" || true
     sleep 0.5
     if [[ $attempt -gt 1 ]]; then
-      # Select-all + delete before retrying so partial text doesn't remain.
-      adb_cmd shell input keycombination 113 29 >/dev/null 2>&1 || true
-      adb_cmd shell input keyevent 67 >/dev/null 2>&1 || true
-      sleep 0.2
+      # Typing over leftover text would mix the two, so wait until the field is really empty.
+      smoke::poll "$TIMEOUT" android::url_cleared || true
     fi
     android::text "$url"
-    sleep 0.5
-    android::dump >/dev/null || true
-    field_text="$(android::node_text "open-url.field")"
-    if [[ "$field_text" == *"$url"* ]]; then
+    # On a busy host the characters keep arriving for seconds after adb returns.
+    if smoke::poll "$TIMEOUT" android::url_entered "$url"; then
       entered=true
       break
     fi
+    field_text="$(android::node_text "open-url.field")"
     smoke::log "open-url.field did not receive full URL on attempt $attempt (got: '$field_text'); retrying..."
   done
   if [[ "$entered" != "true" ]]; then

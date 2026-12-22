@@ -52,7 +52,7 @@ run() {
   : > "$TMP/calls"
   : > "$TMP/calls.pair"
   env CCTV_SMOKE_RUN_MAC="$TMP/run-mac.sh" CCTV_SMOKE_RUN_ANDROID="$TMP/run-android.sh" \
-      CCTV_SMOKE_SYNC_RESET="$TMP/reset.sh" ${envs[@]+"${envs[@]}"} \
+      CCTV_SMOKE_SYNC_RESET="$TMP/reset.sh" CCTV_SMOKE_SYNC_ALLOW_OWNER_DATA=1 ${envs[@]+"${envs[@]}"} \
       "$DIR/sync-roundtrip.sh" --tag t --out "$TMP/$name.tsv" --timeout 5 ${args[@]+"${args[@]}"} >/dev/null 2>"$TMP/$name.err"
   RC=$?
 }
@@ -160,6 +160,11 @@ check "pair-start-unavail: reason mentions pair-start" grep -q "pairing failed: 
 check "pair-start-unavail: reason names the missing control" grep -q "UNAVAILABLE: sync.pair not shown" "$TMP/pair-start-unavail.tsv"
 check "pair-start-unavail: pair-join never called" bash -c "! grep -qx 'android pair-join' '$TMP/calls'"
 check "pair-start-unavail: reset still ran" reset_called
+
+run off-by-default CCTV_SMOKE_SYNC_ALLOW_OWNER_DATA=
+check "off by default: exit 0" test "$RC" = 0
+check "off by default: neither client is driven and staging is not reset" test ! -s "$TMP/calls"
+check "off by default: all five directions SKIP" test "$(awk -F'\t' '$3=="SKIP"' "$TMP/off-by-default.tsv" | wc -l | tr -d ' ')" = 5
 
 run confirm-unavail STUB_RC_android_pair_confirm=4
 check "confirm-unavail: reason names the missing control" grep -q "android pair-confirm (UNAVAILABLE: sync.pair not shown)" "$TMP/confirm-unavail.tsv"

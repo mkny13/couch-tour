@@ -7,6 +7,8 @@
 #
 # Usage: scripts/smoke/sync-roundtrip.sh [--tag <tag>] [--out <file>] [--timeout <s>] [--no-reset] [--serial <id>] [--avd <name>]
 #
+# Off by default: every direction SKIPs, and nothing is paired or reset, unless
+# CCTV_SMOKE_SYNC_ALLOW_OWNER_DATA=1, because the steps act on the Mac beta's real data.
 # Pairs both betas automatically against the staging group before running directions.
 # Teardown always runs scripts/smoke-sync-reset.sh --yes, even when a step fails,
 # so the group is left clean (which wipes pairings; the next run re-pairs automatically).
@@ -35,7 +37,7 @@ while [[ $# -gt 0 ]]; do
     --no-reset) DO_RESET=false; shift ;;
     --serial) [[ -n "${2:-}" ]] || smoke::die 1 "--serial requires an id"; SERIAL="$2"; shift 2 ;;
     --avd) [[ -n "${2:-}" ]] || smoke::die 1 "--avd requires a name"; AVD="$2"; shift 2 ;;
-    -h|--help) sed -n '2,16p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,18p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) smoke::die 1 "Unknown argument: $1" ;;
   esac
 done
@@ -178,7 +180,14 @@ direction() {
   esac
 }
 
-pair_clients
+# The Mac client is the owner's own beta: pairing uploads its real history to staging, the steps
+# toggle its real favorites, and the reset drops every beta pairing. So this runs only on request.
+if [[ "${CCTV_SMOKE_SYNC_ALLOW_OWNER_DATA:-}" == 1 ]]; then
+  pair_clients
+else
+  PAIR_FAIL="not run: the sync steps change the Mac beta's own favorites and history (set CCTV_SMOKE_SYNC_ALLOW_OWNER_DATA=1 to allow)"
+  DO_RESET=false
+fi
 
 PRE="android:favorite-ensure-absent mac:favorite-ensure-absent"
 direction favorite-syncs-android-to-mac android favorite-add    mac     favorite-present
