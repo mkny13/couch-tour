@@ -923,3 +923,8 @@ A sync takes a round trip, and the user can change track, finish or remove a sho
 - **Tap to play:** Auto returns only a media ID. Browse-tree tracks are keyed `play:<index>:<encoded track id>:<folder id>` (`AutoTrackId`), and `onSetMediaItems` rebuilds the folder's queue from it. The folder is in the ID rather than an in-memory map so a tap still works after the service process dies.
 - **Resume:** the car lists a resumed queue from the saved track on, but plays the *whole* queue at the real index, because progress is saved by index. The saved track now also resumes at its saved position, superseding D73's "right track, not the right second".
 - **Paused restore:** `saveNow` skips a restored queue that hasn't played or moved. Re-stamping it made an old position newest, and sync is last-writer-wins. macOS already behaved this way.
+
+**D392 — The sync server reserves sequence numbers in the same transaction as the rows (#1160).**
+Each push bumped the group's `seqs` counter in one round trip and wrote its rows in the next. A second device syncing between the two took a higher seq and returned it as its cursor, so it never pulled the first device's row. `reserveSeqs` is now the first statement of the same `env.DB.batch()` as the rows, which D1 runs as one transaction, and each row reads its seq from the bumped counter. This applies to all five synced tables. No schema or wire change. Rows missed before this fix aren't re-sent; they arrive when the item next changes or on a full resync.
+
+**Tests:** `sync/test/sync.test.ts` holds one device's push before each of its database calls in turn while another device syncs, and checks that the second device still gets the row.

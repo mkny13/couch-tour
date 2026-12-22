@@ -1986,3 +1986,86 @@ describe("external sources (#1085)", () => {
     expect(seen).toContain("late");
   });
 });
+
+// #1160: the seq counter used to be bumped in one round trip and the rows written in the next.
+// A pull landing between the two moved its cursor past a row that didn't exist yet, so that
+// device never received it. Holding every database call of one push at each point in turn covers
+// the gap wherever it is, without depending on how the handler is written.
+describe("a pull during another device's push (#1160)", () => {
+  function progressRow(queueKey: string, updatedAt: number) {
+    return {
+      queueKey, title: "t", subtitle: "s", artUrl: null, trackIndex: 0, positionMs: 1,
+      trackTitle: "x", updatedAt, finished: false, dismissed: false, artist: "Phish", deletedAt: null,
+    };
+  }
+
+  function syncRequest(token: string, since: number, changes: unknown[]) {
+    return req("/sync", {
+      method: "POST",
+      headers: { "content-type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ since, changes }),
+    });
+  }
+
+  /** Runs `interrupt` just before the `at`th database round trip. Returns how many there were. */
+  async function pushInterruptedAt(token: string, change: unknown, at: number, interrupt: () => Promise<void>) {
+    let trips = 0;
+    const before = async () => {
+      if (trips++ === at) await interrupt();
+    };
+    const wrapStatement = (statement: D1PreparedStatement): D1PreparedStatement =>
+      new Proxy(statement, {
+        get(target, prop) {
+          if (prop === "bind") return (...args: unknown[]) => wrapStatement(target.bind(...args));
+          if (prop === "raw$") return target;
+          const value = Reflect.get(target, prop, target);
+          if (typeof value !== "function") return value;
+          return async (...args: unknown[]) => {
+            await before();
+            return value.apply(target, args);
+          };
+        },
+      });
+    const db = new Proxy(env.DB, {
+      get(target, prop) {
+        if (prop === "prepare") return (sql: string) => wrapStatement(target.prepare(sql));
+        if (prop === "batch") {
+          return async (statements: D1PreparedStatement[]) => {
+            await before();
+            return target.batch(statements.map((s) => Reflect.get(s, "raw$") as D1PreparedStatement));
+          };
+        }
+        const value = Reflect.get(target, prop, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    const ctx = createExecutionContext();
+    const response = await worker.fetch(syncRequest(token, 0, [change]), { ...env, DB: db }, ctx);
+    await waitOnExecutionContext(ctx);
+    expect(response.status).toBe(200);
+    return trips;
+  }
+
+  test("the other device still receives the pushed row, wherever the pull lands", async () => {
+    let trips = 1;
+    for (let at = 0; at < trips; at++) {
+      const { tokenA, tokenB } = await pairTwoDevices();
+      const now = Date.now();
+      const seen: string[] = [];
+      let cursor = 0;
+      const syncB = async (changes: unknown[]) => {
+        const response = await call(syncRequest(tokenB, cursor, changes));
+        expect(response.status).toBe(200);
+        const body = (await response.json()) as { seq: number; changes: { queueKey: string }[] };
+        cursor = body.seq;
+        seen.push(...body.changes.map((c) => c.queueKey));
+      };
+      trips = await pushInterruptedAt(tokenA, progressRow("show:A", now - 10), at, () =>
+        syncB([progressRow("show:B", now - 5)])
+      );
+      await syncB([]);
+      expect(seen, `pull before database call ${at}`).toContain("show:A");
+    }
+    expect(trips).toBeGreaterThan(3);
+  });
+});
