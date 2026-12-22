@@ -1112,8 +1112,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     val matchedTrack = sourceDetail.tracks.find { it.title == currentTrackTitle }
                     if (matchedTrack != null) {
+                        // Null key: comparison is ephemeral and must not overwrite saved progress or create In Progress rows.
                         val info = QueueInfo(
-                            key = sourceDetail.queueKey,
+                            key = null,
                             title = sourceDetail.summary.date,
                             subtitle = sourceDetail.summary.where,
                             art = sourceDetail.summary.artUrl ?: sourceDetail.tracks.firstOrNull()?.artUrl,
