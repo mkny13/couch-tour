@@ -220,4 +220,19 @@ class ExternalSourcesTest {
         assertEquals(1, r.entries.size)
         assertEquals(2, r.rejectedCount)
     }
+
+    @Test
+    fun `archive download m3u url is recognized as m3u and headerless mp3 lines parse`() {
+        val url = "https://archive.org/download/stnickspicks2024.flac16/stnickspicks2024.flac16_vbr.m3u"
+        assertEquals(ExternalSourceRef.M3u(url), parseExternalSourceUrl(url))
+        val r = parseM3u(
+            "https://archive.org/download/stnickspicks2024.flac16/stnickspicks2024s1t01.mp3\n" +
+                "https://archive.org/download/stnickspicks2024.flac16/stnickspicks2024s1t02.mp3\n",
+            url,
+        )
+        assertEquals(0, r.rejectedCount)
+        assertEquals(2, r.entries.size)
+        assertEquals("m3u:" + sha256Hex(url) + "/0", r.entries[0].id)
+        assertEquals("stnickspicks2024s1t01", r.entries[0].title)
+    }
 }
