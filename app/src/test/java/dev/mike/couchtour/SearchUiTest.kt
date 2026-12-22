@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -198,6 +199,32 @@ class SearchUiTest {
         ui.compose.waitForIdle()
         assertEquals("recording/{backend}/{artistId}/{date}?src={src}", nav().currentRoute)
         assertEquals("grateful-dead", nav().arg("artistId"))
+    }
+
+    @Test
+    fun `relisten artist hit renders search section artists`() {
+        val moeServers = CatalogServers(
+            phishIn = mapOf(
+                "/search/moe" to """{"exact_show": null, "other_shows": [], "tracks": [], "playlists": []}""",
+            ),
+            relisten = mapOf(
+                "/v3/search" to """{
+                    "Artists": [{"uuid":"4ff36bf3-e959-3617-45d4-07fc7a9d6278","slug":"moe","name":"moe.","show_count":1200,"features":{"sets":true}}],
+                    "Shows": [], "Songs": [], "Venues": []
+                }""",
+            ),
+        )
+        moeServers.start()
+        try {
+            search("moe")
+            ui.compose.waitUntil(5_000) {
+                ui.compose.onAllNodes(hasTestTag(A11yTags.SEARCH_SECTION_ARTISTS)).fetchSemanticsNodes().isNotEmpty()
+            }
+            ui.compose.onNodeWithTag(A11yTags.SEARCH_SECTION_ARTISTS).assertIsDisplayed()
+            ui.compose.onNodeWithText("moe.").assertIsDisplayed()
+        } finally {
+            moeServers.shutdown()
+        }
     }
 
     private fun tweezerHits() = SearchHits(
