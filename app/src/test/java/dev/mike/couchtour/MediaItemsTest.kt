@@ -537,4 +537,32 @@ class MediaItemsTest {
         assertEquals("Mistletapes 2026", items[1].mediaMetadata.artist)
         assertEquals("Mistletapes 2026", items[1].mediaMetadata.extras?.getString(Keys.ARTIST_NAME))
     }
+
+    @Test
+    fun `external tracks queue their FLAC and keep the MP3 for Cast`() {
+        PlaybackSettings.setAudioQuality(AudioQuality.LOSSLESS)
+        val tracks = listOf(
+            PlayableTrack(id = "a", title = "A", url = "https://x.test/a.mp3", flacUrl = "https://x.test/a.flac"),
+            PlayableTrack(id = "b", title = "B", url = "https://x.test/b.mp3"),
+        )
+        val items = externalTrackItems("q", "T", "S", tracks)
+        assertEquals("https://x.test/a.flac", items[0].localConfiguration?.uri.toString())
+        assertEquals("https://x.test/a.flac", items[0].mediaMetadata.extras?.getString(Keys.FLAC_URL))
+        assertEquals("https://x.test/a.mp3", items[0].mediaMetadata.extras?.getString(Keys.MP3_URL))
+        assertEquals("https://x.test/b.mp3", items[1].localConfiguration?.uri.toString())
+        assertNull(items[1].mediaMetadata.extras?.getString(Keys.FLAC_URL))
+    }
+
+    @Test
+    fun `external compilation titles are split into song, artist and gig`() {
+        val title = "Little Drummer Boy - Jerry Joseph and the Jackmormons - 2025-12-27 - The Star Theater, Portland, OR"
+        val tracks = listOf(PlayableTrack(id = "a", title = title, url = "https://x.test/a.mp3"))
+        val meta = externalTrackItems("q", "Mistletapes 2026", "archive.org", tracks)[0].mediaMetadata
+        assertEquals("Little Drummer Boy", meta.title)
+        assertEquals("Jerry Joseph and the Jackmormons", meta.extras?.getString(Keys.ARTIST_NAME))
+        assertEquals("The Star Theater, Portland, OR · 2025-12-27", meta.extras?.getString(Keys.VENUE_NAME))
+        // A show date, or an album starting with one, would link to an unrelated phish.in show.
+        assertEquals("The Star Theater, Portland, OR · 2025-12-27", meta.albumTitle)
+        assertNull(meta.extras?.getString(Keys.SHOW_DATE))
+    }
 }

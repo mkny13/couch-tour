@@ -375,7 +375,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             trackSlug = extras?.getString(Keys.TRACK_SLUG),
             jamChartNotes = extras?.getString(Keys.JAM_CHART_NOTES),
             queue = queueTracks(c),
-            streamUrl = c.currentMediaItem?.localConfiguration?.uri?.toString(),
+            // Only external likes save this, and the track list saves the MP3 for the same track.
+            streamUrl = extras?.getString(Keys.MP3_URL)
+                ?: c.currentMediaItem?.localConfiguration?.uri?.toString(),
         )
 
         // When playback reaches the end of the show (after encore), prompt for next tour stop (#85)
