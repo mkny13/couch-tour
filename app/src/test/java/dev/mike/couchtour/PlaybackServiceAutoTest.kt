@@ -182,6 +182,37 @@ class PlaybackServiceAutoTest {
     }
 
     @Test
+    fun `seeking back to the original resume target after advancing saves the rewound position`() {
+        val showKey = "show:1997-11-22"
+        val row = saved(showKey, 1, "Black-Eyed Katy")
+        val vm = PlayerViewModel(app)
+        vm.attachForTest(browser)
+        runBlocking { vm.loadQueueForRestore(row, parseQueueKey(showKey)!!, 1, 45_000L) }
+        val player = service.session!!.player
+        waitUntil { player.mediaItemCount > 0 }
+        assertEquals(3, player.mediaItemCount)
+
+        service.playerListener.onPlaybackStateChanged(Player.STATE_READY)
+
+        // Play and advance to track 2, then pause so progress saves track 2.
+        player.playWhenReady = true
+        player.seekTo(2, 10_000L)
+        player.playWhenReady = false
+        service.saveNow()
+        waitUntil { runBlocking { dao.get(showKey) }!!.trackIndex == 2 }
+        assertEquals(2, runBlocking { dao.get(showKey) }!!.trackIndex)
+
+        // Seek back to the exact original resume target (1, 45_000L) while paused and save.
+        player.seekTo(1, 45_000L)
+        service.saveNow()
+        waitUntil { runBlocking { dao.get(showKey) }!!.trackIndex == 1 }
+        val rewound = runBlocking { dao.get(showKey) }!!
+        assertEquals(1, rewound.trackIndex)
+        assertEquals("Black-Eyed Katy", rewound.trackTitle)
+        assertEquals(45_000L, rewound.positionMs)
+    }
+
+    @Test
     fun `track ids survive colons in both the track and its folder`() {
         val id = AutoTrackId(3, "archive:item/a b:c.mp3", BrowseNode.Resume("archive:item").id)
         assertEquals(id, AutoTrackId.parse(id.id))
