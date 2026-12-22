@@ -153,14 +153,17 @@ pair_clients() {
 
 # direction <id> <action-plat> <action-step> <assert-plat> <assert-step> [depends-on-id]
 # Records PASS/FAIL/SKIP for one direction; evidence is identifier-level only.
+# The apps only sync on their own schedule (up to 15 minutes), so each side is told to sync after the
+# action: this checks that a change crosses over, not how soon the apps would send it by themselves.
 # $PRE ("plat:step ..." words) run first and must all succeed: the staging group can't be wiped
 # up front (reset also drops the pairings), so each direction instead forces both clients into a
 # known starting state, and a PASS then means this run's action synced, not that a stale or
 # locally-toggled row happened to match.
 declare -a FAILED_IDS=()
 PRE=""
+SYNC_BOTH="android:sync-now mac:sync-now"
 direction() {
-  local id="$1" ap="$2" as="$3" bp="$4" bs="$5" dep="${6:-}" r pre pp ps
+  local id="$1" ap="$2" as="$3" bp="$4" bs="$5" dep="${6:-}" r pre pp ps sp
   [[ -z "$ABORT" ]] || { smoke::result sync "$id" SKIP "not run: $ABORT"; return 0; }
   [[ -z "$PAIR_FAIL" ]] || { smoke::result sync "$id" SKIP "$PAIR_FAIL"; return 0; }
   if [[ -n "$dep" ]] && printf '%s\n' ${FAILED_IDS[@]+"${FAILED_IDS[@]}"} | grep -qx "$dep"; then
@@ -180,6 +183,11 @@ direction() {
     ABORT) smoke::result sync "$id" SKIP "not run: $ABORT"; return 0 ;;
     *) FAILED_IDS+=("$id"); smoke::result sync "$id" FAIL "$ap action '$as' did not complete ($r)"; return 0 ;;
   esac
+  for sp in "$ap" "$bp"; do
+    r="$(step "$sp" sync-now)"
+    [[ "$r" != ABORT ]] || ABORT="$sp runner failed preflight during sync step 'sync-now'$(why)"
+    [[ "$r" == OK ]] || { smoke::result sync "$id" SKIP "could not start a sync on $sp ($r$(why))"; return 0; }
+  done
   r="$(step "$bp" "$bs")"
   [[ "$r" != ABORT ]] || ABORT="$bp runner failed preflight during sync step '$bs'$(why)"
   case "$r" in
@@ -211,16 +219,16 @@ else
   fi
 fi
 
-PRE="android:favorite-ensure-absent mac:favorite-ensure-absent"
+PRE="android:favorite-ensure-absent $SYNC_BOTH mac:favorite-ensure-absent"
 direction favorite-syncs-android-to-mac android favorite-add    mac     favorite-present
 # The removal must start from a favorite both clients hold, or Android's own local removal would pass it.
 PRE="android:favorite-present mac:favorite-present"
 direction favorite-syncs-mac-to-android mac     favorite-remove android favorite-absent favorite-syncs-android-to-mac
-PRE="android:progress-ensure-absent mac:progress-ensure-absent"
+PRE="android:progress-ensure-absent $SYNC_BOTH mac:progress-ensure-absent"
 direction in-progress-syncs-android-to-mac android progress-start mac     progress-present
 PRE="android:progress-present mac:progress-present"
 direction in-progress-syncs-mac-to-android mac     progress-clear  android progress-absent in-progress-syncs-android-to-mac
-PRE="android:like-ensure-absent mac:like-ensure-absent"
+PRE="android:like-ensure-absent $SYNC_BOTH mac:like-ensure-absent"
 direction track-like-syncs-mac-to-android mac     like-add        android like-present
 
 # The emulator's favorite and In Progress row are fixtures for its own journeys (seeded-favorite),

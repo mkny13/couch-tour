@@ -1571,7 +1571,10 @@ android_sync_step() {
         android::wait_for_tag "$seed" "$TIMEOUT" || android_unavailable "$seed not shown after opening show"
       fi
       android::tap "$seed" || android_unavailable "cannot tap $seed"
-      sleep 5 ;;
+      sleep 5
+      # Left playing, it would keep saving newer progress and undo a removal made on the Mac.
+      adb_cmd shell input keyevent 127 >/dev/null 2>&1 || true
+      sleep 1 ;;
     progress-clear) android_clear_progress ;;
     progress-ensure-absent)
       android::tap "nav.home" 2>/dev/null || true
@@ -1622,6 +1625,13 @@ android_sync_step() {
     pair-confirm)
       android_open_sync_screen
       smoke::poll "$TIMEOUT" android_sync_paired || exit "$SMOKE_STEP_TIMEOUT" ;;
+    sync-now)
+      # Favorites only sync on Android's 15-minute timer, so a round trip asks for it.
+      android_on_sync_screen || android::to_bottom_bar || true
+      android_open_sync_screen
+      android::wait_for_tag "sync.now" "$TIMEOUT" || android_unavailable "sync.now not shown"
+      android::tap "sync.now" || android_unavailable "cannot tap sync.now"
+      sleep "${CCTV_SMOKE_SYNC_SETTLE:-5}" ;;
     *) smoke::die 1 "Unknown --sync-step: $step" ;;
   esac
   exit 0

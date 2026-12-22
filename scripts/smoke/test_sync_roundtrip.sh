@@ -82,6 +82,12 @@ android pair-confirm"
 ' _ "$TMP/calls"
 check "happy: CCTV_SMOKE_PAIR_CODE passed to pair-join" test "$(cat "$TMP/calls.pair")" = "PAIR1234"
 
+check "happy: the sender syncs before the receiver, then the receiver is checked" bash -c '
+  [[ "$(grep -A3 -x "android favorite-add" "$1" | tr "\n" ";")" == "android favorite-add;android sync-now;mac sync-now;mac favorite-present;" ]]
+' _ "$TMP/calls"
+run no-sync-now STUB_RC_mac_sync_now=4
+check "no-sync-now: all SKIP, never FAIL" test "$(grep -c "	SKIP	" "$TMP/no-sync-now.tsv")" = 5
+
 # 2. Android->Mac favorite never arrives (the #351 shape): that direction FAILs, the dependent
 #    Mac->Android removal SKIPs, progress directions are unaffected, and the reset still runs.
 run fav-timeout STUB_RC_mac_favorite_present=3

@@ -95,6 +95,8 @@ case "$1" in
               echo sync > "$S/screen"; echo "tap settings.sync" >> "$S/log"
             elif [[ "$screen" == sync && -e "$S/paired" && "$xy" == 540,450 ]]; then
               rm -f "$S/paired"; echo "tap sync.unlink" >> "$S/log"
+            elif [[ "$screen" == sync && -e "$S/paired" && "$xy" == 875,600 ]]; then
+              echo "tap sync.now" >> "$S/log"
             elif [[ "$screen" == sync && ! -e "$S/paired" && "$xy" == 525,950 ]]; then
               echo "tap sync.code_input" >> "$S/log"
             elif [[ "$screen" == sync && ! -e "$S/paired" && "$xy" == 175,1150 ]]; then
@@ -208,6 +210,12 @@ check "pair-confirm (paired): exit 0" test "$RC" = 0
 # pair-join leaves the app on the Sync screen, where nav.settings is a no-op.
 START_SCREEN=sync pair_step confirm_on_sync pair-confirm "" yes
 check "pair-confirm (already on the Sync screen): exit 0" test "$RC" = 0
+
+export CCTV_SMOKE_SYNC_SETTLE=0
+pair_step sync_now sync-now "" yes
+check "sync-now (paired): exit 0 and tapped Sync now" bash -c "test $RC = 0 && grep -qx 'tap sync.now' '$TMP/state/log'"
+pair_step sync_now_unpaired sync-now "" no
+check "sync-now (unpaired): exit 4" test "$RC" = 4
 
 UPDATE_DIALOG=1 pair_step confirm_update pair-confirm "" yes
 check "'Update available' dialog: dismissed, then the step runs" bash -c "test $RC = 0 && grep -qx 'tap Dismiss' '$TMP/state/log'"

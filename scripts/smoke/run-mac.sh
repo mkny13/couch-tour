@@ -1645,6 +1645,11 @@ mac_sync_step() {
     pair-confirm)
       mac_open_settings_sync
       smoke::poll "$TIMEOUT" mac_sync_paired || exit "$SMOKE_STEP_TIMEOUT" ;;
+    sync-now)
+      # The app only syncs on launch, on activation and every 15 minutes, so a round trip asks for it.
+      mac_open_settings_sync
+      mac::click_retry "sync.sync_now" "$DEEP" || mac_unavailable "cannot click sync.sync_now"
+      sleep "${CCTV_SMOKE_SYNC_SETTLE:-5}" ;;
     *) smoke::die 1 "Unknown --sync-step: $step" ;;
   esac
   exit 0

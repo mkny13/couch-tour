@@ -101,6 +101,7 @@ mac::click() {
         printf '%s' "${STUB_CODE:-ABCD1234}" > "$S/code"
       fi
       return 0 ;;
+    sync.sync_now) [[ -e "$S/paired" ]]; return ;;
     sidebar.nav.home) rm -f "$S/show_open"; : > "$S/home_open"; return 0 ;;
     home.in_progress.menu)
       [[ -e "$S/home_open" && -e "$S/in_progress" ]] || return 1
@@ -191,6 +192,14 @@ check "pair-confirm (paired): opened Settings" grep -qx "click sidebar.nav.setti
 # 6. pair-confirm when unpaired times out with exit $SMOKE_STEP_TIMEOUT (3)
 run_step confirm_timeout pair-confirm no yes
 check "pair-confirm (unpaired timeout): exit 3" test "$RC" = 3
+
+# 6b. sync-now presses the button on the Sync tab.
+CCTV_SMOKE_SYNC_SETTLE=0
+run_step sync_now sync-now yes
+check "sync-now (paired): exit 0" test "$RC" = 0
+check "sync-now (paired): pressed Sync now" grep -qx "click sync.sync_now" "$LOG_FILE"
+run_step sync_now_unpaired sync-now no
+check "sync-now (unpaired): exit 4" test "$RC" = 4
 
 # 7. In-progress seed & clear steps (#1068)
 run_progress_step() {

@@ -138,6 +138,8 @@ round trip: an action on one client (`--sync-step <action>`), then an assertion 
   and `CCTV_SMOKE_SYNC_ARTIST_ANDROID` (`<artistKey>`) name the same artist on each platform (non-secret
   defaults in `scripts/smoke/fixtures.env`, preflight-checked by `weekly-smoke.sh`); the per-platform
   control hooks are listed in README.md.
+- **Sync is requested, not waited for**: after each action both clients press Sync now (sender first). The
+  apps otherwise sync only on their own schedule, up to 15 minutes, so these journeys don't cover that timing.
 - **Clean state**: teardown runs `scripts/smoke-sync-reset.sh --pair-code=<code> --yes`, even when a step fails
   or times out. It deletes only the group this run created; other paired betas keep theirs.
 - **Result semantics**: a timeout is `FAIL` attributed to the asserting direction. A control or fixture
