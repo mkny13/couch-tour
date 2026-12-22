@@ -441,21 +441,28 @@ internal fun localPlaylistTrackItems(playlistId: String, name: String, resolved:
 internal fun externalTrackItems(queueKey: String, title: String, subtitle: String, tracks: List<PlayableTrack>): List<MediaItem> {
     val info = QueueInfo(queueKey, title, subtitle, art = null, artist = title, artistId = "")
     return tracks.map {
+        // Compilations put song, artist, date and venue in one title (#966). The title itself stays
+        // whole because resume matches on it (externalResumeIndex); screens shorten it with
+        // displayTrackTitle.
+        val parts = parseTitleParts(it.title)
         coreMediaItem(
             id = it.id,
             title = it.title,
             url = it.url,
             art = null,
             waveformUrl = it.waveformUrl,
+            // The gig date goes last in the venue line and never in showDate: a show date, or an
+            // album that starts with one, links to the phish.in show of that day.
             showDate = null,
-            venueName = null,
+            venueName = parts?.let { p -> "${p.venue.ifEmpty { title }} · ${p.date}" },
             info = info,
+            flacUrl = it.flacUrl,
             setName = it.setName,
             trackPosition = it.position + 1,
             durationMs = it.durationMs,
             levelingKey = it.id,
             // Per-track performer when the source names one (#1081), else the item title.
-            artist = it.artist ?: info.artist,
+            artist = it.artist ?: parts?.artist ?: info.artist,
         )
     }
 }

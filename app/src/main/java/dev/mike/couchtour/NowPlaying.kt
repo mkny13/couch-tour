@@ -426,7 +426,7 @@ fun NowPlayingScreen(vm: PlayerViewModel, nav: NavHostController) {
                     color = ledger.textSubtle
                 )
                 Text(
-                    text = state.trackTitle.ifEmpty { "Track" },
+                    text = displayTrackTitle(state.trackTitle, state.queueKey).ifEmpty { "Track" },
                     fontSize = 24.sp,
                     fontWeight = FontWeight.Medium,
                     letterSpacing = (-0.015).sp,
