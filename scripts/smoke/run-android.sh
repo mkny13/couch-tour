@@ -963,6 +963,23 @@ android_run_live_data_not_mockup() {
   smoke::result "android" "$id" "SKIP" "unimplemented live data verification"
 }
 
+# Artists -> moe. -> first period -> first show, leaving $1 (show.play) on screen. Home's Next Tour
+# Stops and Discover depend on the day's data and may be absent (#1189); this route always exists.
+android_open_catalog_show() {
+  local seed="$1" show
+  android::tap "nav.home" 2>/dev/null || true
+  android::wait_for_tag "nav.home" "$TIMEOUT" || true
+  android_scroll_to "home.browse-artists" "" up && android::tap "home.browse-artists" || return 1
+  android::wait_for_tag "artists.list" "$TIMEOUT" || return 1
+  android_scroll_to "artists.row.relisten.moe" "artists.list" && android::tap "artists.row.relisten.moe" || return 1
+  android::wait_for_tag "artist.period.row." "$TIMEOUT" && android::tap "artist.period.row." || return 1
+  android::wait_for_tag "shows.row." "$TIMEOUT" || return 1
+  show="$(android_parse query "shows.row." | cut -f1 | sed 's/.*:id\///' | head -n1)"
+  # Tap the row's date text: the row's centre can land on a tag chip, which filters instead.
+  android::tap "${show##*.row.}" || android::tap "$show" || return 1
+  android::wait_for_tag "$seed" "$TIMEOUT"
+}
+
 android_run_playback_reaches_playing() {
   local id="playback-reaches-playing"
   smoke::require_journeys_file "$id"
@@ -1001,8 +1018,8 @@ android_run_playback_reaches_playing() {
     elif [[ "$(android::count "home.section.discover.row.")" -gt 0 ]]; then
       android::tap "home.section.discover.row." && opened=true
     fi
-    if [[ "$opened" == "true" ]]; then
-      android::wait_for_tag "$seed" "$TIMEOUT" || true
+    if [[ "$opened" != "true" ]] || ! android::wait_for_tag "$seed" "$TIMEOUT"; then
+      android_open_catalog_show "$seed" || true
     fi
   fi
   if ! android::tap "$seed"; then
@@ -1524,7 +1541,7 @@ android_sync_step() {
         elif [[ "$(android::count "home.section.discover.row.")" -gt 0 ]]; then
           android::tap "home.section.discover.row." || android_unavailable "cannot tap home.section.discover.row."
         else
-          android_unavailable "no show row on Home to open before $seed"
+          android_open_catalog_show "$seed" || android_unavailable "no show row on Home, and no show reachable through Artists, to open before $seed"
         fi
         android::wait_for_tag "$seed" "$TIMEOUT" || android_unavailable "$seed not shown after opening show"
       fi

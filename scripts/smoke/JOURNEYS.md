@@ -202,7 +202,7 @@ round trip: an action on one client (`--sync-step <action>`), then an assertion 
 - **id**: `playback-reaches-playing`
 - **platforms**: `android`
 - **fixture**: `none`
-- **steps**: Navigate to Home or search, initiate playback of a track or show (or via seed track tag), and poll media session state.
+- **steps**: Open a show from Home (Next Tour Stops or Discover); if Home has neither, or that show has nothing to play, open one through Artists → `artists.row.relisten.moe` → first `artist.period.row.*` → first `shows.row.*`. Press `show.play` and poll media session state.
 - **pass condition**: After starting playback, `adb shell dumpsys media_session` for the app reports playback state `state=PLAYING` (`state=3`) within the timeout.
 
 ### `entity-links`
@@ -250,7 +250,7 @@ round trip: an action on one client (`--sync-step <action>`), then an assertion 
 - **id**: `tag-browse`
 - **platforms**: `mac, android`
 - **fixture**: `none`
-- **steps**: Open a Phish show with a show-level tag: on Android, Artists → Phish → `Tags` (`tags.index`) → `SBD` (`tags.row`) → first `tag.row.show`; on macOS, Search `2024-08-14` → Shows tab (`search.tab.shows`) → `search.link.date` → `show.detail`. Tap/click the header tag (`show.link.tag`).
+- **steps**: Open a Phish show with a show-level tag: on Android, Artists → Phish → `Tags` (`tags.index`) → `SBD` (`tags.row`) → first `tag.row.show`; on macOS, Artists → Phish (`artists.row.phishin.phish`) → 2024 (`artist.period.row.2024`) → `shows.row.2024-08-14` → `show.detail`. Tap/click the header tag (`show.link.tag`).
 - **pass condition**: Both `tag.screen` and at least one `tag.row.show` (`tag.row.show.*` on macOS) are present after the tap/click (#989).
 
 ### `track-like-syncs-mac-to-android`

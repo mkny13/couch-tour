@@ -474,6 +474,20 @@ function run(argv) {
 JXA
 }
 
+# Opens Couch Tour Beta. Right after a quit LaunchServices can still hold the old instance and
+# refuse with error -600 even though the process is gone (#1188), so a refused open is retried.
+mac::open_beta() {
+  local attempt max=5 args=(-b "$BUNDLE_ID")
+  # Preserve focus by default in case the owner switched apps while Beta quit.
+  [[ "$ALLOW_FOCUS" == "true" ]] || args=(-g "${args[@]}")
+  for ((attempt = 1; attempt <= max; attempt++)); do
+    open "${args[@]}" && return 0
+    smoke::log "open $BUNDLE_ID was refused (attempt $attempt/$max)"
+    ((attempt < max)) && sleep "${SMOKE_OPEN_RETRY_DELAY:-1}"
+  done
+  return 1
+}
+
 # Quits and reopens Couch Tour Beta by bundle id, then waits for sidebar.nav.home.
 mac::relaunch() {
   # Quitting Beta interrupts the owner's live session, so only do it when
@@ -494,12 +508,7 @@ mac::relaunch() {
     sleep 0.25
   done
 
-  # Preserve focus by default in case the owner switched apps while Beta quit.
-  if [[ "$ALLOW_FOCUS" == "true" ]]; then
-    open -b "$BUNDLE_ID"
-  else
-    open -g -b "$BUNDLE_ID"
-  fi
+  mac::open_beta || return 1
 
   if ! mac::wait_for_id "sidebar.nav.home" "$TIMEOUT" >/dev/null; then
     # Don't abort: a broken cold start must surface as a journey FAIL.
@@ -1372,32 +1381,21 @@ mac_run_tag_browse() {
 
   mac::close_auxiliary_windows
 
-  if ! mac::click_retry "sidebar.nav.search"; then
-    mac_screenshot "$id"
-    smoke::result "mac" "$id" "FAIL" "could not click sidebar.nav.search"
-    return 0
-  fi
-
-  if ! mac::search_for "2024-08-14"; then
-    mac_screenshot "$id"
-    smoke::result "mac" "$id" "FAIL" "could not type 2024-08-14 into search.field"
-    return 0
-  fi
-
-  if ! mac::wait_for_id "search.tab.shows" "$TIMEOUT" "$DEEP" >/dev/null; then
-    mac_screenshot "$id"
-    smoke::result "mac" "$id" "FAIL" "search.tab.shows not present for 2024-08-14"
-    return 0
-  fi
-  mac::click "search.tab.shows" "$DEEP" || true
-
-  local date_link
-  date_link="$(mac::wait_for_id "search.link.date" "$TIMEOUT" "$DEEP" | head -n1 | cut -f1 || true)"
-  if [[ -z "$date_link" ]] || ! mac::click "$date_link" "$DEEP"; then
-    mac_screenshot "$id"
-    smoke::result "mac" "$id" "FAIL" "search.link.date not clickable for 2024-08-14"
-    return 0
-  fi
+  # Walk to Phish's own copy of the show: only phish.in shows carry tags, and a date search also
+  # lists every Relisten artist who played that day, in no fixed order (#1186).
+  local target
+  for target in "artists.row.phishin.phish" "artist.period.row.2024" "shows.row.2024-08-14"; do
+    if [[ "$target" == artists.row.* ]] && ! mac::click_retry "sidebar.nav.artists"; then
+      mac_screenshot "$id"
+      smoke::result "mac" "$id" "FAIL" "could not click sidebar.nav.artists"
+      return 0
+    fi
+    if ! mac::wait_for_id "$target" "$TIMEOUT" "$DEEP" >/dev/null || ! mac::click_retry "$target" "$DEEP"; then
+      mac_screenshot "$id"
+      smoke::result "mac" "$id" "FAIL" "could not open $target on the way to Phish 2024-08-14"
+      return 0
+    fi
+  done
 
   if ! mac::wait_for_id "show.detail" "$TIMEOUT" "$DEEP" >/dev/null; then
     mac_screenshot "$id"

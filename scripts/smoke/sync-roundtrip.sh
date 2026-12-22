@@ -86,15 +86,20 @@ step() {
 # pair_clients -> pairs Mac (pair-start) and Android (pair-join) and confirms both (pair-confirm).
 # Sets ABORT on runner exit 2, or PAIR_FAIL on any other failure so all directions SKIP.
 pair_clients() {
-  local code rc=0 r plat
-  code="$("$RUN_MAC" --tag "${TAG:-dev}" --timeout "$TIMEOUT" --sync-step pair-start 2>/dev/null)" || rc=$?
+  local code rc=0 r plat errfile why
+  errfile="$(mktemp)"
+  code="$("$RUN_MAC" --tag "${TAG:-dev}" --timeout "$TIMEOUT" --sync-step pair-start 2>"$errfile")" || rc=$?
+  cat "$errfile" >&2
+  # Which control was missing, so a SKIP row says why pairing never started.
+  why="$(sed -n 's/.*sync step unavailable: //p' "$errfile" | tail -n1)"
+  rm -f "$errfile"
   r="$(step_status "$rc")"
   if [[ "$r" == ABORT ]]; then
     ABORT="mac runner failed preflight during sync step 'pair-start'"
     return 0
   fi
   if [[ "$r" != OK ]]; then
-    PAIR_FAIL="pairing failed: mac pair-start ($r)"
+    PAIR_FAIL="pairing failed: mac pair-start ($r${why:+: $why})"
     return 0
   fi
   code="$(printf '%s' "$code" | tr -d '[:space:]')"
