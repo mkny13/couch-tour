@@ -273,6 +273,108 @@ class PlaybackServiceResumeTest {
     }
 
     @Test
+    fun `moving to an earlier track after reaching resume target saves that track and position`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val dao = PhishInDb.get(app).progressDao()
+
+        val saved = Progress(
+            queueKey = queueKey,
+            title = "1997-11-22",
+            subtitle = "Hampton Coliseum",
+            artUrl = null,
+            trackIndex = 2,
+            positionMs = 45_000L,
+            trackTitle = "Halley's Comet",
+            updatedAt = 1_000L,
+            artist = "Phish",
+        )
+        runBlocking { dao.put(saved) }
+
+        val vm = PlayerViewModel(app)
+        vm.attach(controller)
+        vm.resume(saved)
+
+        val deadline = System.currentTimeMillis() + 5_000
+        while (controller.mediaItemCount == 0 && System.currentTimeMillis() < deadline) {
+            Thread.sleep(20)
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        assertEquals("Queue should be loaded into player", 3, controller.mediaItemCount)
+
+        // Player reaches the resume target.
+        service.playerListener.onPlaybackStateChanged(Player.STATE_READY)
+
+        // User goes back to track 0 and plays to 2:00, then pauses.
+        service.session!!.player.seekTo(0, 120_000L)
+        service.playerListener.onMediaItemTransition(
+            service.session!!.player.getMediaItemAt(0),
+            Player.MEDIA_ITEM_TRANSITION_REASON_SEEK,
+        )
+        service.playerListener.onIsPlayingChanged(false)
+
+        val saveDeadline = System.currentTimeMillis() + 5_000
+        while (runBlocking { dao.get(queueKey) }?.trackIndex != 0 && System.currentTimeMillis() < saveDeadline) {
+            Thread.sleep(20)
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+
+        val recorded = runBlocking { dao.get(queueKey) }
+        assertNotNull("Progress should be saved in DB", recorded)
+        assertEquals("Track index must update to earlier track", 0, recorded!!.trackIndex)
+        assertEquals("Track title must match earlier track", "Tweezer", recorded.trackTitle)
+        assertEquals("Position must match earlier track position", 120_000L, recorded.positionMs)
+    }
+
+    @Test
+    fun `rewinding within resumed track after reaching resume target saves earlier position`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val dao = PhishInDb.get(app).progressDao()
+
+        val saved = Progress(
+            queueKey = queueKey,
+            title = "1997-11-22",
+            subtitle = "Hampton Coliseum",
+            artUrl = null,
+            trackIndex = 2,
+            positionMs = 45_000L,
+            trackTitle = "Halley's Comet",
+            updatedAt = 1_000L,
+            artist = "Phish",
+        )
+        runBlocking { dao.put(saved) }
+
+        val vm = PlayerViewModel(app)
+        vm.attach(controller)
+        vm.resume(saved)
+
+        val deadline = System.currentTimeMillis() + 5_000
+        while (controller.mediaItemCount == 0 && System.currentTimeMillis() < deadline) {
+            Thread.sleep(20)
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        assertEquals("Queue should be loaded into player", 3, controller.mediaItemCount)
+
+        // Player reaches the resume target.
+        service.playerListener.onPlaybackStateChanged(Player.STATE_READY)
+
+        // User rewinds within track 2 to 0:10 and pauses.
+        service.session!!.player.seekTo(2, 10_000L)
+        service.playerListener.onIsPlayingChanged(false)
+
+        val saveDeadline = System.currentTimeMillis() + 5_000
+        while (runBlocking { dao.get(queueKey) }?.positionMs != 10_000L && System.currentTimeMillis() < saveDeadline) {
+            Thread.sleep(20)
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+
+        val recorded = runBlocking { dao.get(queueKey) }
+        assertNotNull("Progress should be saved in DB", recorded)
+        assertEquals("Track index must remain at track 2", 2, recorded!!.trackIndex)
+        assertEquals("Track title must remain Halley's Comet", "Halley's Comet", recorded.trackTitle)
+        assertEquals("Position must update to rewound timestamp", 10_000L, recorded.positionMs)
+    }
+
+    @Test
     fun `archive and m3u queues resume back into items and an unknown hash resumes nothing`() {
         val ext = ExternalServers()
         ext.start()
