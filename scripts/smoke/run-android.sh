@@ -660,7 +660,10 @@ android_run_home_sections_after_relaunch() {
   # The fixture is a track in progress AND a favorited artist (Next Tour Stops and Discover are
   # built from favorites); an archive.org/M3U row left by the external-source journeys alone
   # isn't enough.
-  if [[ "$has_in_progress" -eq 0 || "$(android::count "favorites.row.")" -eq 0 ]]; then
+  # Favorites sit below Discover, so scroll: a row off screen isn't in the dump. The relaunch below
+  # returns Home to the top.
+  if [[ "$has_in_progress" -eq 0 ]] \
+    || ! CCTV_SMOKE_ANDROID_MAX_SCROLLS=15 android_scroll_to "favorites.row." "" down; then
     smoke::result "android" "$id" "SKIP" "seeded-favorite fixture unavailable"
     return 0
   fi

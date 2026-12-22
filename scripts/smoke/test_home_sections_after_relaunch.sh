@@ -73,6 +73,8 @@ arun() { # <name> <want status> <want evidence substring>
 ABSENT="" LATE="home.section.discover"; arun "android appears after a scroll" PASS ""
 ABSENT="home.section.discover" LATE=""; arun "android never appears" FAIL "home.section.discover"
 ABSENT="home.section.in-progress" LATE=""; arun "android no in-progress fixture" SKIP "fixture"
+ABSENT="" LATE="favorites.row."; arun "android favorite below the fold" PASS ""
+ABSENT="favorites.row." LATE=""; arun "android no favorite fixture" SKIP "fixture"
 
 (( failures == 0 )) || { echo "$failures failure(s)"; exit 1; }
 echo "all passed"
