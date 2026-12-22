@@ -481,7 +481,8 @@ object RelistenCatalogSource : MusicSource {
     // Not private: tests reset it between runs, the same way PhishInApi exposes baseUrl.
     @Volatile internal var cachedArtists: List<ArtistRef>? = null
     @Volatile private var cachedArtistsAt: Long = 0L
-    private val artistsMutex = Mutex()
+    // A var only so resetCache can replace it: a test can end while a load still holds the lock.
+    @Volatile private var artistsMutex = Mutex()
 
     // Periods, shows, and show detail (#61) — O4's deliberate scope cut on everything below
     // the artist list. Keyed by [ArtistRef.key], which already embeds the backend, so there's
@@ -542,6 +543,7 @@ object RelistenCatalogSource : MusicSource {
 
     /** Test-only hook: clears every cache above in one call, the way [PhishInSource] does. */
     internal fun resetCache() {
+        artistsMutex = Mutex()
         cachedArtists = null
         cachedArtistsAt = 0L
         periodsCache.clear()

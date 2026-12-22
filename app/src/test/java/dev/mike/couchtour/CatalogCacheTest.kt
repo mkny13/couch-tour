@@ -1,6 +1,11 @@
 package dev.mike.couchtour
 
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Runnable
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -9,6 +14,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.CoroutineContext
 
 /**
  * [TtlCache] in isolation — hit, miss, expiry (with an injected clock, since
@@ -112,6 +119,32 @@ class CatalogCacheHitTest {
         RelistenApi.baseUrl = "https://api.relisten.net/api".toHttpUrl()
         PhishInSource.resetCache()
         RelistenCatalogSource.resetCache()
+    }
+
+    /**
+     * A test that ends mid-fetch takes its main looper with it, so the coroutine never resumes to
+     * release the artist-list lock. Unless resetCache replaces the lock, every later test in the
+     * process that needs a Relisten artist waits on it until it times out.
+     */
+    @Test
+    fun `resetCache frees the artist list from a load that never finishes`() = runBlocking {
+        val body = """[{"uuid":"gd","slug":"grateful-dead","name":"Grateful Dead","show_count":3}]"""
+        relistenServer.enqueue(MockResponse().setBody(body))
+        relistenServer.enqueue(MockResponse().setBody(body))
+        // Runs the coroutine up to its first suspension, then drops every resumption.
+        val deadLooper = object : CoroutineDispatcher() {
+            private var started = false
+            override fun dispatch(context: CoroutineContext, block: Runnable) {
+                if (!started) { started = true; block.run() }
+            }
+        }
+        CoroutineScope(deadLooper).launch { RelistenCatalogSource.artists() }
+        relistenServer.takeRequest(5, TimeUnit.SECONDS)
+
+        RelistenCatalogSource.resetCache()
+
+        val artists = withTimeout(5_000) { RelistenCatalogSource.artists() }
+        assertEquals(listOf("grateful-dead"), artists.map { it.id })
     }
 
     @Test

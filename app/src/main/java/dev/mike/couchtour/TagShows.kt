@@ -27,7 +27,8 @@ data class PagedResult<T>(
  * plain text.
  */
 object TagCatalog {
-    private val mutex = Mutex()
+    // A var only so resetCache can replace it: a test can end while a load still holds the lock.
+    @Volatile private var mutex = Mutex()
     private val _tags = MutableStateFlow<List<TagInfo>>(emptyList())
     val tags: StateFlow<List<TagInfo>> = _tags.asStateFlow()
 
@@ -62,6 +63,7 @@ object TagCatalog {
     fun findBySlug(slug: String): TagInfo? = _tags.value.firstOrNull { it.slug == slug }
 
     internal fun resetCache() {
+        mutex = Mutex()
         loaded = false
         slugByLowerName = emptyMap()
         _tags.value = emptyList()
