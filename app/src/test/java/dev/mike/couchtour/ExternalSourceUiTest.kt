@@ -77,8 +77,19 @@ class ExternalSourceUiTest {
         servers.m3uBody = ExternalServers.M3U_V1
         ui.setScreen { ExternalSourceScreen(ExternalSourceRef.M3u(ExternalServers.M3U_URL), vm, it) }
         ui.waitFor { ui.compose.onNodeWithText("Beta Song").exists() }
+        ui.compose.onNodeWithTag(A11yTags.EXTERNAL_PLAY).assertExists()
         assertEquals(2, tracksShown())
         ui.compose.onNodeWithText("1 entry skipped", substring = true).assertExists()
+    }
+
+    @Test
+    fun `plain headerless archive m3u renders external play and track rows`() {
+        servers.m3uBody = "https://archive.org/download/${ExternalServers.ARCHIVE_ID}/stnickspicks2024s1t01.mp3\n" +
+            "https://archive.org/download/${ExternalServers.ARCHIVE_ID}/stnickspicks2024s1t02.mp3\n"
+        ui.setScreen { ExternalSourceScreen(ExternalSourceRef.M3u(ExternalServers.M3U_URL), vm, it) }
+        ui.waitFor { ui.compose.onNodeWithTag(A11yTags.EXTERNAL_PLAY).exists() }
+        ui.compose.onNodeWithTag(A11yTags.externalTrack(0)).assertExists()
+        assertEquals(2, tracksShown())
     }
 
     @Test

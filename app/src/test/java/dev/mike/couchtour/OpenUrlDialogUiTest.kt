@@ -73,4 +73,16 @@ class OpenUrlDialogUiTest {
         assertEquals(ExternalSourceRef.Archive(ExternalServers.ARCHIVE_ID), opened)
         assertEquals(0, ui.compose.onAllNodesWithTag(A11yTags.OPEN_URL_ERROR).fetchSemanticsNodes().size)
     }
+
+    @Test
+    fun `open url field requests focus on open and accepts typed m3u url`() {
+        val m3uUrl = "https://archive.org/download/${ExternalServers.ARCHIVE_ID}/stnickspicks2024.flac16_vbr.m3u"
+        var opened: ExternalSourceRef? = null
+        ui.setScreen { OpenUrlContent(onDismiss = {}, onOpen = { opened = it }) }
+        ui.compose.onNodeWithTag(A11yTags.OPEN_URL_FIELD).assertIsFocused()
+        ui.compose.onNodeWithTag(A11yTags.OPEN_URL_FIELD).performTextInput(m3uUrl)
+        ui.compose.onNodeWithTag(A11yTags.OPEN_URL_CONFIRM).performClick()
+        assertEquals(ExternalSourceRef.M3u(m3uUrl), opened)
+        assertEquals(0, ui.compose.onAllNodesWithTag(A11yTags.OPEN_URL_ERROR).fetchSemanticsNodes().size)
+    }
 }
