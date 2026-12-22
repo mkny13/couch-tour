@@ -616,17 +616,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val effectiveResume = isResume || startPositionMs > 0L
         val safeIndex = startIndex.coerceIn(0, items.lastIndex)
 
-        val modifiedItems = if (effectiveResume) {
-            items.mapIndexed { _, item ->
-                val extras = android.os.Bundle(item.mediaMetadata.extras ?: android.os.Bundle()).apply {
-                    putBoolean(Keys.IS_RESUME, true)
-                    putInt(Keys.START_INDEX, safeIndex)
-                    putLong(Keys.START_POSITION_MS, startPositionMs)
-                }
-                val meta = item.mediaMetadata.buildUpon().setExtras(extras).build()
-                item.buildUpon().setMediaMetadata(meta).build()
-            }
-        } else items
+        val modifiedItems = if (effectiveResume) items.markedAsResume(safeIndex, startPositionMs) else items
 
         c.setMediaItems(modifiedItems, safeIndex, startPositionMs)
         c.prepare()
