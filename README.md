@@ -157,7 +157,7 @@ variant (D233).
      adb shell am start -n dev.mike.couchtour.beta/dev.mike.couchtour.MainActivity --es syncBaseUrl https://couch-tour-sync-staging.mkastellec.workers.dev
      ```
      Release builds ignore `syncBaseUrl` entirely so an installed app cannot redirect sync traffic.
-- **Staging Reset**: `scripts/smoke-sync-reset.sh` empties staging tables (`progress`, `seqs`, `pairings`, `devices`, `groups`) via `wrangler d1 execute couch-tour-sync-staging --remote`. Hard-guarded against running on prod.
+- **Staging Reset**: `scripts/smoke-sync-reset.sh` empties staging tables (`progress`, `favorite_artists`, `favorite_shows`, `liked_tracks`, `external_sources`, `seqs`, `pairings`, `devices`, `groups`) via `wrangler d1 execute couch-tour-sync-staging --remote`. Hard-guarded against running on prod.
   ```bash
   # Dry run (prints command)
   scripts/smoke-sync-reset.sh

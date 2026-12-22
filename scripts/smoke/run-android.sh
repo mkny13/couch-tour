@@ -1505,6 +1505,8 @@ android_on_sync_screen() {
 }
 
 android_open_sync_screen() {
+  # pair-join leaves the app here, and nav.settings does nothing while a Settings page is showing.
+  if android_on_sync_screen; then return 0; fi
   android::tap "nav.settings" || android_unavailable "cannot tap nav.settings"
   android::wait_for_tag "settings.sync.status" "$TIMEOUT" || android_unavailable "settings.sync.status not shown"
   android::tap "settings.sync.status" || android_unavailable "cannot tap settings.sync.status"

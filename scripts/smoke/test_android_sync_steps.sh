@@ -81,6 +81,7 @@ case "$1" in
           tap)
             screen="$(cat "$S/screen")"; xy="$4,$5"
             if [[ "$xy" == 125,2243 ]]; then echo home > "$S/screen"; echo "tap nav.home" >> "$S/log"
+            elif [[ "$xy" == 925,2243 && "$screen" == sync ]]; then echo "tap nav.settings (no-op)" >> "$S/log"
             elif [[ "$xy" == 925,2243 ]]; then echo settings > "$S/screen"; echo "tap nav.settings" >> "$S/log"
             elif [[ "$screen" == settings && ( "$xy" == 375,730 || "$xy" == 900,730 ) ]]; then
               echo sync > "$S/screen"; echo "tap settings.sync" >> "$S/log"
@@ -165,7 +166,7 @@ check "missing star: error names the tag" grep -q 'artists.favorite.moe' "$TMP/n
 # Pairing steps (#998).
 pair_step() {
   local name="$1" syncstep="$2" code="${3:-}" paired="${4:-no}" fail_join="${5:-no}"
-  rm -f "$TMP/state/"*; echo home > "$TMP/state/screen"; : > "$TMP/state/log"
+  rm -f "$TMP/state/"*; echo "${START_SCREEN:-home}" > "$TMP/state/screen"; : > "$TMP/state/log"
   [[ "$paired" == yes ]] && : > "$TMP/state/paired"
   [[ "$fail_join" == yes ]] && : > "$TMP/state/fail_join"
   PATH="$TMP/bin:$PATH" STUB_STATE="$TMP/state" STUB_KEY=moe CCTV_SMOKE_SERIAL=stub \
@@ -194,6 +195,10 @@ check "pair-join (timeout waiting for paired state): exit 3" test "$RC" = 3
 
 pair_step confirm_ok pair-confirm "" yes
 check "pair-confirm (paired): exit 0" test "$RC" = 0
+
+# pair-join leaves the app on the Sync screen, where nav.settings is a no-op.
+START_SCREEN=sync pair_step confirm_on_sync pair-confirm "" yes
+check "pair-confirm (already on the Sync screen): exit 0" test "$RC" = 0
 
 pair_step confirm_fail pair-confirm "" no
 check "pair-confirm (unpaired timeout): exit 3" test "$RC" = 3

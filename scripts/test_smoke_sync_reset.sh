@@ -100,7 +100,7 @@ if [[ "$dry_output" != *"--remote"* ]]; then
     echo "FAIL: Expected '--remote' in dry run output, got: $dry_output" >&2
     exit 1
 fi
-expected_sql="DELETE FROM progress; DELETE FROM seqs; DELETE FROM pairings; DELETE FROM devices; DELETE FROM groups;"
+expected_sql="DELETE FROM progress; DELETE FROM favorite_artists; DELETE FROM favorite_shows; DELETE FROM liked_tracks; DELETE FROM external_sources; DELETE FROM seqs; DELETE FROM pairings; DELETE FROM devices; DELETE FROM groups;"
 if [[ "$dry_output" != *"$expected_sql"* ]]; then
     echo "FAIL: Expected '$expected_sql' in dry run output, got: $dry_output" >&2
     exit 1
@@ -115,5 +115,18 @@ if [[ "$dry_explicit" != *"$expected_sql"* ]]; then
     exit 1
 fi
 echo "  PASS: Explicit dry-run emitted expected commands."
+
+# 6. Every table in the schema is cleared: a missed one that references groups makes the reset fail.
+echo "Testing that every sync table is cleared..."
+schema="$(dirname "$RESET_SCRIPT")/../sync/schema.sql"
+tables="$(sed -nE 's/^CREATE TABLE IF NOT EXISTS ([a-z_]+).*/\1/p' "$schema")"
+[[ -n "$tables" ]] || { echo "FAIL: no tables found in $schema" >&2; exit 1; }
+for table in $tables; do
+    if [[ "$dry_output" != *"DELETE FROM $table;"* ]]; then
+        echo "FAIL: $table is in sync/schema.sql but the reset doesn't clear it" >&2
+        exit 1
+    fi
+done
+echo "  PASS: All sync tables cleared."
 
 echo "All smoke-sync-reset tests passed!"

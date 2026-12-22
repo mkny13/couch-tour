@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Empties the staging D1 database (progress, seqs, pairings, devices, groups)
+# Empties the staging D1 database (every table in sync/schema.sql)
 # for smoke tests.
 #
 # Hard-guarded: refuses to run against any database other than
@@ -89,7 +89,8 @@ if [[ "$DATABASE" != "couch-tour-sync-staging" ]]; then
     exit 1
 fi
 
-SQL_COMMAND="DELETE FROM progress; DELETE FROM seqs; DELETE FROM pairings; DELETE FROM devices; DELETE FROM groups;"
+# Every table in sync/schema.sql, with groups last because the rest reference it.
+SQL_COMMAND="DELETE FROM progress; DELETE FROM favorite_artists; DELETE FROM favorite_shows; DELETE FROM liked_tracks; DELETE FROM external_sources; DELETE FROM seqs; DELETE FROM pairings; DELETE FROM devices; DELETE FROM groups;"
 
 if [[ "$CONFIRMED" != "true" || "$DRY_RUN" == "true" ]]; then
     echo "Dry run: smoke sync reset for $DATABASE"

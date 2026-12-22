@@ -47,6 +47,7 @@ PAIR_FAIL=""  # set to a reason when automatic pairing fails (directions SKIP, e
 teardown() {
   local rc=$?
   trap - EXIT
+  rm -f "$WHY_FILE"
   if [[ "$DO_RESET" == true ]]; then
     smoke::log "Teardown: resetting the staging sync group"
     if ! "$RESET" --yes >&2; then
@@ -69,37 +70,43 @@ step_status() {
   esac
 }
 
+# The control the last step found missing, as ": <control>" (empty if it named none), so a SKIP row
+# says why. A file, because step runs in a subshell.
+WHY_FILE="$(mktemp)"
+note_why() { sed -n 's/.*sync step unavailable: /: /p' "$1" | tail -n1 > "$WHY_FILE"; }
+why() { cat "$WHY_FILE"; }
+
 # step <mac|android> <step> -> echoes OK | TIMEOUT | UNAVAILABLE | ABORT (runner exit 2) | ERROR.
 # Runs in a subshell, so the caller (not step) records the abort.
 step() {
-  local plat="$1" name="$2" runner rc=0 extra=()
+  local plat="$1" name="$2" runner rc=0 extra=() errfile
   runner="$RUN_MAC"
   if [[ "$plat" == android ]]; then
     runner="$RUN_ANDROID"
     [[ -z "$SERIAL" ]] || extra+=(--serial "$SERIAL")
     [[ -z "$AVD" ]] || extra+=(--avd "$AVD")
   fi
-  "$runner" --tag "${TAG:-dev}" --timeout "$TIMEOUT" --sync-step "$name" ${extra[@]+"${extra[@]}"} >/dev/null 2>&1 || rc=$?
+  errfile="$(mktemp)"
+  "$runner" --tag "${TAG:-dev}" --timeout "$TIMEOUT" --sync-step "$name" ${extra[@]+"${extra[@]}"} >/dev/null 2>"$errfile" || rc=$?
+  note_why "$errfile"; rm -f "$errfile"
   step_status "$rc"
 }
 
 # pair_clients -> pairs Mac (pair-start) and Android (pair-join) and confirms both (pair-confirm).
 # Sets ABORT on runner exit 2, or PAIR_FAIL on any other failure so all directions SKIP.
 pair_clients() {
-  local code rc=0 r plat errfile why
+  local code rc=0 r plat errfile
   errfile="$(mktemp)"
   code="$("$RUN_MAC" --tag "${TAG:-dev}" --timeout "$TIMEOUT" --sync-step pair-start 2>"$errfile")" || rc=$?
   cat "$errfile" >&2
-  # Which control was missing, so a SKIP row says why pairing never started.
-  why="$(sed -n 's/.*sync step unavailable: //p' "$errfile" | tail -n1)"
-  rm -f "$errfile"
+  note_why "$errfile"; rm -f "$errfile"
   r="$(step_status "$rc")"
   if [[ "$r" == ABORT ]]; then
     ABORT="mac runner failed preflight during sync step 'pair-start'"
     return 0
   fi
   if [[ "$r" != OK ]]; then
-    PAIR_FAIL="pairing failed: mac pair-start ($r${why:+: $why})"
+    PAIR_FAIL="pairing failed: mac pair-start ($r$(why))"
     return 0
   fi
   code="$(printf '%s' "$code" | tr -d '[:space:]')"
@@ -114,7 +121,7 @@ pair_clients() {
     return 0
   fi
   if [[ "$r" != OK ]]; then
-    PAIR_FAIL="pairing failed: android pair-join ($r)"
+    PAIR_FAIL="pairing failed: android pair-join ($r$(why))"
     return 0
   fi
 
@@ -125,7 +132,7 @@ pair_clients() {
       return 0
     fi
     if [[ "$r" != OK ]]; then
-      PAIR_FAIL="pairing failed: $plat pair-confirm ($r)"
+      PAIR_FAIL="pairing failed: $plat pair-confirm ($r$(why))"
       return 0
     fi
   done
@@ -150,13 +157,13 @@ direction() {
     pp="${pre%%:*}"; ps="${pre#*:}"
     r="$(step "$pp" "$ps")"
     [[ "$r" != ABORT ]] || ABORT="$pp runner failed preflight during sync step '$ps'"
-    [[ "$r" == OK ]] || { smoke::result sync "$id" SKIP "precondition $pp '$ps' not met ($r); starting state unknown"; return 0; }
+    [[ "$r" == OK ]] || { smoke::result sync "$id" SKIP "precondition $pp '$ps' not met ($r$(why)); starting state unknown"; return 0; }
   done
   r="$(step "$ap" "$as")"
   [[ "$r" != ABORT ]] || ABORT="$ap runner failed preflight during sync step '$as'"
   case "$r" in
     OK) ;;
-    UNAVAILABLE) smoke::result sync "$id" SKIP "$ap $as: control or fixture unavailable (see $ap runner log)"; return 0 ;;
+    UNAVAILABLE) smoke::result sync "$id" SKIP "$ap $as: control or fixture unavailable (see $ap runner log)$(why)"; return 0 ;;
     ABORT) smoke::result sync "$id" SKIP "not run: $ABORT"; return 0 ;;
     *) FAILED_IDS+=("$id"); smoke::result sync "$id" FAIL "$ap action '$as' did not complete ($r)"; return 0 ;;
   esac
@@ -165,7 +172,7 @@ direction() {
   case "$r" in
     OK) smoke::result sync "$id" PASS "$ap '$as' observed on $bp via '$bs' within ${TIMEOUT}s" ;;
     TIMEOUT) FAILED_IDS+=("$id"); smoke::result sync "$id" FAIL "$bp '$bs' not satisfied within ${TIMEOUT}s of $ap '$as'" ;;
-    UNAVAILABLE) smoke::result sync "$id" SKIP "$bp $bs: control or fixture unavailable (see $bp runner log)" ;;
+    UNAVAILABLE) smoke::result sync "$id" SKIP "$bp $bs: control or fixture unavailable (see $bp runner log)$(why)" ;;
     ABORT) smoke::result sync "$id" SKIP "not run: $ABORT" ;;
     *) FAILED_IDS+=("$id"); smoke::result sync "$id" FAIL "$bp '$bs' errored ($r)" ;;
   esac

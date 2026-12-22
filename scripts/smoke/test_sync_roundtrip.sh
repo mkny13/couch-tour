@@ -161,6 +161,9 @@ check "pair-start-unavail: reason names the missing control" grep -q "UNAVAILABL
 check "pair-start-unavail: pair-join never called" bash -c "! grep -qx 'android pair-join' '$TMP/calls'"
 check "pair-start-unavail: reset still ran" reset_called
 
+run confirm-unavail STUB_RC_android_pair_confirm=4
+check "confirm-unavail: reason names the missing control" grep -q "android pair-confirm (UNAVAILABLE: sync.pair not shown)" "$TMP/confirm-unavail.tsv"
+
 run pair-empty-code STUB_PAIR_CODE=""
 check "pair-empty-code: exit 0" test "$RC" = 0
 check "pair-empty-code: all directions SKIP" all_directions_skipped pair-empty-code
