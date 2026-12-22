@@ -9,6 +9,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -1069,6 +1070,9 @@ class SyncNowPlayingTest {
     fun setUp() {
         catalog.start()
         app = ApplicationProvider.getApplicationContext<Application>()
+        // The ViewModel restores Now Playing from the app-wide database, which outlives each test
+        // class: a row left by PlaybackServiceResumeTest for this same show was restored here.
+        runBlocking(Dispatchers.IO) { PhishInDb.get(app).clearAllTables() }
         server = MockWebServer()
         server.start()
         SyncApi.baseUrl = server.url("/")
