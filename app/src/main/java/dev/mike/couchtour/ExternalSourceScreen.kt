@@ -47,6 +47,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -532,6 +534,8 @@ fun OpenUrlDialog(onDismiss: () -> Unit, onOpen: (ExternalSourceRef) -> Unit) {
 internal fun OpenUrlContent(onDismiss: () -> Unit, onOpen: (ExternalSourceRef) -> Unit, initialText: String = "") {
     var text by rememberSaveable { mutableStateOf(initialText) }
     var error by rememberSaveable { mutableStateOf(false) }
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focusRequester.requestFocus() }
     Column(Modifier.padding(24.dp)) {
         Text("Open URL", fontSize = 20.sp, fontWeight = FontWeight.Medium)
         OutlinedTextField(
@@ -540,7 +544,11 @@ internal fun OpenUrlContent(onDismiss: () -> Unit, onOpen: (ExternalSourceRef) -
             label = { Text("archive.org, .m3u, or YouTube link") },
             singleLine = true,
             isError = error,
-            modifier = Modifier.fillMaxWidth().padding(top = 12.dp).testTag(A11yTags.OPEN_URL_FIELD),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 12.dp)
+                .focusRequester(focusRequester)
+                .testTag(A11yTags.OPEN_URL_FIELD),
         )
         if (error) {
             Text(
