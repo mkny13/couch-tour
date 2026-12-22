@@ -407,4 +407,114 @@ class StartupRestoreTest {
         assertTrue(gate.ready.value)
         assertEquals(0, player.items.size)
     }
+
+    private fun fillerShow(date: String = "1997-11-17") = Show(
+        date = date,
+        venueName = "McNichols Arena",
+        tourName = "Fall 1997",
+        audioStatus = "complete",
+        tracks = listOf("Intro", "Tweezer", "Crowd Noise", "Ghost", "YEM").mapIndexed { idx, title ->
+            Track(
+                id = (idx + 1).toLong(),
+                title = title,
+                position = idx + 1,
+                duration = 300_000L,
+                setName = "Set 1",
+                audioStatus = "complete",
+                mp3Url = "https://example.com/${idx + 1}.mp3",
+            )
+        },
+    )
+
+    @Test
+    fun `cache hit with skipFiller resumes on Ghost across matching and opposite settings`() = runBlocking {
+        PlaybackSettings.init(app)
+        try {
+            val key = showQueueKey("1997-11-17")
+            val show = fillerShow()
+            resumeCache.putShow(key, show)
+
+            // 1. Saved with skipFiller=true (filtered index 1 = Ghost), restored with skipFiller=true
+            PlaybackSettings.setSkipFiller(true)
+            dao.put(
+                Progress(
+                    queueKey = key,
+                    title = "1997-11-17",
+                    subtitle = "McNichols Arena",
+                    artUrl = null,
+                    trackIndex = 1,
+                    positionMs = 45_000L,
+                    trackTitle = "Ghost",
+                    updatedAt = 5_000L,
+                    artist = "Phish",
+                )
+            )
+            val vm1 = PlayerViewModel(app)
+            val p1 = FakePlayer()
+            vm1.attachForTest(p1)
+            StartupRestore.restoreNowPlaying(
+                progressDao = dao,
+                resumeCache = resumeCache,
+                startupGate = StartupGate(initiallyOpen = false),
+                player = p1,
+                publishPlaceholder = { vm1.publishPlaceholder(it) },
+                playCachedShow = { s, idx, pos -> vm1.playShow(s, idx, pos, isResume = true, autoplay = false, fromCache = true) },
+                loadFromNetwork = { _, _, _, _ -> error("should not hit network") },
+            )
+            assertEquals(listOf("Tweezer", "Ghost", "YEM"), p1.items.map { it.mediaMetadata.title.toString() })
+            assertEquals(1, p1.index)
+            assertEquals("Ghost", p1.items[p1.index].mediaMetadata.title.toString())
+
+            // 2. Saved with skipFiller=true (index 1 = Ghost), restored with skipFiller=false
+            PlaybackSettings.setSkipFiller(false)
+            val vm2 = PlayerViewModel(app)
+            val p2 = FakePlayer()
+            vm2.attachForTest(p2)
+            StartupRestore.restoreNowPlaying(
+                progressDao = dao,
+                resumeCache = resumeCache,
+                startupGate = StartupGate(initiallyOpen = false),
+                player = p2,
+                publishPlaceholder = { vm2.publishPlaceholder(it) },
+                playCachedShow = { s, idx, pos -> vm2.playShow(s, idx, pos, isResume = true, autoplay = false, fromCache = true) },
+                loadFromNetwork = { _, _, _, _ -> error("should not hit network") },
+            )
+            assertEquals(listOf("Intro", "Tweezer", "Crowd Noise", "Ghost", "YEM"), p2.items.map { it.mediaMetadata.title.toString() })
+            assertEquals(3, p2.index)
+            assertEquals("Ghost", p2.items[p2.index].mediaMetadata.title.toString())
+
+            // 3. Saved with skipFiller=false (index 3 = Ghost), restored with skipFiller=true
+            PlaybackSettings.setSkipFiller(true)
+            dao.put(
+                Progress(
+                    queueKey = key,
+                    title = "1997-11-17",
+                    subtitle = "McNichols Arena",
+                    artUrl = null,
+                    trackIndex = 3,
+                    positionMs = 45_000L,
+                    trackTitle = "Ghost",
+                    updatedAt = 6_000L,
+                    artist = "Phish",
+                )
+            )
+            val vm3 = PlayerViewModel(app)
+            val p3 = FakePlayer()
+            vm3.attachForTest(p3)
+            StartupRestore.restoreNowPlaying(
+                progressDao = dao,
+                resumeCache = resumeCache,
+                startupGate = StartupGate(initiallyOpen = false),
+                player = p3,
+                publishPlaceholder = { vm3.publishPlaceholder(it) },
+                playCachedShow = { s, idx, pos -> vm3.playShow(s, idx, pos, isResume = true, autoplay = false, fromCache = true) },
+                loadFromNetwork = { _, _, _, _ -> error("should not hit network") },
+            )
+            assertEquals(listOf("Tweezer", "Ghost", "YEM"), p3.items.map { it.mediaMetadata.title.toString() })
+            assertEquals(1, p3.index)
+            assertEquals("Ghost", p3.items[p3.index].mediaMetadata.title.toString())
+        } finally {
+            PlaybackSettings.setSkipFiller(false)
+        }
+    }
 }

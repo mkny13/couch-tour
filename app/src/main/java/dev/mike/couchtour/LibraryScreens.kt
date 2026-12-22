@@ -154,7 +154,11 @@ fun PlaylistScreen(slug: String, vm: PlayerViewModel, nav: NavHostController) {
                 if (progress != null) {
                     item {
                         ResumeBanner(progress) {
-                            vm.playPlaylist(pl, progress.trackIndex, progress.positionMs)
+                            vm.playPlaylist(
+                                pl,
+                                resumeStartIndex(progress, entries.map { it.track.title }),
+                                progress.positionMs,
+                            )
                         }
                     }
                 }
@@ -329,7 +333,11 @@ fun LocalPlaylistScreen(id: String, vm: PlayerViewModel, nav: NavHostController)
                 if (progress != null) {
                     item {
                         ResumeBanner(progress) {
-                            vm.playLocalPlaylist(id, progress.trackIndex, progress.positionMs)
+                            vm.playLocalPlaylist(
+                                id,
+                                resumeStartIndex(progress, tracks.map { it.title }),
+                                progress.positionMs,
+                            )
                         }
                     }
                 }

@@ -496,7 +496,11 @@ private fun TvTrackListScreen(
             if (progress != null && detail?.getOrNull() != null) {
                 Button(onClick = {
                     detail?.getOrNull()?.let { d ->
-                        vm.playShowDetail(d, startIndex = progress.trackIndex, startPositionMs = progress.positionMs)
+                        vm.playShowDetail(
+                            d,
+                            startIndex = resumeStartIndex(progress, d.tracks.map { it.title }),
+                            startPositionMs = progress.positionMs,
+                        )
                         onOpenNowPlaying()
                     }
                 }) {

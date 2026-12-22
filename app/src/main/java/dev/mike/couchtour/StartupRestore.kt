@@ -40,19 +40,29 @@ object StartupRestore {
             val index = progress.trackIndex.coerceAtLeast(0)
             val positionMs = progress.positionMs.coerceAtLeast(0L)
 
-            val cacheHit = withContext(Dispatchers.IO) {
+            val cacheHit: (() -> Unit)? = withContext(Dispatchers.IO) {
                 when (ref.kind) {
                     QueueKind.SHOW -> resumeCache.getShow(progress.queueKey)?.let { show ->
-                        { playCachedShow(show, index, positionMs) }
+                        val startIndex = resumeStartIndex(
+                            progress,
+                            show.tracks.filter { it.playable }.map { it.title },
+                        )
+                        ({ playCachedShow(show, startIndex, positionMs) })
                     }
                     QueueKind.PLAYLIST -> resumeCache.getPlaylist(progress.queueKey)?.let { playlist ->
-                        { playCachedPlaylist(playlist, index, positionMs) }
+                        val startIndex = resumeStartIndex(
+                            progress,
+                            playlist.entries.filter { it.track.playable }.map { it.track.title },
+                        )
+                        ({ playCachedPlaylist(playlist, startIndex, positionMs) })
                     }
                     QueueKind.RECORDING -> resumeCache.getRecording(progress.queueKey)?.let { detail ->
-                        { playCachedRecording(detail, index, positionMs) }
+                        val startIndex = resumeStartIndex(progress, detail.tracks.map { it.title })
+                        ({ playCachedRecording(detail, startIndex, positionMs) })
                     }
                     QueueKind.LOCAL_PLAYLIST -> resumeCache.getLocalPlaylist(progress.queueKey)?.let { cached ->
-                        { playCachedLocalPlaylist(ref.id, cached, index, positionMs) }
+                        val startIndex = resumeStartIndex(progress, cached.tracks.map { it.title })
+                        ({ playCachedLocalPlaylist(ref.id, cached, startIndex, positionMs) })
                     }
                     QueueKind.ARCHIVE, QueueKind.M3U, QueueKind.YOUTUBE, QueueKind.YOUTUBE_PLAYLIST -> null
                 }

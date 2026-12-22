@@ -113,7 +113,12 @@ fun ShowScreen(date: String, vm: PlayerViewModel, nav: NavHostController) {
                         hasProgress = progress != null,
                         onResume = {
                             if (progress != null) {
-                                vm.playShow(s, progress.trackIndex, progress.positionMs, isResume = true)
+                                vm.playShow(
+                                    s,
+                                    resumeStartIndex(progress, playable.map { it.title }),
+                                    progress.positionMs,
+                                    isResume = true,
+                                )
                             } else {
                                 vm.playShow(s, 0, 0)
                             }
@@ -124,7 +129,12 @@ fun ShowScreen(date: String, vm: PlayerViewModel, nav: NavHostController) {
                 if (progress != null) {
                     item {
                         ResumeBanner(progress) {
-                            vm.playShow(s, progress.trackIndex, progress.positionMs, isResume = true)
+                            vm.playShow(
+                                s,
+                                resumeStartIndex(progress, playable.map { it.title }),
+                                progress.positionMs,
+                                isResume = true,
+                            )
                         }
                     }
                 }
@@ -225,7 +235,12 @@ fun RecordingScreen(
                         isSaved = isSaved,
                         onResume = {
                             if (progress != null) {
-                                vm.playRecording(detail, progress.trackIndex, progress.positionMs, isResume = true)
+                                vm.playRecording(
+                                    detail,
+                                    resumeStartIndex(progress, detail.tracks.map { it.title }),
+                                    progress.positionMs,
+                                    isResume = true,
+                                )
                             } else {
                                 vm.playRecording(detail, 0, 0)
                             }
@@ -242,7 +257,12 @@ fun RecordingScreen(
                 if (progress != null) {
                     item {
                         ResumeBanner(progress) {
-                            vm.playRecording(detail, progress.trackIndex, progress.positionMs, isResume = true)
+                            vm.playRecording(
+                                detail,
+                                resumeStartIndex(progress, detail.tracks.map { it.title }),
+                                progress.positionMs,
+                                isResume = true,
+                            )
                         }
                     }
                 }

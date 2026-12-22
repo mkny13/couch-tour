@@ -155,3 +155,22 @@ fun <T> filterPlaybackTracks(
 
     return FilteredTracks(filtered, newStartIndex)
 }
+
+/**
+ * Where a resume starts in an unfiltered track list. With "skip filler tracks" on, a saved
+ * `trackIndex` counts only the kept tracks, so passing it directly into the full list lands on
+ * the wrong track (and the same happens when a row saved under the opposite setting is opened).
+ * Match by [trackTitle] nearest [trackIndex] first, and only fall back to the clamped index
+ * when that title is absent.
+ */
+fun resumeStartIndex(trackTitle: String, trackIndex: Int, titles: List<String>): Int {
+    if (titles.isEmpty()) return 0
+    val best = titles.indices
+        .filter { titles[it] == trackTitle }
+        .minByOrNull { kotlin.math.abs(it - trackIndex) }
+    if (best != null) return best
+    return trackIndex.coerceIn(0, titles.lastIndex)
+}
+
+fun resumeStartIndex(progress: Progress, titles: List<String>): Int =
+    resumeStartIndex(progress.trackTitle, progress.trackIndex, titles)
