@@ -49,6 +49,16 @@ internal fun showTrackItems(show: Show): List<MediaItem> {
     return show.tracks.filter { it.playable }.map { mediaItem(it, info, tapeLineage = tapeLineage) }
 }
 
+/** Tags a queue so the progress saver keeps the resume target until playback passes it. */
+internal fun List<MediaItem>.markedAsResume(index: Int, positionMs: Long): List<MediaItem> = map { item ->
+    val extras = Bundle(item.mediaMetadata.extras ?: Bundle()).apply {
+        putBoolean(Keys.IS_RESUME, true)
+        putInt(Keys.START_INDEX, index)
+        putLong(Keys.START_POSITION_MS, positionMs)
+    }
+    item.buildUpon().setMediaMetadata(item.mediaMetadata.buildUpon().setExtras(extras).build()).build()
+}
+
 /** Same as [showTrackItems], for a playlist — shared by [PlayerViewModel.playPlaylist] and Auto. */
 internal fun playlistTrackItems(playlist: Playlist): List<MediaItem> {
     val entries = playlist.entries.filter { it.track.playable }
