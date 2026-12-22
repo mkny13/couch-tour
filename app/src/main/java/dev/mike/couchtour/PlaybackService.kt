@@ -137,6 +137,7 @@ class PlaybackService : MediaLibraryService() {
         val targetIndex: Int,
         val targetPositionMs: Long,
         var protecting: Boolean = true,
+        var awaitingFirstPlayOrSeek: Boolean = true,
     )
 
     // Volume leveling (#267). The processor sits in the local player's render pipeline —
@@ -362,6 +363,9 @@ class PlaybackService : MediaLibraryService() {
         private var justChangedTracks = false
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (isPlaying) {
+                resumeProtection?.awaitingFirstPlayOrSeek = false
+            }
             saveNow(enqueuePrefetch = !isPlaying)
             updatePlayingFlag()
             listenBrainz.onIsPlayingChanged(isPlaying)
@@ -379,13 +383,33 @@ class PlaybackService : MediaLibraryService() {
             }
         }
 
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (playWhenReady) {
+                resumeProtection?.awaitingFirstPlayOrSeek = false
+            }
+        }
+
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+            reason: Int,
+        ) {
+            if (reason == Player.DISCONTINUITY_REASON_SEEK ||
+                reason == Player.DISCONTINUITY_REASON_SKIP
+            ) {
+                resumeProtection?.awaitingFirstPlayOrSeek = false
+            }
+        }
+
         override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
             val state = session?.player?.playbackState
-            if ((state == Player.STATE_READY || state == Player.STATE_ENDED) &&
-                (reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK ||
-                    reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK ||
+                reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO
             ) {
-                resumeProtection?.protecting = false
+                resumeProtection?.awaitingFirstPlayOrSeek = false
+                if (state == Player.STATE_READY || state == Player.STATE_ENDED) {
+                    resumeProtection?.protecting = false
+                }
             }
             val trackId = item?.mediaMetadata?.extras?.getString(Keys.TRACK_ID) ?: item?.mediaId
             if (currentTrackId != trackId) {
@@ -582,9 +606,17 @@ class PlaybackService : MediaLibraryService() {
             player.currentMediaItemIndex to player.currentPosition.coerceAtLeast(0)
         }
 
-        // A queue restored paused and not moved has nothing new to record. Stamping it with the
-        // current time would let this device's old position win sync over newer listening (#1154).
-        if (isResume && !player.playWhenReady && player.playbackState != Player.STATE_ENDED &&
+        if (protection != null && (player.playWhenReady ||
+                (!protection.protecting && (trackIndex != requestedIdx || positionMs != requestedPos)))
+        ) {
+            protection.awaitingFirstPlayOrSeek = false
+        }
+
+        // A queue restored paused with no playback or seek since restore has nothing new to
+        // record. Stamping it with the current time would let this device's old position win
+        // sync over newer listening (#1154, #1170).
+        if (isResume && protection?.awaitingFirstPlayOrSeek == true &&
+            !player.playWhenReady && player.playbackState != Player.STATE_ENDED &&
             trackIndex == requestedIdx && positionMs == requestedPos
         ) return
 
