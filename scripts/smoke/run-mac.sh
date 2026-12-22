@@ -1383,19 +1383,33 @@ mac_run_tag_browse() {
 
   # Walk to Phish's own copy of the show: only phish.in shows carry tags, and a date search also
   # lists every Relisten artist who played that day, in no fixed order (#1186).
+  if ! mac::click_retry "sidebar.nav.artists"; then
+    mac_screenshot "$id"
+    smoke::result "mac" "$id" "FAIL" "could not click sidebar.nav.artists"
+    return 0
+  fi
   local target
-  for target in "artists.row.phishin.phish" "artist.period.row.2024" "shows.row.2024-08-14"; do
-    if [[ "$target" == artists.row.* ]] && ! mac::click_retry "sidebar.nav.artists"; then
-      mac_screenshot "$id"
-      smoke::result "mac" "$id" "FAIL" "could not click sidebar.nav.artists"
-      return 0
-    fi
+  for target in "artists.row.phishin.phish" "artist.period.row.2024"; do
     if ! mac::wait_for_id "$target" "$TIMEOUT" "$DEEP" >/dev/null || ! mac::click_retry "$target" "$DEEP"; then
       mac_screenshot "$id"
       smoke::result "mac" "$id" "FAIL" "could not open $target on the way to Phish 2024-08-14"
       return 0
     fi
   done
+  # The row's running identifier is shows.row.2024-08-14-shows.link.venue: SwiftUI joins the row's
+  # identifiers, so match the date as a prefix.
+  local show_row="" t0
+  t0="$(date +%s)"
+  while true; do
+    show_row="$(mac::ax_query "shows.row" "$DEEP" | cut -f1 | grep -m1 '^shows\.row\.2024-08-14' || true)"
+    [[ -z "$show_row" ]] && (( $(date +%s) - t0 < TIMEOUT )) || break
+    sleep 0.5
+  done
+  if [[ -z "$show_row" ]] || ! mac::click_retry "$show_row" "$DEEP"; then
+    mac_screenshot "$id"
+    smoke::result "mac" "$id" "FAIL" "could not open shows.row.2024-08-14* on Phish's 2024 list"
+    return 0
+  fi
 
   if ! mac::wait_for_id "show.detail" "$TIMEOUT" "$DEEP" >/dev/null; then
     mac_screenshot "$id"
@@ -1482,14 +1496,16 @@ function run(argv) {
 JXA
 }
 
+# The Sync tab is recognised by its "Pair this device" button, which it always shows. SwiftUI drops
+# settings.tab.sync: the TabView's settings.screen replaces it in the running app's tree.
 mac_open_settings_sync() {
-  if [[ -z "$(mac::ax_query "settings.tab.sync" "$DEEP" "" first)" ]]; then
+  if [[ -z "$(mac::ax_query "sync.pair" "$DEEP" "" first)" ]]; then
     mac::click_retry "sidebar.nav.settings" || mac_unavailable "cannot click sidebar.nav.settings"
     mac::wait_for_id "settings.screen" "$TIMEOUT" "$DEEP" >/dev/null || mac_unavailable "settings.screen not shown"
-    if [[ -z "$(mac::ax_query "settings.tab.sync" "$DEEP" "" first)" ]]; then
+    if [[ -z "$(mac::ax_query "sync.pair" "$DEEP" "" first)" ]]; then
       mac::select_settings_sync_tab
     fi
-    mac::wait_for_id "settings.tab.sync" "$TIMEOUT" "$DEEP" >/dev/null || mac_unavailable "settings.tab.sync not shown"
+    mac::wait_for_id "sync.pair" "$TIMEOUT" "$DEEP" >/dev/null || mac_unavailable "sync.pair not shown (Settings did not reach the Sync tab)"
   fi
 }
 

@@ -250,7 +250,7 @@ round trip: an action on one client (`--sync-step <action>`), then an assertion 
 - **id**: `tag-browse`
 - **platforms**: `mac, android`
 - **fixture**: `none`
-- **steps**: Open a Phish show with a show-level tag: on Android, Artists → Phish → `Tags` (`tags.index`) → `SBD` (`tags.row`) → first `tag.row.show`; on macOS, Artists → Phish (`artists.row.phishin.phish`) → 2024 (`artist.period.row.2024`) → `shows.row.2024-08-14` → `show.detail`. Tap/click the header tag (`show.link.tag`).
+- **steps**: Open a Phish show with a show-level tag: on Android, Artists → Phish → `Tags` (`tags.index`) → `SBD` (`tags.row`) → first `tag.row.show`; on macOS, Artists → Phish (`artists.row.phishin.phish`) → 2024 (`artist.period.row.2024`) → `shows.row.2024-08-14*` → `show.detail`. Tap/click the header tag (`show.link.tag`).
 - **pass condition**: Both `tag.screen` and at least one `tag.row.show` (`tag.row.show.*` on macOS) are present after the tap/click (#989).
 
 ### `track-like-syncs-mac-to-android`

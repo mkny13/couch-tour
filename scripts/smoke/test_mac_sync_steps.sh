@@ -38,6 +38,7 @@ smoke::poll() {
   done
 }
 
+# settings.tab.sync is deliberately not stubbed: the running app never exposes it (v0.107).
 # Stub AX state lives in $TMP/state:
 #   settings_open (file), sync_tab (file), paired (file), code (file),
 #   missing_pair (file), fail_pair (file)
@@ -48,7 +49,6 @@ mac::ax_query() {
   local id="$1"
   case "$id" in
     settings.screen) [[ -e "$S/settings_open" ]] && printf 'settings.screen\tAXGroup\t\n' ;;
-    settings.tab.sync) [[ -e "$S/settings_open" && -e "$S/sync_tab" ]] && printf 'settings.tab.sync\tAXGroup\t\n' ;;
     sync.unlink) [[ -e "$S/settings_open" && -e "$S/sync_tab" && -e "$S/paired" ]] && printf 'sync.unlink\tAXButton\tUnlink this device\n' ;;
     sync.sync_now) [[ -e "$S/settings_open" && -e "$S/sync_tab" && -e "$S/paired" ]] && printf 'sync.sync_now\tAXButton\tSync now\n' ;;
     sync.pair) [[ -e "$S/settings_open" && -e "$S/sync_tab" && ! -e "$S/missing_pair" ]] && printf 'sync.pair\tAXButton\tPair this device\n' ;;

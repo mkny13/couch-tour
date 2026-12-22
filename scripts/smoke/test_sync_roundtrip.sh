@@ -31,7 +31,7 @@ rc="\${!v:-0}"
 if [[ "$plat" == mac && "\$step" == pair-start && "\$rc" -eq 0 ]]; then
   printf '%s\n' "\${STUB_PAIR_CODE-PAIR1234}"
 fi
-[[ "\$rc" -ne 4 ]] || echo "[12:00:00] sync step unavailable: settings.tab.sync not shown" >&2
+[[ "\$rc" -ne 4 ]] || echo "[12:00:00] sync step unavailable: sync.pair not shown" >&2
 exit "\$rc"
 STUB
   chmod +x "$TMP/run-$plat.sh"
@@ -157,7 +157,7 @@ run pair-start-unavail STUB_RC_mac_pair_start=4
 check "pair-start-unavail: exit 0" test "$RC" = 0
 check "pair-start-unavail: all directions SKIP" all_directions_skipped pair-start-unavail
 check "pair-start-unavail: reason mentions pair-start" grep -q "pairing failed: mac pair-start" "$TMP/pair-start-unavail.tsv"
-check "pair-start-unavail: reason names the missing control" grep -q "UNAVAILABLE: settings.tab.sync not shown" "$TMP/pair-start-unavail.tsv"
+check "pair-start-unavail: reason names the missing control" grep -q "UNAVAILABLE: sync.pair not shown" "$TMP/pair-start-unavail.tsv"
 check "pair-start-unavail: pair-join never called" bash -c "! grep -qx 'android pair-join' '$TMP/calls'"
 check "pair-start-unavail: reset still ran" reset_called
 

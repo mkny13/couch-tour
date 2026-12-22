@@ -45,17 +45,20 @@ load run-mac.sh mac_run_tag_browse
 mac::close_auxiliary_windows() { :; }
 mac::click() { CLICKS+="$1 "; }
 mac::click_retry() { mac::click "$@"; }
+# The identifiers a Phish 2024 list really exposes.
+ROWS=(shows.row.2024-08-15-shows.link.venue shows.row.2024-08-14-shows.link.venue)
+mac::ax_query() { local r; for r in "${ROWS[@]}"; do printf '%s\tAXUnknown\t\n' "$r"; done; }
 mac::wait_for_id() {
   [[ "$1" != "$MISSING" ]] || return 1
   if [[ "$1" == show.link.tag ]]; then printf 'show.link.tag.sbd\tAXButton\tSBD\n'; else echo "$1"; fi
 }
 MISSING="" CLICKS=""; mac_run_tag_browse
 eq "tag-browse opens Phish's show" "$CLICKS" \
-  "sidebar.nav.artists artists.row.phishin.phish artist.period.row.2024 shows.row.2024-08-14 show.link.tag.sbd "
+  "sidebar.nav.artists artists.row.phishin.phish artist.period.row.2024 shows.row.2024-08-14-shows.link.venue show.link.tag.sbd "
 [[ "$RESULT" == "mac|PASS|"* ]] && ok "tag-browse passes" || bad "tag-browse: $RESULT"
-MISSING="shows.row.2024-08-14"; mac_run_tag_browse
+ROWS=(shows.row.2024-08-15-shows.link.venue); mac_run_tag_browse
 [[ "$RESULT" == "mac|FAIL|"*"shows.row.2024-08-14"* ]] && ok "tag-browse names the missing step" || bad "tag-browse missing step: $RESULT"
-MISSING="show.link.tag"; mac_run_tag_browse
+ROWS=(shows.row.2024-08-14-shows.link.venue) MISSING="show.link.tag"; mac_run_tag_browse
 [[ "$RESULT" == "mac|FAIL|"*"show.link.tag"* ]] && ok "tag-browse still fails with no tag" || bad "tag-browse no tag: $RESULT"
 
 # --- android playback-reaches-playing: SCREEN = tags on screen; each tap moves to the next screen.

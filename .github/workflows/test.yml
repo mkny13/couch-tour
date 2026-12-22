@@ -86,6 +86,7 @@ jobs:
           bash scripts/smoke/test_mac_version_preflight.sh
           bash scripts/smoke/test_home_sections_after_relaunch.sh
           bash scripts/smoke/test_journey_routes.sh
+          bash scripts/smoke/test_mac_sync_steps.sh
           bash scripts/smoke/check-journeys.sh
           bash scripts/smoke/test-report.sh
           bash scripts/smoke/test-run-smoke.sh
