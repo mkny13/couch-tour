@@ -617,6 +617,47 @@ class SyncSessionTest {
         assertTrue(secondPush.contains(""""favoriteArtistChanges":[]"""))
     }
 
+    // The reply to a request carries an older copy of a row the user changed while it was in
+    // flight (#1158): a new position, a completed mark, a removal.
+    @Test
+    fun `a pull does not undo a local change made while it was in flight`() = runBlocking {
+        claim()
+        val dao = db.progressDao()
+        val keys = listOf("show:moved", "show:done", "show:removed")
+        fun row(key: String) = Progress(
+            queueKey = key, title = "t", subtitle = "s", artUrl = null, trackIndex = 0,
+            positionMs = 1L, trackTitle = "Track", updatedAt = 1_000L, artist = "Phish",
+        )
+        keys.forEach { dao.put(row(it)) }
+        val changes = keys.joinToString(",") {
+            """{"queueKey":"$it","title":"t","subtitle":"s","artUrl":null,"trackIndex":2,"positionMs":9000,""" +
+                """"trackTitle":"Old","updatedAt":5000,"finished":false,"dismissed":false,"artist":"Phish","deletedAt":null}"""
+        }
+        val bodies = mutableListOf<String>()
+        server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                bodies += request.body.readUtf8()
+                if (bodies.size > 1) return MockResponse().setBody("""{"seq":3,"changes":[]}""")
+                runBlocking {
+                    dao.put(row("show:moved").copy(trackIndex = 7, updatedAt = 9_000L))
+                    dao.markFinished("show:done", 9_000L)
+                    dao.clear("show:removed", 9_000L)
+                }
+                return MockResponse().setBody("""{"seq":3,"changes":[$changes]}""")
+            }
+        }
+
+        SyncSession.sync(dao)
+
+        val pending = dao.changedSince(1_000L).associateBy { it.queueKey }
+        assertEquals(7, pending.getValue("show:moved").trackIndex)
+        assertTrue(pending.getValue("show:done").finished)
+        assertEquals(9_000L, pending.getValue("show:removed").deletedAt)
+
+        SyncSession.sync(dao)
+        keys.forEach { assertTrue(it, bodies.last().contains(""""$it"""")) }
+    }
+
     @Test
     fun `sync pushes favorite shows and applies a pulled tombstone`() = runBlocking {
         claim()

@@ -913,6 +913,11 @@ Pure shared contract before either platform wires channel UI (#1110–#1113):
 
 **Tests:** `YouTubeChannelUrlTest` / `YouTubeChannelUrlTests`, `YouTubeChannelTourTest` / `YouTubeChannelTourTests`, and `sync/test/sync.test.ts` (`youtube:<channelId>` favorite push/pull round-trip with tombstone).
 
+**D391 — A pulled progress row never replaces a newer local one (Android and macOS) (#1158).**
+A sync takes a round trip, and the user can change track, finish or remove a show during it. The reply then carries an older copy of that row. Both apps used to write it unconditionally, which undid the change and also put back an old `updatedAt`, so the change was never pushed. `ProgressDao.applyFromSync` / `ProgressStore.applyFromSync` now keep the local row when its `updatedAt` is newer, tombstones included; equal stamps take the server's copy, matching the server's own `>=`. The check and the write share one transaction. Android uses a Room `@Transaction` rather than an SQL upsert because `ON CONFLICT … DO UPDATE` needs SQLite 3.24 and minSdk 26 ships 3.18. Favorites, favorite shows, likes and external sources already had this rule.
+
+**Tests:** `SyncTest` "a pull does not undo a local change made while it was in flight" and `SyncTests.testAPullDoesNotUndoALocalChangeMadeWhileItWasInFlight` (position change, completed mark and removal, each still pushed on the next sync).
+
 **D390 — Android Auto taps resolve through folder-qualified track IDs; a paused restore no longer writes progress (#1153, #1154).**
 - **Discovery:** `PlaybackService` now declares `android.media.browse.MediaBrowserService`. Android Auto finds media apps by that action, so without it there was no icon and no browse tree (D73 never declared it).
 - **Tap to play:** Auto returns only a media ID. Browse-tree tracks are keyed `play:<index>:<encoded track id>:<folder id>` (`AutoTrackId`), and `onSetMediaItems` rebuilds the folder's queue from it. The folder is in the ID rather than an in-memory map so a tap still works after the service process dies.
