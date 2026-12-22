@@ -26,6 +26,7 @@ class PlaybackServiceResumeTest {
     private lateinit var serviceController: ServiceController<PlaybackService>
     private lateinit var service: PlaybackService
     private lateinit var controller: MediaController
+    private var serviceDestroyedInTest = false
     private val queueKey = "show:1997-11-22"
 
     private val servers = CatalogServers(
@@ -80,8 +81,10 @@ class PlaybackServiceResumeTest {
 
     @After
     fun tearDown() {
-        controller.release()
-        serviceController.destroy()
+        if (!serviceDestroyedInTest) {
+            controller.release()
+            serviceController.destroy()
+        }
         servers.shutdown()
     }
 
@@ -538,5 +541,57 @@ class PlaybackServiceResumeTest {
             }
             assertEquals(listOf("Gamma Song"), items.map { it.mediaMetadata.title.toString() })
         }
+    }
+
+    @Test
+    fun `position change before service destroy is saved to database`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val dao = PhishInDb.get(app).progressDao()
+
+        val saved = Progress(
+            queueKey = queueKey,
+            title = "1997-11-22",
+            subtitle = "Hampton Coliseum",
+            artUrl = null,
+            trackIndex = 0,
+            positionMs = 10_000L,
+            trackTitle = "Tweezer",
+            updatedAt = 1_000L,
+            artist = "Phish",
+        )
+        runBlocking { dao.put(saved) }
+
+        val vm = PlayerViewModel(app)
+        vm.attach(controller)
+        vm.resume(saved)
+
+        val loadDeadline = System.currentTimeMillis() + 5_000
+        while (controller.mediaItemCount == 0 && System.currentTimeMillis() < loadDeadline) {
+            Thread.sleep(20)
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        assertEquals("Queue should be loaded into player", 3, controller.mediaItemCount)
+
+        // Seek within the same track so onMediaItemTransition does not save beforehand;
+        // only onDestroy's saveNow(enqueuePrefetch = true) will persist the new position.
+        val newPositionMs = 42_000L
+        service.session!!.player.seekTo(newPositionMs)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        serviceDestroyedInTest = true
+        controller.release()
+        serviceController.destroy()
+        shadowOf(Looper.getMainLooper()).idle()
+
+        val saveDeadline = System.currentTimeMillis() + 2_000
+        var recorded: Progress? = null
+        while (System.currentTimeMillis() < saveDeadline) {
+            recorded = runBlocking { dao.get(queueKey) }
+            if (recorded?.positionMs == newPositionMs) break
+            Thread.sleep(20)
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        assertNotNull("Progress should be saved in DB", recorded)
+        assertEquals("Last position before destroy should be saved", newPositionMs, recorded!!.positionMs)
     }
 }

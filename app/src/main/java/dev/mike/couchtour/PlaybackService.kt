@@ -129,6 +129,8 @@ class PlaybackService : MediaLibraryService() {
     private var handoff: Handoff? = null
     private var resumeProtection: ResumeProtection? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    // Outlives service scope.cancel() in onDestroy so the final progress write completes.
+    private val persistScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private data class ResumeProtection(
         val queueKey: String,
@@ -549,7 +551,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     @androidx.annotation.VisibleForTesting
-    internal fun saveNow(enqueuePrefetch: Boolean = false) {
+    internal fun saveNow(enqueuePrefetch: Boolean = false, targetScope: CoroutineScope = scope) {
         val player = session?.player ?: return
         snapshot(player)?.let { handoff = it }
         val item = player.currentMediaItem ?: return
@@ -608,7 +610,7 @@ class PlaybackService : MediaLibraryService() {
             // no second copy to keep in step.
             artist = item.mediaMetadata.artist?.toString().orEmpty(),
         )
-        scope.launch {
+        targetScope.launch {
             val dao = PhishInDb.get(applicationContext).progressDao()
             dao.put(progress)
             val cache = CouchTourApp.resumeCache(applicationContext)
@@ -1013,7 +1015,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
-        saveNow(enqueuePrefetch = true)
+        saveNow(enqueuePrefetch = true, targetScope = persistScope)
         abandonAudioFocus()
         castPlayer?.run {
             setSessionAvailabilityListener(null)

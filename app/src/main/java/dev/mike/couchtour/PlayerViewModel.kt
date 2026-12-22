@@ -970,6 +970,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             progressDao.clear(progress.queueKey, System.currentTimeMillis())
             withContext(Dispatchers.IO) { resumeCache.evict(progress.queueKey) }
             AudioPrefetchWorker.enqueue(getApplication())
+            SyncSession.requestDebouncedPush(progressDao)
         }
     }
 
@@ -1039,7 +1040,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun togglePlayPause() {
         val c = controller ?: return
-        if (c.isPlaying) {
+        if (isPlayerActive(c)) {
             c.pause()
         } else {
             c.play()

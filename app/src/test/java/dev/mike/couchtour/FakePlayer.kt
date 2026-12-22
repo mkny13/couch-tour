@@ -23,6 +23,11 @@ class FakePlayer : SimpleBasePlayer(Looper.getMainLooper()) {
     var index = 0
         private set
     private var playing = false
+    var playbackStateOverride: Int? = null
+        set(value) {
+            field = value
+            invalidateState()
+        }
 
     /** Where the last load or seek put the playhead — not [getContentPosition], which
      *  [SimpleBasePlayer] extrapolates forward in real time while "playing". */
@@ -55,7 +60,7 @@ class FakePlayer : SimpleBasePlayer(Looper.getMainLooper()) {
             })
             .setCurrentMediaItemIndex(index)
             .setContentPositionMs(requestedPositionMs)
-            .setPlaybackState(STATE_READY)
+            .setPlaybackState(playbackStateOverride ?: STATE_READY)
             .build()
     }
 
