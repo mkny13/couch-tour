@@ -49,6 +49,16 @@ internal fun showTrackItems(show: Show): List<MediaItem> {
     return show.tracks.filter { it.playable }.map { mediaItem(it, info, tapeLineage = tapeLineage) }
 }
 
+/** Tags a queue so the progress saver keeps the resume target until playback passes it. */
+internal fun List<MediaItem>.markedAsResume(index: Int, positionMs: Long): List<MediaItem> = map { item ->
+    val extras = Bundle(item.mediaMetadata.extras ?: Bundle()).apply {
+        putBoolean(Keys.IS_RESUME, true)
+        putInt(Keys.START_INDEX, index)
+        putLong(Keys.START_POSITION_MS, positionMs)
+    }
+    item.buildUpon().setMediaMetadata(item.mediaMetadata.buildUpon().setExtras(extras).build()).build()
+}
+
 /** Same as [showTrackItems], for a playlist — shared by [PlayerViewModel.playPlaylist] and Auto. */
 internal fun playlistTrackItems(playlist: Playlist): List<MediaItem> {
     val entries = playlist.entries.filter { it.track.playable }
@@ -431,21 +441,28 @@ internal fun localPlaylistTrackItems(playlistId: String, name: String, resolved:
 internal fun externalTrackItems(queueKey: String, title: String, subtitle: String, tracks: List<PlayableTrack>): List<MediaItem> {
     val info = QueueInfo(queueKey, title, subtitle, art = null, artist = title, artistId = "")
     return tracks.map {
+        // Compilations put song, artist, date and venue in one title (#966). The title itself stays
+        // whole because resume matches on it (externalResumeIndex); screens shorten it with
+        // displayTrackTitle.
+        val parts = parseTitleParts(it.title)
         coreMediaItem(
             id = it.id,
             title = it.title,
             url = it.url,
             art = null,
             waveformUrl = it.waveformUrl,
+            // The gig date goes last in the venue line and never in showDate: a show date, or an
+            // album that starts with one, links to the phish.in show of that day.
             showDate = null,
-            venueName = null,
+            venueName = parts?.let { p -> "${p.venue.ifEmpty { title }} · ${p.date}" },
             info = info,
+            flacUrl = it.flacUrl,
             setName = it.setName,
             trackPosition = it.position + 1,
             durationMs = it.durationMs,
             levelingKey = it.id,
             // Per-track performer when the source names one (#1081), else the item title.
-            artist = it.artist ?: info.artist,
+            artist = it.artist ?: parts?.artist ?: info.artist,
         )
     }
 }

@@ -164,7 +164,7 @@ CREATE INDEX IF NOT EXISTS external_sources_seq ON external_sources(groupId, seq
 CREATE INDEX IF NOT EXISTS external_sources_deletedAt_seq ON external_sources(deletedAt, groupId, seq);
 
 -- The seq counter itself, one row per group. Allocated with a single
--- `UPDATE seqs SET next = next + ? WHERE groupId = ? RETURNING next` — D1 has no interactive
+-- `UPDATE seqs SET next = next + ? WHERE groupId = ?` (reserveSeqs in index.ts) — D1 has no interactive
 -- transactions, so the counter bump and the row writes it labels both go in one db.batch()
 -- rather than a read-then-write across two round trips, which would race.
 --

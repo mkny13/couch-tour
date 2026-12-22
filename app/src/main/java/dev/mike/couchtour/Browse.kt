@@ -1,5 +1,29 @@
 package dev.mike.couchtour
 
+import java.net.URLDecoder
+import java.net.URLEncoder
+
+/**
+ * The media ID of a playable track in the browse tree. Android Auto hands back only this string
+ * when a track is tapped, so it carries the folder it was listed in: that is what lets the
+ * service rebuild the whole queue, even after its process died (#1153).
+ */
+internal data class AutoTrackId(val index: Int, val trackId: String, val parentId: String) {
+    // The parent goes last and raw: it can hold colons itself. The track id is encoded because
+    // an external one ("archive:item/file.mp3") can too.
+    val id: String get() = "play:$index:${URLEncoder.encode(trackId, "UTF-8")}:$parentId"
+
+    companion object {
+        fun parse(id: String): AutoTrackId? {
+            val parts = id.split(':', limit = 4)
+            if (parts.size != 4 || parts[0] != "play" || parts[3].isEmpty()) return null
+            val index = parts[1].toIntOrNull()?.takeIf { it >= 0 } ?: return null
+            val trackId = runCatching { URLDecoder.decode(parts[2], "UTF-8") }.getOrNull() ?: return null
+            return AutoTrackId(index, trackId, parts[3])
+        }
+    }
+}
+
 /**
  * Media IDs for the Android Auto / Automotive browse tree that [PlaybackService] serves
  * through [androidx.media3.session.MediaLibraryService.MediaLibrarySession.Callback].

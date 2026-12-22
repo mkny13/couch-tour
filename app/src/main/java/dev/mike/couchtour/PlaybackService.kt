@@ -556,6 +556,12 @@ class PlaybackService : MediaLibraryService() {
             player.currentPosition.coerceAtLeast(0)
         }
 
+        // A queue restored paused and not moved has nothing new to record. Stamping it with the
+        // current time would let this device's old position win sync over newer listening (#1154).
+        if (isResume && !player.playWhenReady && player.playbackState != Player.STATE_ENDED &&
+            trackIndex == requestedIdx && positionMs == requestedPos
+        ) return
+
         val progress = Progress(
             queueKey = key,
             title = extras.getString(Keys.QUEUE_TITLE).orEmpty(),
@@ -652,11 +658,61 @@ class PlaybackService : MediaLibraryService() {
             return scope.futureOf {
                 // A network hiccup in the car shouldn't crash the browse service — an empty
                 // folder is a safe, recoverable result; a dead Binder call is not.
-                val children = node?.let { runCatching { childrenFor(it) }.getOrDefault(emptyList()) }
+                val children = node?.let { runCatching { autoChildren(it) }.getOrDefault(emptyList()) }
                     ?: emptyList()
                 LibraryResult.ofItemList(children.drop(page * pageSize).take(pageSize), params)
             }
         }
+
+        /**
+         * The app's own controller sends complete items, but Android Auto sends just the tapped
+         * track's media ID, which Media3 rejects unless it is turned into something playable.
+         */
+        override fun onSetMediaItems(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaItems: List<MediaItem>,
+            startIndex: Int,
+            startPositionMs: Long,
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            val tapped = mediaItems.singleOrNull()
+                ?.takeIf { it.localConfiguration == null }
+                ?.let { AutoTrackId.parse(it.mediaId) }
+                ?: return super.onSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs)
+            return scope.futureOf { autoQueue(tapped) }
+        }
+    }
+
+    /** [childrenFor], with playable tracks re-keyed so a tap can be traced back to its queue. */
+    private suspend fun autoChildren(node: BrowseNode): List<MediaItem> {
+        val (items, first) = if (node is BrowseNode.Resume) {
+            val queue = resumeQueue(node.queueKey)
+            queue.items.drop(queue.startIndex) to queue.startIndex
+        } else childrenFor(node) to 0
+        return items.mapIndexed { i, item ->
+            if (item.mediaMetadata.isPlayable != true) item
+            else item.buildUpon().setMediaId(AutoTrackId(first + i, item.mediaId, node.id).id).build()
+        }
+    }
+
+    /**
+     * The full queue behind a tapped track. Always the whole list, never the part a resume folder
+     * shows: progress is saved by index, so a shortened queue would record the wrong track.
+     */
+    private suspend fun autoQueue(tapped: AutoTrackId): MediaSession.MediaItemsWithStartPosition {
+        val node = BrowseNode.parse(tapped.parentId) ?: error("Unknown browse folder")
+        val resume = (node as? BrowseNode.Resume)?.let { resumeQueue(it.queueKey) }
+        val items = resume?.items ?: childrenFor(node)
+        // The index settles which copy was tapped when a playlist repeats a track.
+        val index = tapped.index.takeIf { items.getOrNull(it)?.mediaId == tapped.trackId }
+            ?: items.indexOfFirst { it.mediaId == tapped.trackId }
+        check(index >= 0) { "Tapped track is no longer in its queue" }
+        if (resume == null || index != resume.startIndex || resume.positionMs <= 0L) {
+            return MediaSession.MediaItemsWithStartPosition(items, index, 0L)
+        }
+        return MediaSession.MediaItemsWithStartPosition(
+            items.markedAsResume(index, resume.positionMs), index, resume.positionMs,
+        )
     }
 
     private fun browsableItem(
@@ -817,15 +873,18 @@ class PlaybackService : MediaLibraryService() {
         artUri = show.albumCoverUrl ?: show.coverArtUrls?.medium,
     )
 
-    /**
-     * Picks up a queue exactly where "Continue listening" left off. There's no per-track
-     * position here — Auto plays from the top of whichever track you tap — but landing on
-     * the right track instead of the first one is most of what resuming means.
-     */
-    internal suspend fun resumeChildren(queueKey: String): List<MediaItem> {
-        val ref = parseQueueKey(queueKey) ?: return emptyList()
+    /** A whole queue plus where "Continue listening" left off in it. */
+    private class ResumeQueue(val items: List<MediaItem>, val startIndex: Int, val positionMs: Long)
+
+    /** What the car lists for a resumed queue: the saved track first, then the rest. */
+    internal suspend fun resumeChildren(queueKey: String): List<MediaItem> =
+        resumeQueue(queueKey).let { it.items.drop(it.startIndex) }
+
+    private suspend fun resumeQueue(queueKey: String): ResumeQueue {
+        val ref = parseQueueKey(queueKey) ?: return ResumeQueue(emptyList(), 0, 0L)
         val progress = progressDao().get(queueKey)
         var externalStart: Int? = null
+        var savedTrackFound = true
         val all = when (ref.kind) {
             QueueKind.SHOW -> showTrackItems(PhishInApi.show(ref.id))
             QueueKind.PLAYLIST -> playlistTrackItems(PhishInApi.playlist(ref.id))
@@ -845,6 +904,7 @@ class PlaybackService : MediaLibraryService() {
                 val q = externalResumeQueue(ref, progress)
                 // Not found → top of the list; the generic numeric drop below must not apply.
                 externalStart = q.startIndex
+                savedTrackFound = q.found
                 q.items
             }.getOrDefault(emptyList())
             QueueKind.LOCAL_PLAYLIST -> localPlaylistQueueItems(PhishInDb.get(applicationContext).localPlaylistDao(), ref.id)
@@ -880,8 +940,9 @@ class PlaybackService : MediaLibraryService() {
                 }.getOrDefault(emptyList())
             }
         }
-        if (progress == null || progress.finished || all.isEmpty()) return all
-        return all.drop((externalStart ?: progress.trackIndex).coerceIn(0, all.lastIndex))
+        if (progress == null || progress.finished || all.isEmpty()) return ResumeQueue(all, 0, 0L)
+        val index = (externalStart ?: progress.trackIndex).coerceIn(0, all.lastIndex)
+        return ResumeQueue(all, index, if (savedTrackFound) progress.positionMs else 0L)
     }
 
     private fun progressDao() = PhishInDb.get(applicationContext).progressDao()

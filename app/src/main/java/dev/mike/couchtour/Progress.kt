@@ -11,6 +11,7 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.Transaction
 import androidx.room.migration.Migration
 import androidx.room.Index
 import androidx.sqlite.db.SupportSQLiteDatabase
@@ -66,6 +67,22 @@ data class Progress(
 interface ProgressDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun put(progress: Progress)
+
+    /** Tombstones included, unlike [get]: a removal newer than a pulled row must win too. */
+    @Query("SELECT updatedAt FROM progress WHERE queueKey = :key")
+    suspend fun updatedAt(key: String): Long?
+
+    /**
+     * Writes a row pulled by a sync unless the local one is newer (#1158). The user can change
+     * track, finish or remove a show while the request is in flight; the reply then carries an
+     * older copy, and replacing with it would lose the change and the timestamp that gets it
+     * pushed. One transaction, so a save can't land between the check and the write.
+     */
+    @Transaction
+    suspend fun applyFromSync(progress: Progress) {
+        val local = updatedAt(progress.queueKey)
+        if (local == null || progress.updatedAt >= local) put(progress)
+    }
 
     /** The "Continue listening" row: still going, and not hidden by hand. */
     @Query("SELECT * FROM progress WHERE finished = 0 AND dismissed = 0 AND deletedAt IS NULL ORDER BY updatedAt DESC LIMIT 25")

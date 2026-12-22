@@ -517,6 +517,52 @@ final class SyncSessionTests: XCTestCase {
         XCTAssertEqual(9_000, row.positionMs)
     }
 
+    // The reply to a request carries an older copy of a row the user changed while it was in
+    // flight (#1158): a new position, a completed mark, a removal.
+    func testAPullDoesNotUndoALocalChangeMadeWhileItWasInFlight() async throws {
+        try await claim()
+        let edits: [(String, (ProgressStore) throws -> Void, (PlaybackProgress) -> Bool)] = [
+            ("show:moved", { store in
+                var row = try store.get(key: "show:moved")!
+                row.trackIndex = 7; row.updatedAt = 9_000
+                try store.put(row)
+            }, { $0.trackIndex == 7 }),
+            ("show:done", { try $0.markFinished(key: "show:done", now: 9_000) }, { $0.finished }),
+            ("show:removed", { try $0.clear(key: "show:removed", now: 9_000) }, { $0.deletedAt == 9_000 }),
+        ]
+        for (key, _, _) in edits {
+            try store.put(PlaybackProgress(
+                queueKey: key, title: "t", subtitle: "s", trackIndex: 0, positionMs: 1,
+                trackTitle: "Track", updatedAt: 1_000, artist: "Phish"))
+        }
+        let rows = edits.map { key, _, _ in
+            """
+            {"queueKey":"\(key)","title":"t","subtitle":"s","artUrl":null,"trackIndex":2,"positionMs":9000,
+            "trackTitle":"Old","updatedAt":5000,"finished":false,"dismissed":false,"artist":"Phish","deletedAt":null}
+            """
+        }.joined(separator: ",")
+        server.enqueue(#"{"seq":3,"changes":["# + rows + "]}", gated: true)
+
+        let session = session!, store = store!
+        let sync = Task { try await session.sync(store) }
+        let parked = await server.waitUntilParked(1)
+        XCTAssertTrue(parked)
+        for (_, edit, _) in edits { try edit(store) }
+        server.releaseGatedResponses()
+        try await sync.value
+        _ = server.takeRequest()
+
+        let pending = try store.changedSince(1_000)
+        for (key, _, survived) in edits {
+            let row = try XCTUnwrap(pending.first { $0.queueKey == key }, key)
+            XCTAssertTrue(survived(row), key)
+        }
+        server.enqueue(#"{"seq":3,"changes":[]}"#)
+        try await session.sync(store)
+        let pushed = server.takeRequest()!.bodyString!
+        for (key, _, _) in edits { XCTAssertTrue(pushed.contains("\"\(key)\""), key) }
+    }
+
     func testPullSurfacesTheTopInProgressRowEvenWhenAnotherLocalRowIsNewer() async throws {
         try await claim()
         try store.put(PlaybackProgress(queueKey: "show:1998-01-01", title: "t", subtitle: "s", artUrl: nil,

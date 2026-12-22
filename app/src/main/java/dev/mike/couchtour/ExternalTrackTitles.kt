@@ -35,6 +35,10 @@ internal fun parseTitleParts(title: String): TitleParts? {
     }?.takeIf { it.song.isNotEmpty() && it.artist.isNotEmpty() }
 }
 
+/** The title to show for a playing track: just the song when an external title carries the whole gig. */
+internal fun displayTrackTitle(title: String, queueKey: String?): String =
+    if (isExternalQueueKey(queueKey)) parseTitleParts(title)?.song ?: title else title
+
 /**
  * The common `#EXTINF` convention "Artist - Title" as (artist, title) (#1081). Only exactly two
  * parts split, and never when either is a date, so #966's date-bearing titles stay whole.

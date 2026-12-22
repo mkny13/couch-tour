@@ -845,6 +845,23 @@ function toWireExternalSourceRow(row: ExternalSourceRow): ExternalSourceFields {
   };
 }
 
+/**
+ * The seq of a row written in the same batch as [reserveSeqs]: the bumped counter minus this
+ * row's distance from the end. Binds that distance, then the groupId.
+ */
+const NEXT_RESERVED_SEQ = "(SELECT next - ? FROM seqs WHERE groupId = ?)";
+
+/**
+ * Bumps the group's seq counter. Must be the first statement of the `env.DB.batch()` that writes
+ * the rows, never its own round trip (#1160): D1 runs a batch as one transaction, so no pull can
+ * land between a seq being reserved and its row existing. When it could, that pull returned a
+ * later seq as the cursor and the device never saw the earlier row. If the group has no counter,
+ * the subquery is NULL and the batch fails on `seq NOT NULL`.
+ */
+function reserveSeqs(env: Env, groupId: string, count: number): D1PreparedStatement {
+  return env.DB.prepare("UPDATE seqs SET next = next + ? WHERE groupId = ?").bind(count, groupId);
+}
+
 export async function applyIncomingChanges(
   env: Env,
   device: DeviceRow,
@@ -909,20 +926,12 @@ export async function applyIncomingChanges(
 
   if (accepted.length === 0) return 0;
 
-  const bumped = await env.DB.prepare(
-    "UPDATE seqs SET next = next + ? WHERE groupId = ? RETURNING next"
-  )
-    .bind(accepted.length, device.groupId)
-    .first<{ next: number }>();
-  if (!bumped) throw new Error(`no seq counter for group ${device.groupId}`);
-  const firstSeq = bumped.next - accepted.length;
-
   const statements = accepted.map((change, i) =>
     env.DB.prepare(
       `INSERT INTO progress
          (groupId, queueKey, title, subtitle, artUrl, trackIndex, positionMs, trackTitle,
           updatedAt, finished, dismissed, artist, deletedAt, seq, lastWriterDeviceId)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${NEXT_RESERVED_SEQ}, ?)
        ON CONFLICT (groupId, queueKey) DO UPDATE SET
          title = excluded.title, subtitle = excluded.subtitle, artUrl = excluded.artUrl,
          trackIndex = excluded.trackIndex, positionMs = excluded.positionMs,
@@ -945,12 +954,13 @@ export async function applyIncomingChanges(
       change.dismissed ? 1 : 0,
       change.artist,
       change.deletedAt,
-      firstSeq + i,
+      accepted.length - i,
+      device.groupId,
       device.id
     )
   );
 
-  await env.DB.batch(statements);
+  await env.DB.batch([reserveSeqs(env, device.groupId, accepted.length), ...statements]);
   return accepted.length;
 }
 
@@ -994,26 +1004,18 @@ export async function applyIncomingFavoriteArtistChanges(
   });
   if (accepted.length === 0) return 0;
 
-  const bumped = await env.DB.prepare(
-    "UPDATE seqs SET next = next + ? WHERE groupId = ? RETURNING next"
-  )
-    .bind(accepted.length, device.groupId)
-    .first<{ next: number }>();
-  if (!bumped) throw new Error(`no seq counter for group ${device.groupId}`);
-  const firstSeq = bumped.next - accepted.length;
-
   const statements = accepted.map((change, i) =>
     env.DB.prepare(
       `INSERT INTO favorite_artists
          (groupId, artistKey, updatedAt, deletedAt, seq, lastWriterDeviceId)
-       VALUES (?, ?, ?, ?, ?, ?)
+       VALUES (?, ?, ?, ?, ${NEXT_RESERVED_SEQ}, ?)
        ON CONFLICT (groupId, artistKey) DO UPDATE SET
          updatedAt = excluded.updatedAt, deletedAt = excluded.deletedAt, seq = excluded.seq,
          lastWriterDeviceId = excluded.lastWriterDeviceId
        WHERE excluded.updatedAt >= favorite_artists.updatedAt`
-    ).bind(device.groupId, change.artistKey, change.updatedAt, change.deletedAt, firstSeq + i, device.id)
+    ).bind(device.groupId, change.artistKey, change.updatedAt, change.deletedAt, accepted.length - i, device.groupId, device.id)
   );
-  await env.DB.batch(statements);
+  await env.DB.batch([reserveSeqs(env, device.groupId, accepted.length), ...statements]);
   return accepted.length;
 }
 
@@ -1057,14 +1059,6 @@ export async function applyIncomingFavoriteShowChanges(
   });
   if (accepted.length === 0) return 0;
 
-  const bumped = await env.DB.prepare(
-    "UPDATE seqs SET next = next + ? WHERE groupId = ? RETURNING next"
-  )
-    .bind(accepted.length, device.groupId)
-    .first<{ next: number }>();
-  if (!bumped) throw new Error(`no seq counter for group ${device.groupId}`);
-  const firstSeq = bumped.next - accepted.length;
-
   // The WHERE on the upsert re-checks last-writer-wins at write time: the lookup above is a
   // separate round trip, so a newer write from another device may have landed since.
   const statements = accepted.map((change, i) =>
@@ -1072,7 +1066,7 @@ export async function applyIncomingFavoriteShowChanges(
       `INSERT INTO favorite_shows
          (groupId, showKey, artistKey, artistName, date, venue, location, updatedAt, deletedAt, seq,
           lastWriterDeviceId)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ${NEXT_RESERVED_SEQ}, ?)
        ON CONFLICT (groupId, showKey) DO UPDATE SET
          artistKey = excluded.artistKey, artistName = excluded.artistName, date = excluded.date,
          venue = excluded.venue, location = excluded.location,
@@ -1089,11 +1083,12 @@ export async function applyIncomingFavoriteShowChanges(
       change.location,
       change.updatedAt,
       change.deletedAt,
-      firstSeq + i,
+      accepted.length - i,
+      device.groupId,
       device.id
     )
   );
-  await env.DB.batch(statements);
+  await env.DB.batch([reserveSeqs(env, device.groupId, accepted.length), ...statements]);
   return accepted.length;
 }
 
@@ -1144,14 +1139,6 @@ export async function applyIncomingLikedTrackChanges(
   });
   if (accepted.length === 0) return 0;
 
-  const bumped = await env.DB.prepare(
-    "UPDATE seqs SET next = next + ? WHERE groupId = ? RETURNING next"
-  )
-    .bind(accepted.length, device.groupId)
-    .first<{ next: number }>();
-  if (!bumped) throw new Error(`no seq counter for group ${device.groupId}`);
-  const firstSeq = bumped.next - accepted.length;
-
   // The WHERE on the upsert re-checks last-writer-wins at write time: the lookup above is a
   // separate round trip, so a newer write from another device may have landed since.
   const statements = accepted.map((change, i) =>
@@ -1160,7 +1147,7 @@ export async function applyIncomingLikedTrackChanges(
          (groupId, trackKey, backend, title, showDate, artistName, artistSlug, recordingId,
           venueName, durationMs, artUrl, streamUrl, sourceUrl, sourceTitle, likedAt, updatedAt,
           deletedAt, seq, lastWriterDeviceId)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${NEXT_RESERVED_SEQ}, ?)
        ON CONFLICT (groupId, trackKey) DO UPDATE SET
          backend = excluded.backend, title = excluded.title, showDate = excluded.showDate,
          artistName = excluded.artistName, artistSlug = excluded.artistSlug,
@@ -1189,11 +1176,12 @@ export async function applyIncomingLikedTrackChanges(
       change.likedAt,
       change.updatedAt,
       change.deletedAt,
-      firstSeq + i,
+      accepted.length - i,
+      device.groupId,
       device.id
     )
   );
-  await env.DB.batch(statements);
+  await env.DB.batch([reserveSeqs(env, device.groupId, accepted.length), ...statements]);
   return accepted.length;
 }
 
@@ -1237,14 +1225,6 @@ export async function applyIncomingExternalSourceChanges(
   });
   if (accepted.length === 0) return 0;
 
-  const bumped = await env.DB.prepare(
-    "UPDATE seqs SET next = next + ? WHERE groupId = ? RETURNING next"
-  )
-    .bind(accepted.length, device.groupId)
-    .first<{ next: number }>();
-  if (!bumped) throw new Error(`no seq counter for group ${device.groupId}`);
-  const firstSeq = bumped.next - accepted.length;
-
   // The WHERE on the upsert re-checks last-writer-wins at write time: the lookup above is a
   // separate round trip, so a newer write from another device may have landed since.
   const statements = accepted.map((change, i) =>
@@ -1252,7 +1232,7 @@ export async function applyIncomingExternalSourceChanges(
       `INSERT INTO external_sources
          (groupId, queueKey, kind, value, title, saved, addedAt, updatedAt, deletedAt, seq,
           lastWriterDeviceId)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ${NEXT_RESERVED_SEQ}, ?)
        ON CONFLICT (groupId, queueKey) DO UPDATE SET
          kind = excluded.kind, value = excluded.value, title = excluded.title,
          saved = excluded.saved, addedAt = excluded.addedAt, updatedAt = excluded.updatedAt,
@@ -1269,11 +1249,12 @@ export async function applyIncomingExternalSourceChanges(
       change.addedAt,
       change.updatedAt,
       change.deletedAt,
-      firstSeq + i,
+      accepted.length - i,
+      device.groupId,
       device.id
     )
   );
-  await env.DB.batch(statements);
+  await env.DB.batch([reserveSeqs(env, device.groupId, accepted.length), ...statements]);
   return accepted.length;
 }
 
