@@ -220,6 +220,21 @@ public final class ProgressStore {
         try dbQueue.write { db in try progress.save(db) }
     }
 
+    /// Writes a row pulled by a sync unless the local one is newer (#1158). The user can change
+    /// track, finish or remove a show while the request is in flight; the reply then carries an
+    /// older copy, and replacing with it would lose the change and the timestamp that gets it
+    /// pushed. One write block, so a save can't land between the check and the write. Tombstones
+    /// count: a removal newer than a pulled row must win too. Mirrors Android's
+    /// `ProgressDao.applyFromSync`.
+    public func applyFromSync(_ progress: PlaybackProgress) throws {
+        try dbQueue.write { db in
+            let local = try Int64.fetchOne(
+                db, sql: "SELECT updatedAt FROM progress WHERE queueKey = ?", arguments: [progress.queueKey])
+            if let local, progress.updatedAt < local { return }
+            try progress.save(db)
+        }
+    }
+
     /// The "Continue listening" row: still going, and not hidden by hand.
     public func inProgress() throws -> [PlaybackProgress] {
         try dbQueue.read { db in
