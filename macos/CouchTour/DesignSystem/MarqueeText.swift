@@ -42,26 +42,26 @@ struct MarqueeText: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 // Invisible single-line Text sizes the row height and constrains width to the parent,
-                // while the clipped overlay renders either static or horizontally scrolling text.
+                // while MarqueeCanvas draws and clips within container bounds so no fixed-size
+                // SwiftUI child widens the parent's accessibility frame (#1177).
                 Text(text)
                     .font(font)
                     .lineLimit(1)
                     .opacity(0)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .overlay(alignment: .leading) {
-                        if isOverflowing {
-                            Text(text)
-                                .font(font)
-                                .foregroundStyle(foregroundColor)
-                                .lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
-                                .offset(x: offset)
-                        } else {
-                            Text(text)
-                                .font(font)
-                                .foregroundStyle(foregroundColor)
-                                .lineLimit(1)
-                        }
+                    .overlay {
+                        MarqueeCanvas(
+                            text: text,
+                            font: font,
+                            foregroundColor: foregroundColor,
+                            offset: isOverflowing ? offset : 0,
+                            onMeasureWidth: { measured in
+                                if abs(textWidth - measured) > 0.5 {
+                                    textWidth = measured
+                                }
+                            }
+                        )
+                        .accessibilityHidden(true)
                     }
                     .clipped()
             }
@@ -74,22 +74,7 @@ struct MarqueeText: View {
                         containerWidth = newWidth
                     }
             }
-        }
-        .background {
-            Text(text)
-                .font(font)
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-                .hidden()
-                .background {
-                    GeometryReader { proxy in
-                        Color.clear
-                            .onAppear { textWidth = proxy.size.width }
-                            .onChange(of: proxy.size.width) { _, newWidth in
-                                textWidth = newWidth
-                            }
-                    }
-                }
+            .accessibilityHidden(true)
         }
         .task(id: animationKey) {
             offset = 0
@@ -125,5 +110,33 @@ struct MarqueeText: View {
         let text: String
         let overflow: CGFloat
         let reduceMotion: Bool
+    }
+}
+
+private struct MarqueeCanvas: View, Animatable {
+    let text: String
+    let font: Font
+    let foregroundColor: Color
+    var offset: CGFloat
+    let onMeasureWidth: (CGFloat) -> Void
+
+    var animatableData: CGFloat {
+        get { offset }
+        set { offset = newValue }
+    }
+
+    var body: some View {
+        Canvas { context, size in
+            let resolved = context.resolve(
+                Text(text)
+                    .font(font)
+                    .foregroundStyle(foregroundColor)
+            )
+            let measured = resolved.measure(in: CGSize(width: CGFloat.greatestFiniteMagnitude, height: size.height)).width
+            DispatchQueue.main.async {
+                onMeasureWidth(measured)
+            }
+            context.draw(resolved, at: CGPoint(x: offset, y: size.height / 2), anchor: .leading)
+        }
     }
 }

@@ -104,13 +104,15 @@ final class AudioPrefetcher {
                 metadata[row.queueKey] = detail.tracks
             }
         }
-        let desired = cache.desiredEntries(progress: rows, metadata: metadata, quality: quality)
+        let desired = cache.desiredEntries(
+            progress: rows, metadata: metadata, quality: quality, skipFiller: playbackSettings.skipFiller)
         cache.purge(keeping: desired)
         guard !expensive else { return }
         await cache.prefetch(desired, downloader: downloader)
         // Re-purge: the show may have advanced or finished while files were downloading.
         if let fresh = try? store.inProgress() {
-            cache.purge(keeping: cache.desiredEntries(progress: fresh, metadata: metadata, quality: quality))
+            cache.purge(keeping: cache.desiredEntries(
+                progress: fresh, metadata: metadata, quality: quality, skipFiller: playbackSettings.skipFiller))
         }
     }
 }

@@ -1080,6 +1080,10 @@ class SyncNowPlayingTest {
         SyncSession.unlink()
         db = Room.inMemoryDatabaseBuilder(app, PhishInDb::class.java).allowMainThreadQueries().build()
         claimPairing()
+        // The ViewModel restores Now Playing from the app-wide database, a static singleton
+        // that outlives a test. A row another test class left there is restored ahead of the
+        // pulled one and satisfies the queue-key wait with the wrong track.
+        runBlocking(Dispatchers.IO) { PhishInDb.get(app).clearAllTables() }
     }
 
     @After
