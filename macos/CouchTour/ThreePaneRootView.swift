@@ -47,6 +47,7 @@ struct ThreePaneRootView: View {
                     HomeView()
                         .navigationDestination(for: Route.self) { destination(for: $0) }
                 }
+                .frame(minWidth: 0, maxWidth: .infinity)
                 .navigationTitle("Couch Tour")
                 .toolbar {
                     BackButtonToolbarItem()

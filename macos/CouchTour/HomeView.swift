@@ -96,8 +96,9 @@ struct HomeView: View {
                 browsePlaylistsRow
                     .padding(.bottom, 24)
             }
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         }
-        .frame(maxWidth: .infinity)
+        .frame(minWidth: 0, maxWidth: .infinity)
         .background(colors.background)
         .accessibilityIdentifier(AXIdentifiers.homeScreen)
         .sheet(item: $tourPickerArtist, onDismiss: {
