@@ -33,6 +33,7 @@ struct SidebarView: View {
             syncFooter
         }
         .frame(width: 236)
+        .clipped()
         .background(colors.elevated)
         .accessibilityElement(children: .contain)
     }
