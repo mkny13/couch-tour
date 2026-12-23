@@ -75,6 +75,8 @@ struct UITestHarnessView: View {
             ShowTagHarnessView(unresolvedCatalog: true)
         } else if ProcessInfo.processInfo.environment["COUCHTOUR_UI_TEST_SCREEN"] == "show_detail_layout" {
             ShowDetailLayoutHarnessView()
+        } else if ProcessInfo.processInfo.environment["COUCHTOUR_UI_TEST_SCREEN"] == "nowplaying_links" {
+            NowPlayingLinksHarnessView()
         } else {
             showsHarness
         }
@@ -779,5 +781,73 @@ private struct ShowDetailLayoutHarnessView: View {
             .frame(width: isNarrow ? 550 : 1000, height: 760)
         }
         .frame(width: 1020, height: 820, alignment: .topLeading)
+    }
+}
+
+/// Deterministic expanded Now Playing sheet with artist, date, and venue links (#1198).
+private struct NowPlayingLinksHarnessView: View {
+    @EnvironmentObject private var appModel: AppModel
+    @StateObject private var player = Player(progressStore: nil, syncSession: nil)
+
+    private let fixtureShow = ShowSummary(
+        artist: ArtistRef(backend: .relisten, id: "grateful-dead", name: "Grateful Dead"),
+        date: "1977-05-08",
+        venue: "Barton Hall, Cornell University",
+        location: "Ithaca, NY",
+        rating: 4.9
+    )
+
+    private var fixtureDetail: ShowDetail {
+        let track = PlayableTrack(
+            id: "uih-np-1",
+            title: "Scarlet Begonias",
+            setName: "Set 2",
+            position: 1,
+            durationMs: 600_000,
+            url: UITestAudioFixture.nativeURL,
+            showDate: fixtureShow.date,
+            venueName: fixtureShow.venue
+        )
+        return ShowDetail(summary: fixtureShow, tracks: [track])
+    }
+
+    var body: some View {
+        NavigationStack(path: $appModel.path) {
+            VStack {
+                Text("Now Playing Links Harness")
+                    .accessibilityIdentifier("uih.nowplaying_links.root")
+                Button("Open Now Playing") {
+                    appModel.showNowPlaying = true
+                }
+                .accessibilityIdentifier("uih.nowplaying_links.open")
+            }
+            .navigationDestination(for: Route.self) { route in
+                switch route {
+                case .show:
+                    ShowDetailView(
+                        show: fixtureShow,
+                        initialDetail: fixtureDetail,
+                        tagCatalogOverride: []
+                    )
+                case .artist(let artist):
+                    Text(artist.name)
+                        .accessibilityIdentifier(AXIdentifiers.artistScreen)
+                case .venue(let venue):
+                    Text(venue.name)
+                        .accessibilityIdentifier(AXIdentifiers.venueScreen)
+                default:
+                    EmptyView()
+                }
+            }
+        }
+        .sheet(isPresented: $appModel.showNowPlaying) {
+            ExpandedNowPlayingView()
+        }
+        .environmentObject(player)
+        .task {
+            player.audioCache = await UITestAudioFixture.makeCache()
+            _ = player.restoreQueue(detail: fixtureDetail, startIndex: 0, positionMs: 0, onReady: {})
+            appModel.showNowPlaying = true
+        }
     }
 }

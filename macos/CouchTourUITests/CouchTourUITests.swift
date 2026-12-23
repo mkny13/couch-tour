@@ -723,4 +723,34 @@ final class CouchTourUITests: XCTestCase {
                           "\(source): ExternalSourceView should be visible after dismissing sheet")
         }
     }
+
+    func testExpandedNowPlayingLinksDismissSheet() {
+        for (linkID, expectedDestination) in [
+            ("nowplaying.link.date", "show.detail"),
+            ("nowplaying.link.artist", "artist.screen"),
+            ("nowplaying.link.venue", "venue.screen"),
+        ] {
+            app.terminate()
+            app.launchEnvironment["COUCHTOUR_UI_TEST_SCREEN"] = "nowplaying_links"
+            app.launch()
+
+            let sheet = app.sheets.firstMatch
+            XCTAssertTrue(sheet.waitForExistence(timeout: 10), "\(linkID): Expanded Now Playing sheet missing")
+
+            let link = app.descendants(matching: .any)[linkID].firstMatch
+            XCTAssertTrue(link.waitForExistence(timeout: 10), "\(linkID) missing in Expanded Now Playing")
+            link.click()
+
+            let destination = app.descendants(matching: .any)[expectedDestination].firstMatch
+            XCTAssertTrue(destination.waitForExistence(timeout: 10),
+                          "\(linkID): \(expectedDestination) did not appear after clicking link")
+
+            let dismissed = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "exists == false"),
+                object: sheet
+            )
+            XCTAssertEqual(XCTWaiter().wait(for: [dismissed], timeout: 5), .completed,
+                           "\(linkID): Expanded Now Playing sheet should dismiss after clicking link")
+        }
+    }
 }

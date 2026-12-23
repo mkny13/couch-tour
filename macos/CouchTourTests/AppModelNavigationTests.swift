@@ -64,4 +64,11 @@ final class AppModelNavigationTests: XCTestCase {
         XCTAssertEqual(model.path, [.artists, .artist(dead)])
         XCTAssertTrue(model.forwardStack.isEmpty)
     }
+
+    func testNavigateDismissesNowPlaying() {
+        model.showNowPlaying = true
+        model.navigate(to: .artist(dead))
+        XCTAssertFalse(model.showNowPlaying)
+        XCTAssertEqual(model.path, [.artists, .artist(dead)])
+    }
 }

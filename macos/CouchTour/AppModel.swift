@@ -328,6 +328,7 @@ final class AppModel: ObservableObject {
     /// reasoning, which survives the sidebar's removal intact). `routes(for:)` supplies the
     /// levels above it so Back walks up through them.
     func navigate(to destination: PlayerBarDestination) {
+        showNowPlaying = false
         path = routes(for: destination)
     }
 
