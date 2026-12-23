@@ -66,7 +66,8 @@ public final class AudioCache: @unchecked Sendable {
     /// the user plays. `metadata` is each queue's track list (from `ResumeCache`); queues
     /// without metadata yield nothing until it is fetched.
     public func desiredEntries(
-        progress: [PlaybackProgress], metadata: [String: [PlayableTrack]], quality: AudioQuality
+        progress: [PlaybackProgress], metadata: [String: [PlayableTrack]], quality: AudioQuality,
+        skipFiller: Bool = false
     ) -> [AudioCacheTarget] {
         let top = progress
             .filter { !$0.finished && !$0.dismissed && $0.deletedAt == nil }
@@ -75,7 +76,11 @@ public final class AudioCache: @unchecked Sendable {
         var out: [AudioCacheTarget] = []
         for row in top {
             guard let tracks = metadata[row.queueKey] else { continue }
-            for index in [row.trackIndex, row.trackIndex + 1] where tracks.indices.contains(index) {
+            // `row.trackIndex` counts the player's queue, which drops filler; find the track
+            // in the full list the same way resume does, then the one the player plays next.
+            let current = resumeStartIndex(for: row, in: tracks)
+            let next = tracks.indices.first { $0 > current && !(skipFiller && isFillerTrack(tracks[$0].title)) }
+            for index in [current, next].compactMap({ $0 }) where tracks.indices.contains(index) {
                 let t = tracks[index]
                 let raw = quality.resolveURL(flac: t.flacUrl, mp3: t.url)
                 // Mirror the player's https-only rule: never cache what it would refuse to stream.
