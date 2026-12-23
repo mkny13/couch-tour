@@ -306,7 +306,7 @@ fun NowPlayingScreen(vm: PlayerViewModel, nav: NavHostController) {
                 if (state.venueName.isNotEmpty()) {
                     EntityLink(
                         text = state.venueName,
-                        onClick = { nav.openVenue(state.venueName, null, nowArtist) },
+                        onClick = { nav.openVenue(state.venueName, state.venueLocation.ifBlank { null }, nowArtist) },
                         color = ledger.textSecondary,
                         fontSize = 15.sp,
                         tag = A11yTags.NOWPLAYING_LINK_VENUE,

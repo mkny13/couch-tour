@@ -884,9 +884,10 @@ internal fun InProgressLedgerRow(progress: Progress, vm: PlayerViewModel, nav: N
                     }
                 }
                 if (showQueue && queueArtist != null && progress.subtitle.isNotBlank()) {
+                    val (venueName, venueLocation) = splitVenueSubtitle(progress.subtitle)
                     EntityLink(
                         text = progress.subtitle,
-                        onClick = { nav.openVenue(progress.subtitle, null, queueArtist) },
+                        onClick = { nav.openVenue(venueName, venueLocation, queueArtist) },
                         color = ledger.textSubtle,
                         fontSize = 12.sp,
                         tag = A11yTags.HOME_INPROGRESS_LINK_VENUE,
