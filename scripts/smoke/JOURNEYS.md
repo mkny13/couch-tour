@@ -128,14 +128,21 @@ selected) and reported under platform `sync`, one result line per direction. Eac
 round trip: an action on one client (`--sync-step <action>`), then an assertion on the other client
 (`--sync-step <assertion>`) polled for the timeout (default **30s**, `--timeout`).
 
+- **Test profile**: the Mac beta is restarted with `COUCHTOUR_PROFILE=smoke` (an empty, throwaway data
+  set, wiped at each launch) and reopened normally afterwards, so its real favorites, history and
+  pairing aren't touched. Every Mac step refuses to run without `sidebar.profile.smoke` on screen, so a
+  beta that predates profiles gives `SKIP`. Android must be an emulator: its beta's data is erased first, and it is left with one
+  favorite and one In Progress show for the Android journeys that need them.
 - **Fixture `staging-group`**: both betas are installed and paired to the isolated staging sync group
   (#359). Pairing is automated by `sync-roundtrip.sh` (`pair-start` on Mac → `pair-join` on Android
   with `CCTV_SMOKE_PAIR_CODE` → `pair-confirm` on both). Env: `CCTV_SMOKE_SYNC_ARTIST_MAC` (`<backend>.<id>`)
   and `CCTV_SMOKE_SYNC_ARTIST_ANDROID` (`<artistKey>`) name the same artist on each platform (non-secret
   defaults in `scripts/smoke/fixtures.env`, preflight-checked by `weekly-smoke.sh`); the per-platform
   control hooks are listed in README.md.
-- **Clean state**: teardown always runs `scripts/smoke-sync-reset.sh --yes`, even when a step fails
-  or times out, so the group is left clean (this removes the pairings; the next run re-pairs automatically).
+- **Sync is requested, not waited for**: after each action both clients press Sync now (sender first). The
+  apps otherwise sync only on their own schedule, up to 15 minutes, so these journeys don't cover that timing.
+- **Clean state**: teardown runs `scripts/smoke-sync-reset.sh --pair-code=<code> --yes`, even when a step fails
+  or times out. It deletes only the group this run created; other paired betas keep theirs.
 - **Result semantics**: a timeout is `FAIL` attributed to the asserting direction. A control or fixture
   that doesn't exist yet is `SKIP`, never `PASS`. A second direction that needs state from a failed
   first direction is `SKIP`.
@@ -202,7 +209,7 @@ round trip: an action on one client (`--sync-step <action>`), then an assertion 
 - **id**: `playback-reaches-playing`
 - **platforms**: `android`
 - **fixture**: `none`
-- **steps**: Navigate to Home or search, initiate playback of a track or show (or via seed track tag), and poll media session state.
+- **steps**: Open a show from Home (Next Tour Stops or Discover); if Home has neither, or that show has nothing to play, open one through Artists → `artists.row.relisten.moe` → first `artist.period.row.*` → first `shows.row.*`. Press `show.play` and poll media session state.
 - **pass condition**: After starting playback, `adb shell dumpsys media_session` for the app reports playback state `state=PLAYING` (`state=3`) within the timeout.
 
 ### `entity-links`
@@ -210,7 +217,7 @@ round trip: an action on one client (`--sync-step <action>`), then an assertion 
 - **id**: `entity-links`
 - **platforms**: `mac, android`
 - **fixture**: `none`
-- **steps**: Android: start playback as in `playback-reaches-playing`, open Now Playing from the mini player (`miniplayer.row`), then tap `nowplaying.link.artist`, go back, tap `nowplaying.link.date`, go back, tap `nowplaying.link.venue`. macOS: open the first Next Tour Stop show, press `show.play`, then click `playerbar.link.artist`, `playerbar.link.venue` and `playerbar.link.date` in turn (the player bar stays on screen, so no Back is needed).
+- **steps**: Android: start playback as in `playback-reaches-playing`, open Now Playing from the mini player (`miniplayer.row`), then tap `nowplaying.link.artist`, go back, tap `nowplaying.link.date`, go back, tap `nowplaying.link.venue`. macOS: open the first Next Tour Stop show, press `show.play` (`show.play.resume` when the show is in progress), then click `playerbar.link.artist`, `playerbar.link.venue` and `playerbar.link.date` in turn (the player bar stays on screen, so no Back is needed).
 - **pass condition**: The artist link opens `artist.screen`, the date link opens a show screen (Android: `show.link.artist` present; macOS: `show.detail`), and the venue link opens `venue.screen`; each is asserted by identifier after the click/tap (#910, #909).
 
 ### `open-url-plays-external`
@@ -250,7 +257,7 @@ round trip: an action on one client (`--sync-step <action>`), then an assertion 
 - **id**: `tag-browse`
 - **platforms**: `mac, android`
 - **fixture**: `none`
-- **steps**: Open a Phish show with a show-level tag: on Android, Artists → Phish → `Tags` (`tags.index`) → `SBD` (`tags.row`) → first `tag.row.show`; on macOS, Search `2024-08-14` → Shows tab (`search.tab.shows`) → `search.link.date` → `show.detail`. Tap/click the header tag (`show.link.tag`).
+- **steps**: Open a Phish show with a show-level tag: on Android, Artists → Phish → `Tags` (`tags.index`) → `SBD` (`tags.row`) → first `tag.row.show`; on macOS, Artists → Phish (`artists.row.phishin.phish`) → 2024 (`artist.period.row.2024`) → `shows.row.2024-08-14*` → `show.detail`. Tap/click the header tag (`show.link.tag`).
 - **pass condition**: Both `tag.screen` and at least one `tag.row.show` (`tag.row.show.*` on macOS) are present after the tap/click (#989).
 
 ### `track-like-syncs-mac-to-android`

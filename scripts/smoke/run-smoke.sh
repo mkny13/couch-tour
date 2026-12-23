@@ -326,6 +326,7 @@ if [[ "$PLATFORM" == both && "$RUN_SYNC_JOURNEYS" == true && $notrun -eq 0 ]]; t
   sync_extra=()
   [[ -z "$SERIAL" ]] || sync_extra+=(--serial "$SERIAL")
   [[ -z "$AVD" ]] || sync_extra+=(--avd "$AVD")
+  [[ "$ALLOW_FOCUS" != true ]] || sync_extra+=(--allow-focus)
   "$RUN_SYNC" --tag "$TAG" --out "$results" ${sync_extra[@]+"${sync_extra[@]}"} 2> >(tee "$errlog" >&2) >/dev/null || rc=$?
   wait 2>/dev/null || true
   if [[ $rc -eq 0 ]]; then

@@ -596,15 +596,17 @@ check "n4: report names readiness timeout" grep -q "Couch Tour Beta window not r
 # ==============================================================================
 # (o) android::open_external URL verification, retry, and error diagnostics (#1144)
 # ==============================================================================
-check "o1: open-url-plays-external retries text input when open-url.field drops chars and passes" bash -c '
+check "o1: open-url-plays-external retries text input when open-url.field drops chars, types in short pieces, and passes" bash -c '
   mkdir -p "'"$TMP"'/o1"
   touch "'"$TMP"'/o1/fake.apk"
   echo "home" > "'"$TMP"'/o1/state"
   echo "0" > "'"$TMP"'/o1/typed_count"
+  : > "'"$TMP"'/o1/field"
   cat > "'"$TMP"'/o1/adb" << STUB_ADB
 #!/usr/bin/env bash
 state_file="'"$TMP"'/o1/state"
 typed_file="'"$TMP"'/o1/typed_count"
+field_file="'"$TMP"'/o1/field"
 case "\$*" in
   devices*) printf "List of devices attached\nstub-emu\tdevice\n" ;;
   *"install"*) echo "Success" ;;
@@ -615,14 +617,14 @@ case "\$*" in
     n=\$(cat "\$typed_file")
     n=\$((n + 1))
     echo "\$n" > "\$typed_file"
-    if [[ \$n -eq 1 ]]; then
-      echo "dialog_partial" > "\$state_file"
-    else
-      echo "dialog_full" > "\$state_file"
-    fi
+    # The first burst loses its head; every burst loses whatever is past 20 characters.
+    t="\${!#}"; t="\${t:0:20}"
+    if [[ \$n -eq 1 ]]; then t="\${t:2}"; fi
+    printf "%s" "\$t" >> "\$field_file"
     ;;
+  *"shell input keyevent 67"*) : > "\$field_file" ;;
   *"shell input tap 40 40"*)
-    if [[ "\$(cat "\$state_file")" == "dialog_full" ]]; then
+    if [[ "\$(cat "\$field_file")" == "https://archive.org/details/stnickspicks2024.flac16" ]]; then
       echo "external" > "\$state_file"
     else
       echo "dialog_error" > "\$state_file"
@@ -637,11 +639,7 @@ case "\$*" in
       library)
         echo "<hierarchy><node resource-id=\"dev.mike.couchtour.beta:id/library.open-url\" bounds=\"[10,10][30,30]\" /></hierarchy>" ;;
       dialog)
-        echo "<hierarchy><node resource-id=\"dev.mike.couchtour.beta:id/open-url.field\" text=\"\" bounds=\"[20,20][40,40]\" /><node resource-id=\"dev.mike.couchtour.beta:id/open-url.confirm\" bounds=\"[30,30][50,50]\" /></hierarchy>" ;;
-      dialog_partial)
-        echo "<hierarchy><node resource-id=\"dev.mike.couchtour.beta:id/open-url.field\" text=\"tps://archive.org\" bounds=\"[20,20][40,40]\" /><node resource-id=\"dev.mike.couchtour.beta:id/open-url.confirm\" bounds=\"[30,30][50,50]\" /></hierarchy>" ;;
-      dialog_full)
-        echo "<hierarchy><node resource-id=\"dev.mike.couchtour.beta:id/open-url.field\" text=\"https://archive.org/details/stnickspicks2024.flac16\" bounds=\"[20,20][40,40]\" /><node resource-id=\"dev.mike.couchtour.beta:id/open-url.confirm\" bounds=\"[30,30][50,50]\" /></hierarchy>" ;;
+        echo "<hierarchy><node resource-id=\"dev.mike.couchtour.beta:id/open-url.field\" text=\"\$(cat "\$field_file")\" bounds=\"[20,20][40,40]\" /><node resource-id=\"dev.mike.couchtour.beta:id/open-url.confirm\" bounds=\"[30,30][50,50]\" /></hierarchy>" ;;
       dialog_error)
         echo "<hierarchy><node resource-id=\"dev.mike.couchtour.beta:id/open-url.field\" text=\"tps://archive.org\" bounds=\"[20,20][40,40]\" /><node resource-id=\"dev.mike.couchtour.beta:id/open-url.error\" text=\"Invalid\" bounds=\"[20,40][40,60]\" /><node resource-id=\"dev.mike.couchtour.beta:id/open-url.confirm\" bounds=\"[30,30][50,50]\" /></hierarchy>" ;;
       external)
@@ -657,7 +655,7 @@ STUB_ADB
   chmod +x "'"$TMP"'/o1/adb"
   PATH="'"$TMP"'/o1:$PATH" \
     "'"$DIR"'/run-android.sh" --serial stub-emu --apk "'"$TMP"'/o1/fake.apk" --journey open-url-plays-external --out "'"$TMP"'/o1/out.tsv" --timeout 2 >/dev/null 2>&1
-  grep -q "open-url-plays-external	PASS" "'"$TMP"'/o1/out.tsv" && test "$(cat "'"$TMP"'/o1/typed_count")" -eq 2
+  grep -q "open-url-plays-external	PASS" "'"$TMP"'/o1/out.tsv" && test "$(cat "'"$TMP"'/o1/typed_count")" -eq 5
 '
 
 check "o2: open-url-plays-external reports external.error message when source fails to load" bash -c '
@@ -836,6 +834,7 @@ mac::focus() { :; }
 mac_screenshot() { :; }
 osascript() { echo "$*" >> "$WORK/osascript.calls"; return 0; }
 
+eval "$(awk '/^mac::open_beta\(\)/{p=1} p{print} p&&/^}/{exit}' "$RUN_MAC_PATH")"
 eval "$(awk '/^mac::relaunch\(\)/{p=1} p{print} p&&/^}/{exit}' "$RUN_MAC_PATH")"
 eval "$(awk '/^mac_run_launch_cold_start\(\)/{p=1} p{print} p&&/^}/{exit}' "$RUN_MAC_PATH")"
 HARNESS

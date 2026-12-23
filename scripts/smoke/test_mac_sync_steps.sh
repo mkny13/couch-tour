@@ -13,7 +13,7 @@ check() { local name="$1"; shift; if "$@"; then ok "$name"; else bad "$name"; fi
 
 extract() { awk -v n="$2" '$0 ~ "^"n"\\(\\)"{p=1} p{print} p&&/}$/{exit}' "$DIR/$1"; }
 fn_defs=""
-for fn in mac::row_present mac::row_absent mac_unavailable mac_open_settings_sync mac_sync_paired mac_clear_progress mac_sync_step; do
+for fn in mac::row_present mac::row_absent mac_unavailable mac_open_settings_sync mac_sync_paired mac_clear_progress mac_profile_active mac_sync_step; do
   body="$(extract run-mac.sh "$fn")"
   if [[ -n "$body" ]]; then
     fn_defs+="$body"$'\n'
@@ -25,6 +25,7 @@ SMOKE_STEP_UNAVAILABLE=4
 TIMEOUT=2
 DEEP=14
 LOG_FILE="$TMP/actions.log"
+SMOKE_MAC_PROFILE="smoke"
 
 smoke::log() { :; }
 smoke::die() { echo "$2" >&2; exit "$1"; }
@@ -38,6 +39,7 @@ smoke::poll() {
   done
 }
 
+# settings.tab.sync is deliberately not stubbed: the running app never exposes it (v0.107).
 # Stub AX state lives in $TMP/state:
 #   settings_open (file), sync_tab (file), paired (file), code (file),
 #   missing_pair (file), fail_pair (file)
@@ -47,8 +49,8 @@ mkdir -p "$S"
 mac::ax_query() {
   local id="$1"
   case "$id" in
+    sidebar.profile.smoke) [[ -z "${STUB_NO_PROFILE:-}" ]] && printf 'sidebar.profile.smoke\tAXStaticText\tTest profile: smoke\n' ;;
     settings.screen) [[ -e "$S/settings_open" ]] && printf 'settings.screen\tAXGroup\t\n' ;;
-    settings.tab.sync) [[ -e "$S/settings_open" && -e "$S/sync_tab" ]] && printf 'settings.tab.sync\tAXGroup\t\n' ;;
     sync.unlink) [[ -e "$S/settings_open" && -e "$S/sync_tab" && -e "$S/paired" ]] && printf 'sync.unlink\tAXButton\tUnlink this device\n' ;;
     sync.sync_now) [[ -e "$S/settings_open" && -e "$S/sync_tab" && -e "$S/paired" ]] && printf 'sync.sync_now\tAXButton\tSync now\n' ;;
     sync.pair) [[ -e "$S/settings_open" && -e "$S/sync_tab" && ! -e "$S/missing_pair" ]] && printf 'sync.pair\tAXButton\tPair this device\n' ;;
@@ -99,6 +101,7 @@ mac::click() {
         printf '%s' "${STUB_CODE:-ABCD1234}" > "$S/code"
       fi
       return 0 ;;
+    sync.sync_now) [[ -e "$S/paired" ]]; return ;;
     sidebar.nav.home) rm -f "$S/show_open"; : > "$S/home_open"; return 0 ;;
     home.in_progress.menu)
       [[ -e "$S/home_open" && -e "$S/in_progress" ]] || return 1
@@ -134,6 +137,7 @@ mac::click_menu_item() {
   return 1
 }
 
+mac::relaunch() { echo "relaunch profile=${MAC_OPEN_PROFILE:-}" >> "$LOG_FILE"; }
 mac::click_retry() { mac::click "$@"; }
 
 if [[ -n "$fn_defs" ]]; then
@@ -189,6 +193,14 @@ check "pair-confirm (paired): opened Settings" grep -qx "click sidebar.nav.setti
 run_step confirm_timeout pair-confirm no yes
 check "pair-confirm (unpaired timeout): exit 3" test "$RC" = 3
 
+# 6b. sync-now presses the button on the Sync tab.
+CCTV_SMOKE_SYNC_SETTLE=0
+run_step sync_now sync-now yes
+check "sync-now (paired): exit 0" test "$RC" = 0
+check "sync-now (paired): pressed Sync now" grep -qx "click sync.sync_now" "$LOG_FILE"
+run_step sync_now_unpaired sync-now no
+check "sync-now (unpaired): exit 4" test "$RC" = 4
+
 # 7. In-progress seed & clear steps (#1068)
 run_progress_step() {
   local name="$1" step="$2" in_prog="${3:-no}" next_stop="${4:-no}" discover="${5:-no}" title_only="${6:-no}"
@@ -235,5 +247,21 @@ check "progress-ensure-absent (present): progress absent" bash -c "! test -e '$S
 run_progress_step prog_ensure_absent progress-ensure-absent no no no no
 check "progress-ensure-absent (already absent): exit 0" test "$RC" = 0
 check "progress-ensure-absent (already absent): no menu clicks" bash -c "! grep -q 'home.in_progress.menu' '$LOG_FILE'"
+
+# 8. The test profile: steps refuse to act on the owner's own data.
+run_step profile_open profile-open
+check "profile-open: exit 0" test "$RC" = 0
+check "profile-open: reopened in the smoke profile" grep -qx "relaunch profile=smoke" "$LOG_FILE"
+run_step profile_close profile-close
+check "profile-close: reopened without a profile" grep -qx "relaunch profile=" "$LOG_FILE"
+STUB_NO_PROFILE=1
+run_step old_beta profile-open
+check "profile-open (beta without profiles): exit 4" test "$RC" = 4
+for refused in pair-start favorite-remove progress-clear like-add; do
+  run_step "refuse_$refused" "$refused" yes yes
+  check "$refused outside the profile: exit 4" test "$RC" = 4
+  check "$refused outside the profile: clicked nothing" test ! -s "$LOG_FILE"
+done
+unset STUB_NO_PROFILE
 
 if [[ $failures -eq 0 ]]; then echo "All mac sync-step tests passed."; else echo "$failures failure(s)."; exit 1; fi

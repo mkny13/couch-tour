@@ -928,3 +928,8 @@ A sync takes a round trip, and the user can change track, finish or remove a sho
 Each push bumped the group's `seqs` counter in one round trip and wrote its rows in the next. A second device syncing between the two took a higher seq and returned it as its cursor, so it never pulled the first device's row. `reserveSeqs` is now the first statement of the same `env.DB.batch()` as the rows, which D1 runs as one transaction, and each row reads its seq from the bumped counter. This applies to all five synced tables. No schema or wire change. Rows missed before this fix aren't re-sent; they arrive when the item next changes or on a full resync.
 
 **Tests:** `sync/test/sync.test.ts` holds one device's push before each of its database calls in turn while another device syncs, and checks that the second device still gets the row.
+
+**D393 — The sync smoke tests run in a throwaway Mac profile, never on the owner's data.**
+The first run that got past pairing un-favorited one of the owner's artists, uploaded the Mac beta's history to staging, and its reset dropped every beta pairing. The beta now honours `COUCHTOUR_PROFILE=<name>` (`LaunchProfile`): its own Application Support, Caches and `UserDefaults` suite, wiped at each launch, with an in-memory keychain. The regular app ignores it. The sidebar shows `Test profile: <name>`, and every Mac sync step refuses to run without that label, so an older beta gives a SKIP. Android must be an emulator. Teardown deletes only the staging group the run created (`smoke-sync-reset.sh --pair-code`), superseding D314's reset of all of staging after each run.
+
+**Tests:** `LaunchProfileTests.swift`, `scripts/smoke/test_mac_sync_steps.sh`, `scripts/smoke/test_sync_roundtrip.sh`, `scripts/test_smoke_sync_reset.sh`.

@@ -312,6 +312,7 @@ struct ShowDetailView: View {
                     )
                 }
                 .buttonStyle(.plain)
+                .accessibilityIdentifier(AXIdentifiers.showPlayResume)
             } else {
                 Button {
                     player.play(detail: detail, startIndex: 0)

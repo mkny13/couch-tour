@@ -475,6 +475,23 @@ function run(argv) {
 JXA
 }
 
+# Opens Couch Tour Beta. Right after a quit LaunchServices can still hold the old instance and
+# refuse with error -600 even though the process is gone (#1188), so a refused open is retried.
+mac::open_beta() {
+  local attempt max="${RELAUNCH_OPEN_ATTEMPTS:-5}" err="" args=(-b "$BUNDLE_ID")
+  # The beta starts on empty throwaway data when given a profile (LaunchProfile.swift).
+  [[ -z "${MAC_OPEN_PROFILE:-}" ]] || args=(--env "COUCHTOUR_PROFILE=$MAC_OPEN_PROFILE" "${args[@]}")
+  # Preserve focus by default in case the owner switched apps while Beta quit.
+  [[ "$ALLOW_FOCUS" == "true" ]] || args=(-g "${args[@]}")
+  for ((attempt = 1; attempt <= max; attempt++)); do
+    err="$(open "${args[@]}" 2>&1)" && return 0
+    smoke::log "open $BUNDLE_ID was refused (attempt $attempt/$max)${err:+: $err}"
+    ((attempt < max)) && sleep "${SMOKE_RELAUNCH_DELAY:-1}"
+  done
+  MAC_RELAUNCH_ERR="open $BUNDLE_ID failed after $max attempts${err:+: $err}"
+  return 1
+}
+
 # Quits and reopens Couch Tour Beta by bundle id, then waits for sidebar.nav.home.
 mac::relaunch() {
   MAC_RELAUNCH_ERR=""
@@ -497,33 +514,7 @@ mac::relaunch() {
     sleep 0.25
   done
 
-  # Preserve focus by default in case the owner switched apps while Beta quit.
-  local open_args=(-b "$BUNDLE_ID")
-  if [[ "$ALLOW_FOCUS" != "true" ]]; then
-    open_args=(-g -b "$BUNDLE_ID")
-  fi
-
-  # LaunchServices can reject `open` right after `pgrep` exits while teardown finishes; retry briefly.
-  local open_attempts="${RELAUNCH_OPEN_ATTEMPTS:-5}"
-  local open_delay="${SMOKE_RELAUNCH_DELAY:-0.5}"
-  local open_ok=false open_err="" attempt=1
-  while (( attempt <= open_attempts )); do
-    if open_err="$(open "${open_args[@]}" 2>&1)"; then
-      open_ok=true
-      break
-    fi
-    smoke::log "open ${open_args[*]} failed on attempt $attempt/$open_attempts: ${open_err:-exit $?}"
-    if (( attempt < open_attempts )); then
-      sleep "$open_delay"
-    fi
-    attempt=$((attempt + 1))
-  done
-
-  if [[ "$open_ok" != "true" ]]; then
-    MAC_RELAUNCH_ERR="open ${open_args[*]} failed after $open_attempts attempts${open_err:+: $open_err}"
-    smoke::log "$MAC_RELAUNCH_ERR"
-    return 1
-  fi
+  mac::open_beta || return 1
 
   # Wait for the new process to appear before polling AXWindows.
   local proc_timeout="${RELAUNCH_PROC_TIMEOUT:-10}"
@@ -580,9 +571,16 @@ mac_run_home_sections_after_relaunch() {
   smoke::require_journeys_file "$id"
   smoke::log "Executing journey $id..."
 
+  # A first-match walk reaches the later Home sections only after visiting the sidebar, top
+  # bar and every in-progress card (~40 ms each), which overran the 20 s default budget on
+  # v0.91 even though the identifiers were present. Give this journey a larger walk budget.
+  local home_timeout="${HOME_SECTIONS_TIMEOUT:-60}"
+  local AX_DEEP_TIMEOUT_MS="${AX_DEEP_TIMEOUT_MS_HOME:-55000}"
+
   # Fixture: seeded-favorite (a track in progress). home.in_progress is the whole
   # shelf, including its empty state; home.in_progress.card.<queueKey> is one card.
-  if [[ -z "$(mac::ax_query "home.in_progress.card" "$DEEP")" ]]; then
+  # Wait for it: launch-cold-start may have relaunched the app a second ago, before Home fills in.
+  if ! mac::wait_for_id "home.in_progress.card" "$home_timeout" "$DEEP" >/dev/null; then
     smoke::result "mac" "$id" "SKIP" "seeded-favorite fixture unavailable: no home.in_progress.card present before relaunch"
     return 0
   fi
@@ -595,12 +593,7 @@ mac_run_home_sections_after_relaunch() {
     fi
   fi
 
-  # A first-match walk reaches the later Home sections only after visiting the sidebar, top
-  # bar and every in-progress card (~40 ms each), which overran the 20 s default budget on
-  # v0.91 even though the identifiers were present. Give this journey a larger walk budget.
-  local missing=() timed_out=false
-  local section home_timeout="${HOME_SECTIONS_TIMEOUT:-60}"
-  local AX_DEEP_TIMEOUT_MS="${AX_DEEP_TIMEOUT_MS_HOME:-55000}"
+  local missing=() timed_out=false section
   for section in home.in_progress home.next_tour_stops home.discover home.in_progress.card; do
     if ! mac::wait_for_id "$section" "$home_timeout" "$DEEP" >/dev/null; then
       missing+=("$section")
@@ -955,7 +948,7 @@ mac_run_entity_links() {
     mac::wait_for_id "show.detail" "$TIMEOUT" "$DEEP" >/dev/null || true
     if ! mac::click "show.play" "$DEEP"; then
       mac_screenshot "$id"
-      smoke::result "mac" "$id" "SKIP" "fixture unavailable: show.play not clickable (upcoming show may have no recording)"
+      smoke::result "mac" "$id" "SKIP" "fixture unavailable: no Play Show or Resume button (upcoming show may have no recording)"
       return 0
     fi
   fi
@@ -1410,30 +1403,33 @@ mac_run_tag_browse() {
 
   mac::close_auxiliary_windows
 
-  if ! mac::click_retry "sidebar.nav.search"; then
+  # Walk to Phish's own copy of the show: only phish.in shows carry tags, and a date search also
+  # lists every Relisten artist who played that day, in no fixed order (#1186).
+  if ! mac::click_retry "sidebar.nav.artists"; then
     mac_screenshot "$id"
-    smoke::result "mac" "$id" "FAIL" "could not click sidebar.nav.search"
+    smoke::result "mac" "$id" "FAIL" "could not click sidebar.nav.artists"
     return 0
   fi
-
-  if ! mac::search_for "2024-08-14"; then
+  local target
+  for target in "artists.row.phishin.phish" "artist.period.row.2024"; do
+    if ! mac::wait_for_id "$target" "$TIMEOUT" "$DEEP" >/dev/null || ! mac::click_retry "$target" "$DEEP"; then
+      mac_screenshot "$id"
+      smoke::result "mac" "$id" "FAIL" "could not open $target on the way to Phish 2024-08-14"
+      return 0
+    fi
+  done
+  # The row's running identifier is shows.row.2024-08-14-shows.link.venue: SwiftUI joins the row's
+  # identifiers, so match the date as a prefix.
+  local show_row="" t0
+  t0="$(date +%s)"
+  while true; do
+    show_row="$(mac::ax_query "shows.row" "$DEEP" | cut -f1 | grep -m1 '^shows\.row\.2024-08-14' || true)"
+    [[ -z "$show_row" ]] && (( $(date +%s) - t0 < TIMEOUT )) || break
+    sleep 0.5
+  done
+  if [[ -z "$show_row" ]] || ! mac::click_retry "$show_row" "$DEEP"; then
     mac_screenshot "$id"
-    smoke::result "mac" "$id" "FAIL" "could not type 2024-08-14 into search.field"
-    return 0
-  fi
-
-  if ! mac::wait_for_id "search.tab.shows" "$TIMEOUT" "$DEEP" >/dev/null; then
-    mac_screenshot "$id"
-    smoke::result "mac" "$id" "FAIL" "search.tab.shows not present for 2024-08-14"
-    return 0
-  fi
-  mac::click "search.tab.shows" "$DEEP" || true
-
-  local date_link
-  date_link="$(mac::wait_for_id "search.link.date" "$TIMEOUT" "$DEEP" | head -n1 | cut -f1 || true)"
-  if [[ -z "$date_link" ]] || ! mac::click "$date_link" "$DEEP"; then
-    mac_screenshot "$id"
-    smoke::result "mac" "$id" "FAIL" "search.link.date not clickable for 2024-08-14"
+    smoke::result "mac" "$id" "FAIL" "could not open shows.row.2024-08-14* on Phish's 2024 list"
     return 0
   fi
 
@@ -1522,14 +1518,16 @@ function run(argv) {
 JXA
 }
 
+# The Sync tab is recognised by its "Pair this device" button, which it always shows. SwiftUI drops
+# settings.tab.sync: the TabView's settings.screen replaces it in the running app's tree.
 mac_open_settings_sync() {
-  if [[ -z "$(mac::ax_query "settings.tab.sync" "$DEEP" "" first)" ]]; then
+  if [[ -z "$(mac::ax_query "sync.pair" "$DEEP" "" first)" ]]; then
     mac::click_retry "sidebar.nav.settings" || mac_unavailable "cannot click sidebar.nav.settings"
     mac::wait_for_id "settings.screen" "$TIMEOUT" "$DEEP" >/dev/null || mac_unavailable "settings.screen not shown"
-    if [[ -z "$(mac::ax_query "settings.tab.sync" "$DEEP" "" first)" ]]; then
+    if [[ -z "$(mac::ax_query "sync.pair" "$DEEP" "" first)" ]]; then
       mac::select_settings_sync_tab
     fi
-    mac::wait_for_id "settings.tab.sync" "$TIMEOUT" "$DEEP" >/dev/null || mac_unavailable "settings.tab.sync not shown"
+    mac::wait_for_id "sync.pair" "$TIMEOUT" "$DEEP" >/dev/null || mac_unavailable "sync.pair not shown (Settings did not reach the Sync tab)"
   fi
 }
 
@@ -1573,8 +1571,26 @@ mac_like_toggle() {
   mac_like_rows >/dev/null
 }
 
+# Restarts the beta in the empty "smoke" profile. A beta too old to know profiles would open on the
+# owner's data, so it's told apart by the sidebar label only a profile shows.
+SMOKE_MAC_PROFILE="smoke"
+mac_profile_active() { [[ -n "$(mac::ax_query "sidebar.profile.$SMOKE_MAC_PROFILE" "$DEEP" "" first)" ]]; }
+
 mac_sync_step() {
   local step="$1" art="${CCTV_SMOKE_SYNC_ARTIST_MAC:-}"
+  case "$step" in
+    profile-open)
+      MAC_OPEN_PROFILE="$SMOKE_MAC_PROFILE"
+      mac::relaunch || mac_unavailable "the beta did not reopen in the test profile"
+      smoke::poll "$TIMEOUT" mac_profile_active || mac_unavailable "sidebar.profile.$SMOKE_MAC_PROFILE not shown (this beta has no test profile)"
+      exit 0 ;;
+    profile-close)
+      MAC_OPEN_PROFILE=""
+      mac::relaunch || mac_unavailable "the beta did not reopen on its own data"
+      exit 0 ;;
+  esac
+  # Every other step changes favorites, history or pairing, so never run one on the owner's data.
+  mac_profile_active || mac_unavailable "the beta is not in the test profile"
   # bash 3.2 (macOS) has no ;;& fall-through, so the shared favorite-step preamble lives here.
   case "$step" in
     favorite-*)
@@ -1584,7 +1600,9 @@ mac_sync_step() {
   case "$step" in
     favorite-add|favorite-remove) mac_toggle_favorite "$art" ;;
     favorite-ensure-absent)
-      # Known starting state: drop a leftover favorite so favorite-add can't toggle it off.
+      # Known starting state: drop a leftover favorite so favorite-add can't toggle it off. Android's
+      # own removal may still be on its way, and toggling after it lands would add the row back.
+      smoke::poll "$TIMEOUT" mac::row_absent "sidebar.favorites.row.$art" || true
       if mac::row_present "sidebar.favorites.row.$art"; then mac_toggle_favorite "$art"; fi
       smoke::poll "$TIMEOUT" mac::row_absent "sidebar.favorites.row.$art" || exit "$SMOKE_STEP_TIMEOUT" ;;
     favorite-present) smoke::poll "$TIMEOUT" mac::row_present "sidebar.favorites.row.$art" || exit "$SMOKE_STEP_TIMEOUT" ;;
@@ -1612,7 +1630,9 @@ mac_sync_step() {
     progress-clear) mac_clear_progress ;;
     progress-ensure-absent)
       mac::click "sidebar.nav.home" >/dev/null 2>&1 || true
-      if mac::row_present "home.in_progress.card"; then mac_clear_progress; fi
+      # The rows can only have come from Android, whose removals may still be on their way.
+      if smoke::poll "$TIMEOUT" mac::row_absent "home.in_progress.card"; then exit 0; fi
+      mac_clear_progress
       smoke::poll "$TIMEOUT" mac::row_absent "home.in_progress.card" || exit "$SMOKE_STEP_TIMEOUT" ;;
     progress-present)
       mac::click "sidebar.nav.home" >/dev/null 2>&1 || true
@@ -1645,6 +1665,11 @@ mac_sync_step() {
     pair-confirm)
       mac_open_settings_sync
       smoke::poll "$TIMEOUT" mac_sync_paired || exit "$SMOKE_STEP_TIMEOUT" ;;
+    sync-now)
+      # The app only syncs on launch, on activation and every 15 minutes, so a round trip asks for it.
+      mac_open_settings_sync
+      mac::click_retry "sync.sync_now" "$DEEP" || mac_unavailable "cannot click sync.sync_now"
+      sleep "${CCTV_SMOKE_SYNC_SETTLE:-5}" ;;
     *) smoke::die 1 "Unknown --sync-step: $step" ;;
   esac
   exit 0

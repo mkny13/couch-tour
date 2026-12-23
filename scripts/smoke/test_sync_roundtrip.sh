@@ -31,6 +31,7 @@ rc="\${!v:-0}"
 if [[ "$plat" == mac && "\$step" == pair-start && "\$rc" -eq 0 ]]; then
   printf '%s\n' "\${STUB_PAIR_CODE-PAIR1234}"
 fi
+[[ "\$rc" -ne 4 ]] || echo "[12:00:00] sync step unavailable: sync.pair not shown" >&2
 exit "\$rc"
 STUB
   chmod +x "$TMP/run-$plat.sh"
@@ -50,13 +51,15 @@ run() {
   done
   : > "$TMP/calls"
   : > "$TMP/calls.pair"
+  [[ " ${args[*]-} " == *" --serial "* || "$name" == no-device ]] || args+=(--serial emulator-5554)
   env CCTV_SMOKE_RUN_MAC="$TMP/run-mac.sh" CCTV_SMOKE_RUN_ANDROID="$TMP/run-android.sh" \
       CCTV_SMOKE_SYNC_RESET="$TMP/reset.sh" ${envs[@]+"${envs[@]}"} \
       "$DIR/sync-roundtrip.sh" --tag t --out "$TMP/$name.tsv" --timeout 5 ${args[@]+"${args[@]}"} >/dev/null 2>"$TMP/$name.err"
   RC=$?
 }
 status() { awk -F'\t' -v id="$2" '$2==id{print $3}' "$TMP/$1.tsv"; }
-reset_called() { grep -qx 'reset --yes' "$TMP/calls"; }
+reset_called() { grep -qx 'reset --pair-code=PAIR1234 --yes' "$TMP/calls"; }
+reset_not_called() { ! grep -q '^reset' "$TMP/calls"; }
 
 # 1. Successful round trip: four PASS lines, reset after the last step.
 run happy
@@ -65,17 +68,25 @@ for id in favorite-syncs-android-to-mac favorite-syncs-mac-to-android in-progres
   check "happy: $id PASS" test "$(status happy $id)" = PASS
 done
 check "happy: all lines use platform 'sync'" test "$(cut -f1 "$TMP/happy.tsv" | sort -u)" = sync
-check "happy: staging reset ran with --yes" reset_called
-check "happy: reset ran last" test "$(tail -1 "$TMP/calls")" = "reset --yes"
+check "happy: Mac opens the test profile first" test "$(head -1 "$TMP/calls")" = "mac profile-open"
+check "happy: Mac goes back to its own data" grep -qx 'mac profile-close' "$TMP/calls"
+check "happy: only this run's group is reset" reset_called
+check "happy: reset ran last" test "$(tail -1 "$TMP/calls")" = "reset --pair-code=PAIR1234 --yes"
 check "happy: pair-start -> pair-join -> pair-confirm ran before first direction" bash -c '
   expected="mac pair-start
 android pair-join
 mac pair-confirm
 android pair-confirm"
-  actual="$(head -n 4 "$1")"
+  actual="$(grep -A3 -x "mac pair-start" "$1")"
   [[ "$actual" == "$expected" ]]
 ' _ "$TMP/calls"
 check "happy: CCTV_SMOKE_PAIR_CODE passed to pair-join" test "$(cat "$TMP/calls.pair")" = "PAIR1234"
+
+check "happy: the sender syncs before the receiver, then the receiver is checked" bash -c '
+  [[ "$(grep -m1 -A3 -x "android favorite-add" "$1" | tr "\n" ";")" == "android favorite-add;android sync-now;mac sync-now;mac favorite-present;" ]]
+' _ "$TMP/calls"
+run no-sync-now STUB_RC_mac_sync_now=4
+check "no-sync-now: all SKIP, never FAIL" test "$(grep -c "	SKIP	" "$TMP/no-sync-now.tsv")" = 5
 
 # 2. Android->Mac favorite never arrives (the #351 shape): that direction FAILs, the dependent
 #    Mac->Android removal SKIPs, progress directions are unaffected, and the reset still runs.
@@ -106,11 +117,11 @@ check "action-fail: evidence names the action" grep -q "android action 'favorite
 run pre-ok
 check "pre: favorite add preceded by ensure-absent on both clients" grep -qx 'android favorite-ensure-absent' "$TMP/calls"
 check "pre: mac ensure-absent ran" grep -qx 'mac favorite-ensure-absent' "$TMP/calls"
-check "pre: removal checks both clients hold the favorite first" test "$(grep -c '^android favorite-present$' "$TMP/calls")" = 1
+check "pre: removal checks both clients hold the favorite first" test "$(grep -B2 -x 'mac favorite-remove' "$TMP/calls" | head -2 | tr '\n' ' ')" = "android favorite-present mac favorite-present "
 check "pre: progress ensure-absent ran" grep -qx 'mac progress-ensure-absent' "$TMP/calls"
 run pre-stale STUB_RC_mac_favorite_ensure_absent=3
 check "pre-stale: SKIP, not PASS" test "$(status pre-stale favorite-syncs-android-to-mac)" = SKIP
-check "pre-stale: action never ran" bash -c "! grep -qx 'android favorite-add' '$TMP/calls'"
+check "pre-stale: action never ran" bash -c "test \$(grep -cx 'android favorite-add' '$TMP/calls') = 1"
 run pre-nohold STUB_RC_android_favorite_present=3
 check "pre-nohold: removal SKIP" test "$(status pre-nohold favorite-syncs-mac-to-android)" = SKIP
 check "pre-nohold: removal never ran" bash -c "! grep -qx 'mac favorite-remove' '$TMP/calls'"
@@ -118,7 +129,8 @@ check "pre-nohold: removal never ran" bash -c "! grep -qx 'mac favorite-remove' 
 # 6. Preflight failure: exit 2, later directions SKIP, teardown still runs.
 run preflight STUB_PREFLIGHT_mac=1
 check "preflight: exit 2" test "$RC" = 2
-check "preflight: reset still ran" reset_called
+check "preflight: says why the runner refused" grep -q "'profile-open': mac not ready" "$TMP/preflight.err"
+check "preflight: nothing was paired, so nothing is reset" reset_not_called
 check "preflight: no PASS lines" test "$(grep -c "	PASS	" "$TMP/preflight.tsv")" = 0
 
 # 7. Reset failure after a clean run surfaces as exit 2.
@@ -138,12 +150,18 @@ check "report.sh accepts sync result lines" grep -q '^Smoke: PASS$' "$TMP/report
 
 # 10. Flag forwarding: --serial and --avd reach the android runner only (#741)
 : > "$TMP/calls.args"
-run flags --serial dev-123 --avd avd-test
+run flags --serial emulator-5556 --avd avd-test
+check "flags: mac doesn't take focus unasked" bash -c "! grep -q -- '--allow-focus' '$TMP/calls.args'"
 check "flags: exit 0" test "$RC" = 0
-check "flags: android gets --serial" grep -q -- '--serial dev-123' "$TMP/calls.args"
+check "flags: android gets --serial" grep -q -- '--serial emulator-5556' "$TMP/calls.args"
 check "flags: android gets --avd" grep -q -- '--avd avd-test' "$TMP/calls.args"
 check "flags: mac does not get --serial" bash -c "! grep '^mac ' '$TMP/calls.args' | grep -q -- '--serial'"
 check "flags: mac does not get --avd" bash -c "! grep '^mac ' '$TMP/calls.args' | grep -q -- '--avd'"
+
+: > "$TMP/calls.args"
+run focus --allow-focus
+check "focus: every mac step gets --allow-focus" bash -c "! grep '^mac ' '$TMP/calls.args' | grep -vq -- '--allow-focus'"
+check "focus: android does not" bash -c "! grep '^android ' '$TMP/calls.args' | grep -q -- '--allow-focus'"
 
 # 11. Pairing failures: every direction SKIPs with reason, zero PASS lines, reset still runs.
 all_directions_skipped() {
@@ -156,15 +174,42 @@ run pair-start-unavail STUB_RC_mac_pair_start=4
 check "pair-start-unavail: exit 0" test "$RC" = 0
 check "pair-start-unavail: all directions SKIP" all_directions_skipped pair-start-unavail
 check "pair-start-unavail: reason mentions pair-start" grep -q "pairing failed: mac pair-start" "$TMP/pair-start-unavail.tsv"
+check "pair-start-unavail: reason names the missing control" grep -q "UNAVAILABLE: sync.pair not shown" "$TMP/pair-start-unavail.tsv"
 check "pair-start-unavail: pair-join never called" bash -c "! grep -qx 'android pair-join' '$TMP/calls'"
-check "pair-start-unavail: reset still ran" reset_called
+check "pair-start-unavail: no group, so no reset" reset_not_called
+
+# 12. The owner's data: no test profile means nothing is paired, driven or reset.
+run no-profile STUB_RC_mac_profile_open=4
+check "no-profile: exit 0" test "$RC" = 0
+check "no-profile: all directions SKIP" all_directions_skipped no-profile
+check "no-profile: only the profile was opened and closed" test "$(cat "$TMP/calls")" = "mac profile-open
+mac profile-close"
+
+run real-phone --serial R5CT1234
+check "real-phone: all directions SKIP" all_directions_skipped real-phone
+check "real-phone: nothing driven or reset" test ! -s "$TMP/calls"
+
+run no-device
+check "no-device: an unnamed device may be a real phone, so all SKIP" all_directions_skipped no-device
+check "no-device: nothing driven or reset" test ! -s "$TMP/calls"
+
+# 13. The emulator starts empty and ends with only its own fixtures.
+run reseed
+check "reseed: emptied before pairing" test "$(sed -n 2,3p "$TMP/calls" | tr '\n' ' ')" = "android fresh-start mac pair-start "
+check "reseed: ends emptied, then favorite and progress" test "$(grep '^android' "$TMP/calls" | tail -3 | tr '\n' ' ')" = "android fresh-start android favorite-add android progress-start "
+run no-fresh STUB_RC_android_fresh_start=4
+check "no-fresh: all SKIP" all_directions_skipped no-fresh
+check "no-fresh: never paired" bash -c "! grep -q pair- '$TMP/calls'"
+
+run confirm-unavail STUB_RC_android_pair_confirm=4
+check "confirm-unavail: reason names the missing control" grep -q "android pair-confirm (UNAVAILABLE: sync.pair not shown)" "$TMP/confirm-unavail.tsv"
 
 run pair-empty-code STUB_PAIR_CODE=""
 check "pair-empty-code: exit 0" test "$RC" = 0
 check "pair-empty-code: all directions SKIP" all_directions_skipped pair-empty-code
 check "pair-empty-code: reason mentions empty code" grep -q "empty code" "$TMP/pair-empty-code.tsv"
 check "pair-empty-code: pair-join never called" bash -c "! grep -qx 'android pair-join' '$TMP/calls'"
-check "pair-empty-code: reset still ran" reset_called
+check "pair-empty-code: no group, so no reset" reset_not_called
 
 run pair-join-fail STUB_RC_android_pair_join=3
 check "pair-join-fail: exit 0" test "$RC" = 0

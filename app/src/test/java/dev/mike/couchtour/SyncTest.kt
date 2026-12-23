@@ -1070,6 +1070,9 @@ class SyncNowPlayingTest {
     fun setUp() {
         catalog.start()
         app = ApplicationProvider.getApplicationContext<Application>()
+        // The ViewModel restores Now Playing from the app-wide database, which outlives each test
+        // class: a row left by PlaybackServiceResumeTest for this same show was restored here.
+        runBlocking(Dispatchers.IO) { PhishInDb.get(app).clearAllTables() }
         server = MockWebServer()
         server.start()
         SyncApi.baseUrl = server.url("/")

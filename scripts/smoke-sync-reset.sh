@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Empties the staging D1 database (progress, seqs, pairings, devices, groups)
-# for smoke tests.
+# Empties the staging D1 database (every table in sync/schema.sql)
+# for smoke tests, or with --pair-code only the sync group that code belongs to, which leaves
+# every other paired beta alone.
 #
 # Hard-guarded: refuses to run against any database other than
 # couch-tour-sync-staging, and requires an explicit --yes to perform the remote write.
@@ -12,13 +13,16 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 DATABASE="couch-tour-sync-staging"
 CONFIRMED=false
+PAIR_CODE=""
+SCOPED=false
 DRY_RUN=false
 
 usage() {
-    echo "Usage: $0 [--database=<name>] [--yes] [--dry-run]"
+    echo "Usage: $0 [--database=<name>] [--pair-code=<code>] [--yes] [--dry-run]"
     echo ""
     echo "Options:"
     echo "  --database=<name>  Target database (must be 'couch-tour-sync-staging')"
+    echo "  --pair-code=<code> Only clear the sync group this pairing code was issued for"
     echo "  --yes              Perform the remote reset (default is dry run)"
     echo "  --dry-run          Explicitly request a dry run"
     echo "  -h, --help         Show this help message"
@@ -55,6 +59,11 @@ while [[ $# -gt 0 ]]; do
             DATABASE="$2"
             shift 2
             ;;
+        --pair-code=*)
+            PAIR_CODE="${1#*=}"
+            SCOPED=true
+            shift
+            ;;
         --yes)
             CONFIRMED=true
             shift
@@ -89,10 +98,34 @@ if [[ "$DATABASE" != "couch-tour-sync-staging" ]]; then
     exit 1
 fi
 
-SQL_COMMAND="DELETE FROM progress; DELETE FROM seqs; DELETE FROM pairings; DELETE FROM devices; DELETE FROM groups;"
+# Every table in sync/schema.sql, with groups last because the rest reference it.
+TABLES=(progress favorite_artists favorite_shows liked_tracks external_sources seqs pairings devices groups)
+# reset_sql [<groupId>] -> the DELETEs for one group, or for everything.
+reset_sql() {
+    local table column sql=""
+    for table in "${TABLES[@]}"; do
+        column=groupId
+        [[ "$table" != groups ]] || column=id
+        sql+="DELETE FROM $table${1:+ WHERE $column = '$1'}; "
+    done
+    printf '%s' "${sql% }"
+}
+SQL_COMMAND="$(reset_sql)"
+
+# The pairings table holds only the SHA-256 of each code (sync/src/index.ts).
+if [[ "$SCOPED" == true ]]; then
+    if [[ ! "$PAIR_CODE" =~ ^[A-Za-z0-9-]+$ ]]; then
+        echo "ERROR: --pair-code must be the code the Mac showed" >&2
+        exit 1
+    fi
+    code_hash="$(printf '%s' "$PAIR_CODE" | { shasum -a 256 2>/dev/null || sha256sum; } | cut -d' ' -f1)"
+    LOOKUP_SQL="SELECT groupId FROM pairings WHERE codeHash = '$code_hash'"
+    SQL_COMMAND="$(reset_sql "<groupId>")"
+fi
 
 if [[ "$CONFIRMED" != "true" || "$DRY_RUN" == "true" ]]; then
     echo "Dry run: smoke sync reset for $DATABASE"
+    [[ "$SCOPED" != true ]] || echo "Group lookup: $LOOKUP_SQL"
     echo "Command to execute:"
     echo "  wrangler d1 execute $DATABASE --remote --command=\"$SQL_COMMAND\""
     echo ""
@@ -102,9 +135,16 @@ fi
 
 echo "Resetting staging sync database: $DATABASE..."
 cd "$REPO_ROOT/sync"
-if command -v wrangler >/dev/null 2>&1; then
-    wrangler d1 execute "$DATABASE" --remote --command="$SQL_COMMAND"
-else
-    npx wrangler d1 execute "$DATABASE" --remote --command="$SQL_COMMAND"
+WRANGLER=(wrangler)
+command -v wrangler >/dev/null 2>&1 || WRANGLER=(npx wrangler)
+if [[ "$SCOPED" == true ]]; then
+    found="$("${WRANGLER[@]}" d1 execute "$DATABASE" --remote --json --command="$LOOKUP_SQL")"
+    group_id="$(printf '%s' "$found" | sed -nE 's/.*"groupId"[[:space:]]*:[[:space:]]*"([A-Za-z0-9_-]+)".*/\1/p' | head -n 1)"
+    if [[ -z "$group_id" ]]; then
+        echo "ERROR: no sync group found for that pairing code; nothing was deleted." >&2
+        exit 1
+    fi
+    SQL_COMMAND="$(reset_sql "$group_id")"
 fi
+"${WRANGLER[@]}" d1 execute "$DATABASE" --remote --command="$SQL_COMMAND"
 echo "Staging database $DATABASE reset successfully."
