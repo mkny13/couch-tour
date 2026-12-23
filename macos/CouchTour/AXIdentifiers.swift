@@ -61,6 +61,8 @@ public enum AXIdentifiers {
     public static let tagsRow = "tags.row"
     public static let showDetail = "show.detail"
     public static let showPlay = "show.play"
+    /// Replaces `showPlay` on a show in progress; the smoke runner's `show.play` matches both.
+    public static let showPlayResume = "show.play.resume"
     public static let showFavorite = "show.favorite"
 
     // Entity links (#909): `<surface>.link.<entity>`

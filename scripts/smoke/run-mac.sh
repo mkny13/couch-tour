@@ -553,9 +553,16 @@ mac_run_home_sections_after_relaunch() {
   smoke::require_journeys_file "$id"
   smoke::log "Executing journey $id..."
 
+  # A first-match walk reaches the later Home sections only after visiting the sidebar, top
+  # bar and every in-progress card (~40 ms each), which overran the 20 s default budget on
+  # v0.91 even though the identifiers were present. Give this journey a larger walk budget.
+  local home_timeout="${HOME_SECTIONS_TIMEOUT:-60}"
+  local AX_DEEP_TIMEOUT_MS="${AX_DEEP_TIMEOUT_MS_HOME:-55000}"
+
   # Fixture: seeded-favorite (a track in progress). home.in_progress is the whole
   # shelf, including its empty state; home.in_progress.card.<queueKey> is one card.
-  if [[ -z "$(mac::ax_query "home.in_progress.card" "$DEEP")" ]]; then
+  # Wait for it: launch-cold-start may have relaunched the app a second ago, before Home fills in.
+  if ! mac::wait_for_id "home.in_progress.card" "$home_timeout" "$DEEP" >/dev/null; then
     smoke::result "mac" "$id" "SKIP" "seeded-favorite fixture unavailable: no home.in_progress.card present before relaunch"
     return 0
   fi
@@ -568,12 +575,7 @@ mac_run_home_sections_after_relaunch() {
     fi
   fi
 
-  # A first-match walk reaches the later Home sections only after visiting the sidebar, top
-  # bar and every in-progress card (~40 ms each), which overran the 20 s default budget on
-  # v0.91 even though the identifiers were present. Give this journey a larger walk budget.
-  local missing=() timed_out=false
-  local section home_timeout="${HOME_SECTIONS_TIMEOUT:-60}"
-  local AX_DEEP_TIMEOUT_MS="${AX_DEEP_TIMEOUT_MS_HOME:-55000}"
+  local missing=() timed_out=false section
   for section in home.in_progress home.next_tour_stops home.discover home.in_progress.card; do
     if ! mac::wait_for_id "$section" "$home_timeout" "$DEEP" >/dev/null; then
       missing+=("$section")
@@ -928,7 +930,7 @@ mac_run_entity_links() {
     mac::wait_for_id "show.detail" "$TIMEOUT" "$DEEP" >/dev/null || true
     if ! mac::click "show.play" "$DEEP"; then
       mac_screenshot "$id"
-      smoke::result "mac" "$id" "SKIP" "fixture unavailable: show.play not clickable (upcoming show may have no recording)"
+      smoke::result "mac" "$id" "SKIP" "fixture unavailable: no Play Show or Resume button (upcoming show may have no recording)"
       return 0
     fi
   fi

@@ -217,7 +217,7 @@ round trip: an action on one client (`--sync-step <action>`), then an assertion 
 - **id**: `entity-links`
 - **platforms**: `mac, android`
 - **fixture**: `none`
-- **steps**: Android: start playback as in `playback-reaches-playing`, open Now Playing from the mini player (`miniplayer.row`), then tap `nowplaying.link.artist`, go back, tap `nowplaying.link.date`, go back, tap `nowplaying.link.venue`. macOS: open the first Next Tour Stop show, press `show.play`, then click `playerbar.link.artist`, `playerbar.link.venue` and `playerbar.link.date` in turn (the player bar stays on screen, so no Back is needed).
+- **steps**: Android: start playback as in `playback-reaches-playing`, open Now Playing from the mini player (`miniplayer.row`), then tap `nowplaying.link.artist`, go back, tap `nowplaying.link.date`, go back, tap `nowplaying.link.venue`. macOS: open the first Next Tour Stop show, press `show.play` (`show.play.resume` when the show is in progress), then click `playerbar.link.artist`, `playerbar.link.venue` and `playerbar.link.date` in turn (the player bar stays on screen, so no Back is needed).
 - **pass condition**: The artist link opens `artist.screen`, the date link opens a show screen (Android: `show.link.artist` present; macOS: `show.detail`), and the venue link opens `venue.screen`; each is asserted by identifier after the click/tap (#910, #909).
 
 ### `open-url-plays-external`
