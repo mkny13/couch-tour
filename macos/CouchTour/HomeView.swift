@@ -270,6 +270,9 @@ struct HomeView: View {
                 HStack(spacing: 14) {
                     ForEach(recent, id: \.queueKey) { item in
                         inProgressCard(item)
+                            // Without a container the card's identifier replaces the ones on its
+                            // links and menu, so nothing inside it can be found by its own.
+                            .accessibilityElement(children: .contain)
                             .accessibilityIdentifier("\(AXIdentifiers.homeInProgressCard).\(item.queueKey)")
                     }
                 }

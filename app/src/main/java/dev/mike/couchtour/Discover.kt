@@ -92,7 +92,8 @@ internal suspend fun topRatedShows(
  * refetching a once-a-day answer is the right trade.
  */
 object Discover {
-    private val mutex = Mutex()
+    // A var only so resetCache can replace it: a test can end while a load still holds the lock.
+    @Volatile private var mutex = Mutex()
 
     @Volatile internal var cached: Pair<String, List<ShowSummary>>? = null
 
@@ -117,6 +118,7 @@ object Discover {
     }
 
     internal fun resetCache() {
+        mutex = Mutex()
         cached = null
     }
 }

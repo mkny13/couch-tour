@@ -23,15 +23,21 @@ cat > "$TMP/bin/adb" << 'STUB'
 S="$STUB_STATE"
 [[ "${1:-}" == -s ]] && shift 2
 read_n() { cat "$S/$1" 2>/dev/null || echo 0; }
-node() { # <resource-id> <bounds>
-  echo "<node index=\"0\" text=\"\" resource-id=\"dev.mike.couchtour.beta:id/$1\" class=\"android.view.View\" content-desc=\"\" bounds=\"$2\" />"
+node() { # <resource-id> <bounds> [content-desc]
+  echo "<node index=\"0\" text=\"\" resource-id=\"dev.mike.couchtour.beta:id/$1\" class=\"android.view.View\" content-desc=\"${3:-}\" bounds=\"$2\" />"
 }
 case "$1" in
-  devices) printf 'List of devices attached\nstub\tdevice\n' ;;
+  devices) printf 'List of devices attached\n%s\tdevice\n' "$STUB_SERIAL" ;;
   install|uninstall) echo Success ;;
   exec-out)
     screen="$(cat "$S/screen")"
     echo "<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy rotation=\"0\">"
+    # The dialog's window hides the app's own nodes, as on a device.
+    if [[ -e "$S/update" ]]; then
+      echo '<node text="Skip this version" resource-id="" class="android.widget.TextView" content-desc="" bounds="[300,1500][600,1600]" />'
+      echo '<node text="Dismiss" resource-id="" class="android.widget.TextView" content-desc="" bounds="[700,1500][900,1600]" />'
+      echo "</hierarchy>"; exit 0
+    fi
     node nav.home "[50,2186][200,2300]"
     node nav.settings "[850,2186][1000,2300]"
     if [[ "$screen" == home ]]; then
@@ -56,7 +62,7 @@ case "$1" in
       fi
     else
       node artists.list "[0,200][1080,2100]"
-      (( $(read_n ascroll) >= 3 )) && node "artists.favorite.$STUB_KEY" "[900,1000][1000,1100]"
+      (( $(read_n ascroll) >= 3 )) && node "artists.favorite.$STUB_KEY" "[900,1000][1000,1100]" "$([[ -e "$S/fav" ]] && echo Unfavorite || echo Favorite) moe."
     fi
     echo "</hierarchy>" ;;
   shell)
@@ -80,12 +86,17 @@ case "$1" in
             echo "text $4" >> "$S/log" ;;
           tap)
             screen="$(cat "$S/screen")"; xy="$4,$5"
-            if [[ "$xy" == 125,2243 ]]; then echo home > "$S/screen"; echo "tap nav.home" >> "$S/log"
+            if [[ -e "$S/update" ]]; then
+              if [[ "$xy" == 800,1550 ]]; then rm -f "$S/update"; echo "tap Dismiss" >> "$S/log"; fi
+            elif [[ "$xy" == 125,2243 ]]; then echo home > "$S/screen"; echo "tap nav.home" >> "$S/log"
+            elif [[ "$xy" == 925,2243 && "$screen" == sync ]]; then echo "tap nav.settings (no-op)" >> "$S/log"
             elif [[ "$xy" == 925,2243 ]]; then echo settings > "$S/screen"; echo "tap nav.settings" >> "$S/log"
             elif [[ "$screen" == settings && ( "$xy" == 375,730 || "$xy" == 900,730 ) ]]; then
               echo sync > "$S/screen"; echo "tap settings.sync" >> "$S/log"
             elif [[ "$screen" == sync && -e "$S/paired" && "$xy" == 540,450 ]]; then
               rm -f "$S/paired"; echo "tap sync.unlink" >> "$S/log"
+            elif [[ "$screen" == sync && -e "$S/paired" && "$xy" == 875,600 ]]; then
+              echo "tap sync.now" >> "$S/log"
             elif [[ "$screen" == sync && ! -e "$S/paired" && "$xy" == 525,950 ]]; then
               echo "tap sync.code_input" >> "$S/log"
             elif [[ "$screen" == sync && ! -e "$S/paired" && "$xy" == 175,1150 ]]; then
@@ -107,7 +118,7 @@ case "$1" in
             else echo "tap miss $xy" >> "$S/log"; fi ;;
         esac ;;
       am) ;;
-      pm) echo "package:dev.mike.couchtour.beta" ;;
+      pm) echo "pm $3" >> "$S/log"; echo "package:dev.mike.couchtour.beta" ;;
     esac ;;
 esac
 exit 0
@@ -121,7 +132,7 @@ step() {
   [[ "$fav" == yes ]] && : > "$TMP/state/fav"
   [[ -n "${H0:-}" ]] && echo "$H0" > "$TMP/state/hscroll"
   # No --apk, as sync-roundtrip.sh calls it: a sync step must not need one (#740).
-  PATH="$TMP/bin:$PATH" STUB_STATE="$TMP/state" STUB_KEY=moe CCTV_SMOKE_SERIAL=stub \
+  PATH="$TMP/bin:$PATH" STUB_STATE="$TMP/state" STUB_KEY=moe STUB_SERIAL="${SERIAL_ID:-stub}" CCTV_SMOKE_SERIAL="${SERIAL_ID:-stub}" \
     CCTV_SMOKE_SYNC_ARTIST_ANDROID=moe CCTV_SMOKE_ANDROID_MAX_SCROLLS=6 \
     env -u CCTV_SMOKE_ANDROID_FAVORITE_TOGGLE -u CCTV_SMOKE_ANDROID_ARTIST_ENTRY_TAG \
     "$DIR/run-android.sh" --timeout 3 --sync-step "$syncstep" >/dev/null 2>"$TMP/$name.err"
@@ -156,6 +167,22 @@ step ensure-none favorite-ensure-absent no
 check "ensure-absent (already absent): exit 0" test "$RC" = 0
 check "ensure-absent (already absent): no taps on the star" bash -c "! grep -q 'artists.favorite' '$TMP/state/log'"
 
+step present favorite-present yes
+check "favorite-present: read from the star, not Home's list" test "$RC" = 0
+step not-present favorite-present no
+check "favorite-present (not favorited): exit 3" test "$RC" = 3
+step absent favorite-absent no
+check "favorite-absent: exit 0" test "$RC" = 0
+step not-absent favorite-absent yes
+check "favorite-absent (still favorited): exit 3" test "$RC" = 3
+
+step fresh-phone fresh-start no
+check "fresh-start on a phone: exit 4" test "$RC" = 4
+check "fresh-start on a phone: nothing erased" bash -c "! grep -qx 'pm clear' '$TMP/state/log'"
+SERIAL_ID=emulator-5554 step fresh-emu fresh-start no
+check "fresh-start on an emulator: exit 0" test "$RC" = 0
+check "fresh-start on an emulator: data erased" grep -qx 'pm clear' "$TMP/state/log"
+
 # A star that never shows up is "control unavailable" (exit 4), never a PASS.
 sed -i.bak 's/>= 3/>= 99/' "$TMP/bin/adb"
 step nostar favorite-add no
@@ -165,10 +192,11 @@ check "missing star: error names the tag" grep -q 'artists.favorite.moe' "$TMP/n
 # Pairing steps (#998).
 pair_step() {
   local name="$1" syncstep="$2" code="${3:-}" paired="${4:-no}" fail_join="${5:-no}"
-  rm -f "$TMP/state/"*; echo home > "$TMP/state/screen"; : > "$TMP/state/log"
+  rm -f "$TMP/state/"*; echo "${START_SCREEN:-home}" > "$TMP/state/screen"; : > "$TMP/state/log"
   [[ "$paired" == yes ]] && : > "$TMP/state/paired"
   [[ "$fail_join" == yes ]] && : > "$TMP/state/fail_join"
-  PATH="$TMP/bin:$PATH" STUB_STATE="$TMP/state" STUB_KEY=moe CCTV_SMOKE_SERIAL=stub \
+  [[ -n "${UPDATE_DIALOG:-}" ]] && : > "$TMP/state/update"
+  PATH="$TMP/bin:$PATH" STUB_STATE="$TMP/state" STUB_KEY=moe STUB_SERIAL="${SERIAL_ID:-stub}" CCTV_SMOKE_SERIAL="${SERIAL_ID:-stub}" \
     CCTV_SMOKE_PAIR_CODE="$code" \
     "$DIR/run-android.sh" --timeout 2 --sync-step "$syncstep" >/dev/null 2>"$TMP/$name.err"
   RC=$?
@@ -195,6 +223,19 @@ check "pair-join (timeout waiting for paired state): exit 3" test "$RC" = 3
 pair_step confirm_ok pair-confirm "" yes
 check "pair-confirm (paired): exit 0" test "$RC" = 0
 
+# pair-join leaves the app on the Sync screen, where nav.settings is a no-op.
+START_SCREEN=sync pair_step confirm_on_sync pair-confirm "" yes
+check "pair-confirm (already on the Sync screen): exit 0" test "$RC" = 0
+
+export CCTV_SMOKE_SYNC_SETTLE=0
+pair_step sync_now sync-now "" yes
+check "sync-now (paired): exit 0 and tapped Sync now" bash -c "test $RC = 0 && grep -qx 'tap sync.now' '$TMP/state/log'"
+pair_step sync_now_unpaired sync-now "" no
+check "sync-now (unpaired): exit 4" test "$RC" = 4
+
+UPDATE_DIALOG=1 pair_step confirm_update pair-confirm "" yes
+check "'Update available' dialog: dismissed, then the step runs" bash -c "test $RC = 0 && grep -qx 'tap Dismiss' '$TMP/state/log'"
+
 pair_step confirm_fail pair-confirm "" no
 check "pair-confirm (unpaired timeout): exit 3" test "$RC" = 3
 
@@ -205,7 +246,7 @@ progress_step() {
   [[ "$in_prog" == yes ]] && : > "$TMP/state/in_progress"
   [[ "$next_stop" == yes ]] && : > "$TMP/state/next_stop"
   [[ "$discover" == yes ]] && : > "$TMP/state/discover"
-  PATH="$TMP/bin:$PATH" STUB_STATE="$TMP/state" STUB_KEY=moe CCTV_SMOKE_SERIAL=stub \
+  PATH="$TMP/bin:$PATH" STUB_STATE="$TMP/state" STUB_KEY=moe STUB_SERIAL="${SERIAL_ID:-stub}" CCTV_SMOKE_SERIAL="${SERIAL_ID:-stub}" \
     CCTV_SMOKE_ANDROID_PROGRESS_SEED_TAG="show.play" \
     CCTV_SMOKE_ANDROID_PROGRESS_CLEAR_TAG="home.section.in-progress.clear" \
     "$DIR/run-android.sh" --timeout 2 --sync-step "$syncstep" >/dev/null 2>"$TMP/$name.err"

@@ -111,7 +111,9 @@ struct ThreePaneRootView: View {
                 }
             }
         }
-        .onChange(of: appModel.favorites.keys) { _, _ in
+        // Not onChange: this view observes appModel, not the favorites inside it, so onChange only ran
+        // once something else redrew the view and the sidebar kept a removed artist until then.
+        .onReceive(appModel.favorites.$keys.dropFirst()) { _ in
             Task { await loadFavorites() }
         }
         .onChange(of: appModel.searchQuery) { _, _ in syncSearchRoute() }

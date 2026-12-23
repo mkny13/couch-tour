@@ -203,6 +203,15 @@ struct SidebarView: View {
     }
 
     @ViewBuilder private var syncFooter: some View {
+        if let profile = appModel.launchProfile {
+            Text("Test profile: \(profile.name)")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(colors.accent)
+                .padding(.horizontal, 18)
+                .padding(.bottom, 8)
+                .accessibilityIdentifier("\(AXIdentifiers.sidebarProfile).\(profile.name)")
+        }
+
         // SYNC STATUS Footer
         Divider().overlay(colors.divider)
 

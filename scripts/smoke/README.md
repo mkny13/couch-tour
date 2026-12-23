@@ -181,14 +181,17 @@ verification comment on each `covered` issue.
 android→mac and mac→android, plus an M3U track like mac→android). `run-smoke.sh --platform both` runs it after both platform runners; skip it
 with `--no-sync`. Run it alone: `scripts/smoke/sync-roundtrip.sh --tag <tag> --out <file> [--timeout 30] [--no-reset] [--serial <id>] [--avd <name>]`.
 
+The Mac steps run in the beta's empty test profile (`COUCHTOUR_PROFILE=smoke`), never on its real data,
+and the Android side must be an emulator. Without either, all five journeys `SKIP`.
+
 Prerequisites:
 - Couch Tour Beta (macOS) running and an Android device with the beta attached (both betas default to the
   isolated staging sync group, D314). `sync-roundtrip.sh` pairs them automatically before the first
   direction (`pair-start` on Mac -> `pair-join` on Android with `CCTV_SMOKE_PAIR_CODE` -> `pair-confirm` on
   both). Any pairing failure causes all directions to `SKIP` with the reason, never `PASS`.
-- `wrangler` authenticated, because teardown runs `scripts/smoke-sync-reset.sh --yes` on exit (pass or fail).
-  The reset empties the staging group including its pairings so the group is left clean; the next run
-  re-pairs automatically.
+- `wrangler` authenticated, because teardown runs `scripts/smoke-sync-reset.sh --pair-code=<code> --yes` on exit
+  (pass or fail). It deletes only the staging group this run created. Without `--pair-code` the script
+  empties all of staging, which unpairs every beta.
 - `CCTV_SMOKE_SYNC_ARTIST_MAC` (`<backend>.<id>`) and `CCTV_SMOKE_SYNC_ARTIST_ANDROID` (`<artistKey>`): the
   same artist on each platform. Non-secret defaults (`relisten.moe` and `relisten:moe`) live in
   `scripts/smoke/fixtures.env` (override via env or `CCTV_WEEKLY_FIXTURES`). `weekly-smoke.sh` sources

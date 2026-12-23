@@ -116,41 +116,51 @@ final class AppModel: ObservableObject {
         return (phishIn, sync, listenBrainz)
     }
 
+    /// The test profile this launch runs in, or nil for the owner's own data. The sidebar shows it,
+    /// and the smoke runner refuses to touch an app that doesn't.
+    let launchProfile: LaunchProfile?
+
     init(environment: [String: String] = ProcessInfo.processInfo.environment) {
         #if BETA
-        let appSupportDirName = "dev.mike.couchtour.beta"
+        let baseDirName = "dev.mike.couchtour.beta"
         let bundleID = "dev.mike.couchtour.mac.beta"
+        let profile = LaunchProfile(environment: environment)
         #else
-        let appSupportDirName = "dev.mike.couchtour"
+        let baseDirName = "dev.mike.couchtour"
         let bundleID = "dev.mike.couchtour.mac"
+        let profile: LaunchProfile? = nil
         #endif
-        let databaseURL = ProgressStore.defaultURL(appSupportDirName: appSupportDirName)
-        UnsandboxedMigration.migrateIfNeeded(
-            bundleID: bundleID, appSupportDirName: appSupportDirName, destinationDatabase: databaseURL)
+        launchProfile = profile
+        // Before anything below opens a file or reads a default.
+        let defaults = profile?.reset(base: baseDirName) ?? .standard
+        let dirName = profile?.scoped(baseDirName) ?? baseDirName
+        let databaseURL = ProgressStore.defaultURL(appSupportDirName: dirName)
+        if profile == nil {
+            UnsandboxedMigration.migrateIfNeeded(
+                bundleID: bundleID, appSupportDirName: dirName, destinationDatabase: databaseURL)
+        }
 
-        #if BETA
-        resumeCache = ResumeCache(directory: ResumeCache.defaultDirectory(cachesDirName: "dev.mike.couchtour.beta"))
-        audioCache = AudioCache(directory: AudioCache.defaultDirectory(cachesDirName: "dev.mike.couchtour.beta"))
-        youtubeChannelCache = YouTubeChannelCache(directory: YouTubeChannelCache.defaultDirectory(cachesDirName: "dev.mike.couchtour.beta"))
-        #else
-        resumeCache = ResumeCache()
-        audioCache = AudioCache()
-        youtubeChannelCache = YouTubeChannelCache()
-        #endif
-        favorites = Favorites()
-        favoriteShows = FavoriteShows()
-        likedTracks = LikedTracks()
-        externalSources = ExternalSourcesStore()
-        playbackSettings = PlaybackSettings()
-        themeSettings = ThemeSettings()
+        resumeCache = ResumeCache(directory: ResumeCache.defaultDirectory(cachesDirName: dirName))
+        audioCache = AudioCache(directory: AudioCache.defaultDirectory(cachesDirName: dirName))
+        youtubeChannelCache = YouTubeChannelCache(directory: YouTubeChannelCache.defaultDirectory(cachesDirName: dirName))
+        favorites = Favorites(defaults: defaults)
+        favoriteShows = FavoriteShows(defaults: defaults)
+        likedTracks = LikedTracks(defaults: defaults)
+        externalSources = ExternalSourcesStore(defaults: defaults)
+        playbackSettings = PlaybackSettings(defaults: defaults)
+        themeSettings = ThemeSettings(defaults: defaults)
 
-        let keychains = Self.makeKeychains(environment: environment)
+        // A profile's sign-ins and pairing last only as long as the launch, so it can neither read
+        // the owner's keychain items nor leave its own behind.
+        let keychains = Self.makeKeychains(
+            environment: profile == nil ? environment : ["COUCHTOUR_IN_MEMORY_KEYCHAIN": "1"])
         phishInSession = PhishInSession(store: PhishInTokenStore(keychain: keychains.phishIn))
         let listenBrainzQueueURL = databaseURL.deletingLastPathComponent()
             .appendingPathComponent("listenbrainz-queue.json")
         listenBrainz = ListenBrainzService(
             tokenStore: ListenBrainzTokenStore(keychain: keychains.listenBrainz),
             queue: ListenQueue(fileURL: listenBrainzQueueURL),
+            defaults: defaults,
             diagnostics: Diagnostics.log
         )
         #if BETA
@@ -158,7 +168,7 @@ final class AppModel: ObservableObject {
         #else
         SyncAPI.baseURL = SyncConfig.resolveBaseURL(defaultBase: SyncConfig.prodBaseURL)
         #endif
-        syncSession = SyncSession(store: SyncTokenStore(keychain: keychains.sync))
+        syncSession = SyncSession(store: SyncTokenStore(keychain: keychains.sync, defaults: defaults))
         syncSession.favorites = favorites
         syncSession.favoriteShows = favoriteShows
         syncSession.likedTracks = likedTracks

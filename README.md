@@ -157,7 +157,7 @@ variant (D233).
      adb shell am start -n dev.mike.couchtour.beta/dev.mike.couchtour.MainActivity --es syncBaseUrl https://couch-tour-sync-staging.mkastellec.workers.dev
      ```
      Release builds ignore `syncBaseUrl` entirely so an installed app cannot redirect sync traffic.
-- **Staging Reset**: `scripts/smoke-sync-reset.sh` empties staging tables (`progress`, `seqs`, `pairings`, `devices`, `groups`) via `wrangler d1 execute couch-tour-sync-staging --remote`. Hard-guarded against running on prod.
+- **Staging Reset**: `scripts/smoke-sync-reset.sh` empties staging tables (`progress`, `favorite_artists`, `favorite_shows`, `liked_tracks`, `external_sources`, `seqs`, `pairings`, `devices`, `groups`) via `wrangler d1 execute couch-tour-sync-staging --remote`. Hard-guarded against running on prod.
   ```bash
   # Dry run (prints command)
   scripts/smoke-sync-reset.sh
@@ -168,7 +168,7 @@ variant (D233).
 
 ## Tests
 
-1152 Android unit tests (including Robolectric Compose UI suites), no device or emulator required:
+1168 Android unit tests (including Robolectric Compose UI suites), no device or emulator required:
 
 ```bash
 JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./gradlew testDebugUnitTest
@@ -177,7 +177,7 @@ JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" ./gradle
 Or just `./gradlew testDebugUnitTest` if `JAVA_HOME` is already set. Full HTML report lands in
 `app/build/reports/tests/testDebugUnitTest/index.html`.
 
-810 macOS package tests under `macos/Packages/CouchTourKit`:
+812 macOS package tests under `macos/Packages/CouchTourKit`:
 
 ```bash
 cd macos/Packages/CouchTourKit && swift test

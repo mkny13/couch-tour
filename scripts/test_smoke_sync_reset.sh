@@ -100,7 +100,7 @@ if [[ "$dry_output" != *"--remote"* ]]; then
     echo "FAIL: Expected '--remote' in dry run output, got: $dry_output" >&2
     exit 1
 fi
-expected_sql="DELETE FROM progress; DELETE FROM seqs; DELETE FROM pairings; DELETE FROM devices; DELETE FROM groups;"
+expected_sql="DELETE FROM progress; DELETE FROM favorite_artists; DELETE FROM favorite_shows; DELETE FROM liked_tracks; DELETE FROM external_sources; DELETE FROM seqs; DELETE FROM pairings; DELETE FROM devices; DELETE FROM groups;"
 if [[ "$dry_output" != *"$expected_sql"* ]]; then
     echo "FAIL: Expected '$expected_sql' in dry run output, got: $dry_output" >&2
     exit 1
@@ -115,5 +115,42 @@ if [[ "$dry_explicit" != *"$expected_sql"* ]]; then
     exit 1
 fi
 echo "  PASS: Explicit dry-run emitted expected commands."
+
+# 6. Every table in the schema is cleared: a missed one that references groups makes the reset fail.
+echo "Testing that every sync table is cleared..."
+schema="$(dirname "$RESET_SCRIPT")/../sync/schema.sql"
+tables="$(sed -nE 's/^CREATE TABLE IF NOT EXISTS ([a-z_]+).*/\1/p' "$schema")"
+[[ -n "$tables" ]] || { echo "FAIL: no tables found in $schema" >&2; exit 1; }
+for table in $tables; do
+    if [[ "$dry_output" != *"DELETE FROM $table;"* ]]; then
+        echo "FAIL: $table is in sync/schema.sql but the reset doesn't clear it" >&2
+        exit 1
+    fi
+done
+echo "  PASS: All sync tables cleared."
+
+# 7. --pair-code clears only that pairing's group, and nothing at all when the code is unknown.
+echo "Testing --pair-code scoping..."
+stub="$(mktemp -d)"; trap 'rm -rf "$stub"' EXIT
+cat > "$stub/wrangler" << 'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$STUB_LOG"
+[[ "$*" != *"SELECT groupId"* ]] || printf '[{"results":[%s]}]\n' "$STUB_ROW"
+STUB
+chmod +x "$stub/wrangler"
+scoped() { : > "$stub/log"; PATH="$stub:$PATH" STUB_LOG="$stub/log" STUB_ROW="$1" "$RESET_SCRIPT" --pair-code="$2" --yes >/dev/null 2>&1; }
+scoped '{"groupId": "abc-123"}' WXYZ4321 || { echo "FAIL: scoped reset failed" >&2; exit 1; }
+hash="$(printf 'WXYZ4321' | { shasum -a 256 2>/dev/null || sha256sum; } | cut -d' ' -f1)"
+grep -q "codeHash = '$hash'" "$stub/log" || { echo "FAIL: group not looked up by the code's hash" >&2; exit 1; }
+for table in $tables; do
+    column=groupId; [[ "$table" != groups ]] || column=id
+    grep -q "DELETE FROM $table WHERE $column = 'abc-123';" "$stub/log" || { echo "FAIL: $table not scoped to the group" >&2; exit 1; }
+done
+if grep -qE 'DELETE FROM [a-z_]+;' "$stub/log"; then echo "FAIL: scoped reset has an unscoped DELETE" >&2; exit 1; fi
+if scoped '' WXYZ4321; then echo "FAIL: unknown code should fail" >&2; exit 1; fi
+if grep -q DELETE "$stub/log"; then echo "FAIL: unknown code still deleted rows" >&2; exit 1; fi
+if scoped '' "" || scoped '' "x' OR 1=1"; then echo "FAIL: bad code accepted" >&2; exit 1; fi
+if [[ -s "$stub/log" ]]; then echo "FAIL: bad code reached wrangler" >&2; exit 1; fi
+echo "  PASS: Scoped to one group."
 
 echo "All smoke-sync-reset tests passed!"

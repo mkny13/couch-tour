@@ -417,7 +417,18 @@ trap cleanup EXIT
 # -----------------------------------------------------------------------------
 # Dump & Node Query Layer Helpers
 # -----------------------------------------------------------------------------
+# Dumps the screen, first closing the "Update available" dialog a beta shows once a newer release
+# exists. It opens whenever the update check returns, and hides everything behind it from the dump.
 android::dump() {
+  android::dump_once || return 1
+  if grep -q 'text="Skip this version"' "$CURRENT_DUMP_FILE" && android::tap "Dismiss"; then
+    smoke::log "Dismissed the 'Update available' dialog"
+    sleep 0.5
+    android::dump_once
+  fi
+}
+
+android::dump_once() {
   local retries=1
   local attempt=0
   local success=false
@@ -649,7 +660,10 @@ android_run_home_sections_after_relaunch() {
   # The fixture is a track in progress AND a favorited artist (Next Tour Stops and Discover are
   # built from favorites); an archive.org/M3U row left by the external-source journeys alone
   # isn't enough.
-  if [[ "$has_in_progress" -eq 0 || "$(android::count "favorites.row.")" -eq 0 ]]; then
+  # Favorites sit below Discover, so scroll: a row off screen isn't in the dump. The relaunch below
+  # returns Home to the top.
+  if [[ "$has_in_progress" -eq 0 ]] \
+    || ! CCTV_SMOKE_ANDROID_MAX_SCROLLS=15 android_scroll_to "favorites.row." "" down; then
     smoke::result "android" "$id" "SKIP" "seeded-favorite fixture unavailable"
     return 0
   fi
@@ -963,6 +977,23 @@ android_run_live_data_not_mockup() {
   smoke::result "android" "$id" "SKIP" "unimplemented live data verification"
 }
 
+# Artists -> moe. -> first period -> first show, leaving $1 (show.play) on screen. Home's Next Tour
+# Stops and Discover depend on the day's data and may be absent (#1189); this route always exists.
+android_open_catalog_show() {
+  local seed="$1" show
+  android::tap "nav.home" 2>/dev/null || true
+  android::wait_for_tag "nav.home" "$TIMEOUT" || true
+  android_scroll_to "home.browse-artists" "" up && android::tap "home.browse-artists" || return 1
+  android::wait_for_tag "artists.list" "$TIMEOUT" || return 1
+  android_scroll_to "artists.row.relisten.moe" "artists.list" && android::tap "artists.row.relisten.moe" || return 1
+  android::wait_for_tag "artist.period.row." "$TIMEOUT" && android::tap "artist.period.row." || return 1
+  android::wait_for_tag "shows.row." "$TIMEOUT" || return 1
+  show="$(android_parse query "shows.row." | cut -f1 | sed 's/.*:id\///' | head -n1)"
+  # Tap the row's date text: the row's centre can land on a tag chip, which filters instead.
+  android::tap "${show##*.row.}" || android::tap "$show" || return 1
+  android::wait_for_tag "$seed" "$TIMEOUT"
+}
+
 android_run_playback_reaches_playing() {
   local id="playback-reaches-playing"
   smoke::require_journeys_file "$id"
@@ -1001,8 +1032,8 @@ android_run_playback_reaches_playing() {
     elif [[ "$(android::count "home.section.discover.row.")" -gt 0 ]]; then
       android::tap "home.section.discover.row." && opened=true
     fi
-    if [[ "$opened" == "true" ]]; then
-      android::wait_for_tag "$seed" "$TIMEOUT" || true
+    if [[ "$opened" != "true" ]] || ! android::wait_for_tag "$seed" "$TIMEOUT"; then
+      android_open_catalog_show "$seed" || true
     fi
   fi
   if ! android::tap "$seed"; then
@@ -1099,9 +1130,7 @@ android_run_entity_links() {
       smoke::result "android" "$id" "FAIL" "nowplaying.link.${link%%:*} not found on Now Playing"
       return 0
     fi
-    sleep 1.5
-    android::dump >/dev/null || true
-    if [[ "$(android::count "$expect")" -eq 0 ]]; then
+    if ! android::wait_for_tag "$expect" "$TIMEOUT"; then
       android_screenshot "$id"
       smoke::result "android" "$id" "FAIL" "tapping nowplaying.link.${link%%:*} did not reach $expect"
       return 0
@@ -1145,6 +1174,35 @@ android::to_bottom_bar() {
   android::row_present "nav.library"
 }
 
+# open-url.field holds <url> exactly once (text left from an earlier try would add a second "://").
+android::url_entered() {
+  local text rest
+  android::dump >/dev/null || true
+  text="$(android::node_text "open-url.field")"
+  [[ "$text" == *"$1"* ]] || return 1
+  rest=${text/"$1"/}
+  [[ "$rest" != *"://"* ]]
+}
+# Clears open-url.field; satisfied once no part of a URL is left in it.
+android::url_cleared() {
+  adb_cmd shell input keycombination 113 29 >/dev/null 2>&1 || true
+  adb_cmd shell input keyevent 67 >/dev/null 2>&1 || true
+  android::dump >/dev/null || true
+  [[ "$(android::node_text "open-url.field")" != *"http"* ]]
+}
+
+# Types <url> in short pieces, each confirmed in the field before the next: an app that is dropping
+# frames loses the tail of a long burst for good, so waiting afterwards doesn't bring it back.
+android::type_url() {
+  local url="$1" size=16 end
+  for ((end = size; ; end += size)); do
+    android::text "${url:end-size:size}"
+    # On a busy host the characters keep arriving for seconds after adb returns.
+    smoke::poll "$TIMEOUT" android::url_entered "${url:0:end}" || return 1
+    (( end < ${#url} )) || return 0
+  done
+}
+
 ANDROID_STEP_ERR=""
 # Library > Open URL > <url> > Open, then wait for the source screen's Play button.
 android::open_external() {
@@ -1157,26 +1215,19 @@ android::open_external() {
   # Back closes the dialog on failure so later journeys still find the bottom bar.
   android::wait_for_tag "open-url.field" "$TIMEOUT" || { ANDROID_STEP_ERR="open-url.field not shown"; android::back; return 1; }
 
-  # Enter the URL and verify the field actually received it (adb shell input text can drop
-  # characters if the IME is still animating open). Retry once if needed.
   local entered=false attempt field_text=""
-  for attempt in 1 2; do
+  for attempt in 1 2 3; do
     android::tap "open-url.field" || true
     sleep 0.5
     if [[ $attempt -gt 1 ]]; then
-      # Select-all + delete before retrying so partial text doesn't remain.
-      adb_cmd shell input keycombination 113 29 >/dev/null 2>&1 || true
-      adb_cmd shell input keyevent 67 >/dev/null 2>&1 || true
-      sleep 0.2
+      # Typing over leftover text would mix the two, so wait until the field is really empty.
+      smoke::poll "$TIMEOUT" android::url_cleared || true
     fi
-    android::text "$url"
-    sleep 0.5
-    android::dump >/dev/null || true
-    field_text="$(android::node_text "open-url.field")"
-    if [[ "$field_text" == *"$url"* ]]; then
+    if android::type_url "$url"; then
       entered=true
       break
     fi
+    field_text="$(android::node_text "open-url.field")"
     smoke::log "open-url.field did not receive full URL on attempt $attempt (got: '$field_text'); retrying..."
   done
   if [[ "$entered" != "true" ]]; then
@@ -1450,13 +1501,23 @@ android_unavailable() { smoke::log "sync step unavailable: $*"; exit "$SMOKE_STE
 # Home -> Browse artists -> the star on <artistKey>'s row (artists.favorite.<key>, #533). Every
 # row has the star, favorited or not, so add and remove are the same tap.
 android_toggle_favorite() {
+  android_show_star "$1"
+  android::tap "artists.favorite.$1" || android_unavailable "cannot tap artists.favorite.$1"
+  android::back
+}
+
+# Home only lists favorites below its other sections, often off screen and so missing from the dump;
+# the star says "Unfavorite <name>" or "Favorite <name>" wherever the artist sits.
+android_starred() { android::dump >/dev/null || true; [[ "$(android::node_text "artists.favorite.$1")" == *Unfavorite* ]]; }
+android_unstarred() { ! android_starred "$1" && [[ "$(android::count "artists.favorite.$1")" -gt 0 ]]; }
+
+# Leaves the Artists list open with <artistKey>'s star on screen.
+android_show_star() {
   local star="artists.favorite.$1"
   android_scroll_to "home.browse-artists" "" up || android_unavailable "home.browse-artists not found on Home"
   android::tap "home.browse-artists" || android_unavailable "cannot tap home.browse-artists"
   android::wait_for_tag "artists.list" "$TIMEOUT" || android_unavailable "artists.list not shown"
   android_scroll_to "$star" "artists.list" || android_unavailable "$star not found in artists.list"
-  android::tap "$star" || android_unavailable "cannot tap $star"
-  android::back
 }
 
 android_clear_progress() {
@@ -1488,6 +1549,8 @@ android_on_sync_screen() {
 }
 
 android_open_sync_screen() {
+  # pair-join leaves the app here, and nav.settings does nothing while a Settings page is showing.
+  if android_on_sync_screen; then return 0; fi
   android::tap "nav.settings" || android_unavailable "cannot tap nav.settings"
   android::wait_for_tag "settings.sync.status" "$TIMEOUT" || android_unavailable "settings.sync.status not shown"
   android::tap "settings.sync.status" || android_unavailable "cannot tap settings.sync.status"
@@ -1496,6 +1559,13 @@ android_open_sync_screen() {
 
 android_sync_step() {
   local step="$1" key="${CCTV_SMOKE_SYNC_ARTIST_ANDROID:-}"
+  if [[ "$step" == fresh-start ]]; then
+    # Erases the beta's data, so never on what could be the owner's phone.
+    [[ "$SERIAL" == emulator-* ]] || android_unavailable "fresh-start only runs on an emulator (serial: ${SERIAL:-none})"
+    adb_cmd shell pm clear "$BETA_PKG" >&2 || android_unavailable "could not clear $BETA_PKG's data"
+    # Clearing also revokes this, and its prompt would cover the app.
+    adb_cmd shell pm grant "$BETA_PKG" android.permission.POST_NOTIFICATIONS >&2 || true
+  fi
   # An installed-but-closed beta shows the launcher, so bring the app to the foreground first
   # (no force-stop: that would drop a still-running client's in-memory state mid round trip).
   adb_cmd shell am start -W -n "$BETA_PKG/dev.mike.couchtour.MainActivity" >&2 || android_unavailable "cannot launch $BETA_PKG"
@@ -1507,13 +1577,17 @@ android_sync_step() {
       android::tap "nav.home" 2>/dev/null || true ;;
   esac
   case "$step" in
+    fresh-start) ;;
     favorite-add|favorite-remove) android_toggle_favorite "$key" ;;
     favorite-ensure-absent)
       # Known starting state: drop a leftover favorite so favorite-add can't toggle it off.
-      if android::row_present "favorites.row.$key"; then android_toggle_favorite "$key"; fi
-      smoke::poll "$TIMEOUT" android::row_absent "favorites.row.$key" || exit "$SMOKE_STEP_TIMEOUT" ;;
-    favorite-present) smoke::poll "$TIMEOUT" android::row_present "favorites.row.$key" || exit "$SMOKE_STEP_TIMEOUT" ;;
-    favorite-absent) smoke::poll "$TIMEOUT" android::row_absent "favorites.row.$key" || exit "$SMOKE_STEP_TIMEOUT" ;;
+      android_show_star "$key"
+      if android_starred "$key"; then
+        android::tap "artists.favorite.$key" || android_unavailable "cannot tap artists.favorite.$key"
+      fi
+      smoke::poll "$TIMEOUT" android_unstarred "$key" || exit "$SMOKE_STEP_TIMEOUT" ;;
+    favorite-present) android_show_star "$key"; smoke::poll "$TIMEOUT" android_starred "$key" || exit "$SMOKE_STEP_TIMEOUT" ;;
+    favorite-absent) android_show_star "$key"; smoke::poll "$TIMEOUT" android_unstarred "$key" || exit "$SMOKE_STEP_TIMEOUT" ;;
     progress-start)
       local seed="${CCTV_SMOKE_ANDROID_PROGRESS_SEED_TAG:-}"
       [[ -n "$seed" ]] || android_unavailable "CCTV_SMOKE_ANDROID_PROGRESS_SEED_TAG (a track row to play) not set"
@@ -1524,16 +1598,25 @@ android_sync_step() {
         elif [[ "$(android::count "home.section.discover.row.")" -gt 0 ]]; then
           android::tap "home.section.discover.row." || android_unavailable "cannot tap home.section.discover.row."
         else
-          android_unavailable "no show row on Home to open before $seed"
+          android_open_catalog_show "$seed" || android_unavailable "no show row on Home, and no show reachable through Artists, to open before $seed"
         fi
         android::wait_for_tag "$seed" "$TIMEOUT" || android_unavailable "$seed not shown after opening show"
       fi
       android::tap "$seed" || android_unavailable "cannot tap $seed"
-      sleep 5 ;;
+      sleep 5
+      # Left playing, it would keep saving newer progress and undo a removal made on the Mac.
+      adb_cmd shell input keyevent 127 >/dev/null 2>&1 || true
+      sleep 1 ;;
     progress-clear) android_clear_progress ;;
     progress-ensure-absent)
       android::tap "nav.home" 2>/dev/null || true
-      if android::row_present "home.section.in-progress.row."; then android_clear_progress; fi
+      # One clear removes one row. sync-roundtrip.sh only pairs an emulator, so all of them are test rows.
+      local cleared=0
+      while android::row_present "home.section.in-progress.row." && ((cleared < 40)); do
+        android_clear_progress
+        cleared=$((cleared + 1))
+        sleep 1
+      done
       smoke::poll "$TIMEOUT" android::row_absent "home.section.in-progress.row." || exit "$SMOKE_STEP_TIMEOUT" ;;
     progress-present)
       android::tap "nav.home" 2>/dev/null || true
@@ -1574,6 +1657,13 @@ android_sync_step() {
     pair-confirm)
       android_open_sync_screen
       smoke::poll "$TIMEOUT" android_sync_paired || exit "$SMOKE_STEP_TIMEOUT" ;;
+    sync-now)
+      # Favorites only sync on Android's 15-minute timer, so a round trip asks for it.
+      android_on_sync_screen || android::to_bottom_bar || true
+      android_open_sync_screen
+      android::wait_for_tag "sync.now" "$TIMEOUT" || android_unavailable "sync.now not shown"
+      android::tap "sync.now" || android_unavailable "cannot tap sync.now"
+      sleep "${CCTV_SMOKE_SYNC_SETTLE:-5}" ;;
     *) smoke::die 1 "Unknown --sync-step: $step" ;;
   esac
   exit 0
