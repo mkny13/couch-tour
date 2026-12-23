@@ -805,6 +805,163 @@ STUB_ADB
   grep -q "search-artist-hit	PASS" "'"$TMP"'/p1/out.tsv" && test "$(cat "'"$TMP"'/p1/typed_count")" -eq 2
 '
 
+# ==============================================================================
+# (q) mac::relaunch & mac_run_launch_cold_start cold-start budget, open retry, diagnostics (#1188)
+# ==============================================================================
+mac_relaunch_harness() {
+  local work="$1"
+  local wait_stub="$2"
+  mkdir -p "$work/bin"
+  cat > "$work/run.sh" << 'HARNESS'
+#!/usr/bin/env bash
+set -euo pipefail
+WORK="$1"; shift
+BIN="$WORK/bin"
+PATH="$BIN:$PATH"
+BUNDLE_ID="dev.mike.couchtour.mac.beta"
+APP_NAME="Couch Tour Beta"
+TIMEOUT="${TEST_TIMEOUT:-20}"
+ALLOW_FOCUS="true"
+NO_INPUT="false"
+MAC_AX_TIMED_OUT=0
+MAC_RELAUNCH_ERR=""
+SMOKE_RELAUNCH_DELAY="${SMOKE_RELAUNCH_DELAY:-0}"
+
+smoke::log() { echo "$*" >> "$WORK/log"; }
+smoke::require_journeys_file() { :; }
+smoke::result() { printf '%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" >> "$WORK/results.tsv"; }
+mac::focus() { :; }
+mac_screenshot() { :; }
+osascript() { echo "$*" >> "$WORK/osascript.calls"; return 0; }
+
+eval "$(awk '/^mac::open_beta\(\)/{p=1} p{print} p&&/^}/{exit}' "$RUN_MAC_PATH")"
+eval "$(awk '/^mac::relaunch\(\)/{p=1} p{print} p&&/^}/{exit}' "$RUN_MAC_PATH")"
+eval "$(awk '/^mac_run_launch_cold_start\(\)/{p=1} p{print} p&&/^}/{exit}' "$RUN_MAC_PATH")"
+HARNESS
+  printf '\n%s\n\nmac_run_launch_cold_start\n' "$wait_stub" >> "$work/run.sh"
+  chmod +x "$work/run.sh"
+}
+
+check "q1: mac::relaunch retries transient open failure after quit, skips redundant wait, and uses >=40s budget" bash -c '
+  work="'"$TMP"'/q1"
+  mkdir -p "$work/bin"
+  echo "0" > "$work/open_count"
+  echo "0" > "$work/wait_count"
+  cat > "$work/bin/pgrep" << STUB
+#!/usr/bin/env bash
+n=\$(cat "$work/open_count")
+if [[ "\$n" -ge 2 ]]; then exit 0; fi
+exit 1
+STUB
+  cat > "$work/bin/open" << STUB
+#!/usr/bin/env bash
+n=\$(( \$(cat "$work/open_count") + 1 ))
+echo "\$n" > "$work/open_count"
+echo "\$*" >> "$work/open.calls"
+if [[ "\$n" -eq 1 ]]; then
+  echo "LSOpenURLsWithRole() failed with error -600" >&2
+  exit 1
+fi
+exit 0
+STUB
+  chmod +x "$work/bin/pgrep" "$work/bin/open"
+  '"$(declare -f mac_relaunch_harness)"'
+  mac_relaunch_harness "$work" "mac::wait_for_id() {
+  local n=\$(( \$(cat \"$work/wait_count\") + 1 ))
+  echo \"\$n\" > \"$work/wait_count\"
+  echo \"\$1 \$2\" >> \"$work/wait.calls\"
+  return 0
+}"
+  RUN_MAC_PATH="'"$DIR"'/run-mac.sh" "$work/run.sh" "$work" >/dev/null 2>&1
+  grep -q "mac	launch-cold-start	PASS" "$work/results.tsv" \
+    && test "$(cat "$work/open_count")" -eq 2 \
+    && test "$(cat "$work/wait_count")" -eq 1 \
+    && awk "{ exit (\$2 >= 40 ? 0 : 1) }" "$work/wait.calls"
+'
+
+check "q2: mac::relaunch preserves larger --timeout (60s) over 40s floor" bash -c '
+  work="'"$TMP"'/q2"
+  mkdir -p "$work/bin"
+  cat > "$work/bin/pgrep" << STUB
+#!/usr/bin/env bash
+test -f "$work/opened"
+STUB
+  cat > "$work/bin/open" << STUB
+#!/usr/bin/env bash
+touch "$work/opened"
+exit 0
+STUB
+  chmod +x "$work/bin/pgrep" "$work/bin/open"
+  '"$(declare -f mac_relaunch_harness)"'
+  mac_relaunch_harness "$work" "mac::wait_for_id() {
+  echo \"\$1 \$2\" >> \"$work/wait.calls\"
+  return 0
+}"
+  TEST_TIMEOUT=60 RUN_MAC_PATH="'"$DIR"'/run-mac.sh" "$work/run.sh" "$work" >/dev/null 2>&1
+  grep -q "sidebar.nav.home 60" "$work/wait.calls"
+'
+
+check "q3: mac_run_launch_cold_start distinguishes MAC_AX_TIMED_OUT=1, absent id, and open failure" bash -c '
+  # q3a: MAC_AX_TIMED_OUT=1
+  work_a="'"$TMP"'/q3a"
+  mkdir -p "$work_a/bin"
+  cat > "$work_a/bin/pgrep" << STUB
+#!/usr/bin/env bash
+test -f "$work_a/opened"
+STUB
+  cat > "$work_a/bin/open" << STUB
+#!/usr/bin/env bash
+touch "$work_a/opened"
+exit 0
+STUB
+  chmod +x "$work_a/bin/pgrep" "$work_a/bin/open"
+  '"$(declare -f mac_relaunch_harness)"'
+  mac_relaunch_harness "$work_a" "mac::wait_for_id() {
+  MAC_AX_TIMED_OUT=1
+  return 1
+}"
+  RUN_MAC_PATH="'"$DIR"'/run-mac.sh" "$work_a/run.sh" "$work_a" >/dev/null 2>&1
+  grep -q "mac	launch-cold-start	FAIL	AX walk timed out" "$work_a/results.tsv" || exit 1
+
+  # q3b: MAC_AX_TIMED_OUT=0 (sidebar.nav.home absent)
+  work_b="'"$TMP"'/q3b"
+  mkdir -p "$work_b/bin"
+  cat > "$work_b/bin/pgrep" << STUB
+#!/usr/bin/env bash
+test -f "$work_b/opened"
+STUB
+  cat > "$work_b/bin/open" << STUB
+#!/usr/bin/env bash
+touch "$work_b/opened"
+exit 0
+STUB
+  chmod +x "$work_b/bin/pgrep" "$work_b/bin/open"
+  mac_relaunch_harness "$work_b" "mac::wait_for_id() {
+  MAC_AX_TIMED_OUT=0
+  return 1
+}"
+  RUN_MAC_PATH="'"$DIR"'/run-mac.sh" "$work_b/run.sh" "$work_b" >/dev/null 2>&1
+  grep -q "mac	launch-cold-start	FAIL	sidebar.nav.home not present" "$work_b/results.tsv" || exit 1
+  ! grep -q "AX walk timed out" "$work_b/results.tsv" || exit 1
+
+  # q3c: open fails all attempts
+  work_c="'"$TMP"'/q3c"
+  mkdir -p "$work_c/bin"
+  cat > "$work_c/bin/pgrep" << STUB
+#!/usr/bin/env bash
+exit 1
+STUB
+  cat > "$work_c/bin/open" << STUB
+#!/usr/bin/env bash
+echo "LSOpenURLsWithRole() failed" >&2
+exit 1
+STUB
+  chmod +x "$work_c/bin/pgrep" "$work_c/bin/open"
+  mac_relaunch_harness "$work_c" "mac::wait_for_id() { return 0; }"
+  RUN_MAC_PATH="'"$DIR"'/run-mac.sh" "$work_c/run.sh" "$work_c" >/dev/null 2>&1
+  grep -q "mac	launch-cold-start	FAIL	open .* failed" "$work_c/results.tsv"
+'
+
 # --help lists the new flags
 help="$("$DIR/run-smoke.sh" --help)"
 for flag in --allow-focus --apk --serial --avd --build-apk; do

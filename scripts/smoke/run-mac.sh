@@ -176,6 +176,7 @@ AX_DEEP_TIMEOUT_MS="${AX_DEEP_TIMEOUT_MS:-15000}"
 # Set to 1 when the last mac::wait_for_id gave up after an AX walk that ran out of time,
 # so callers can report "AX walk timed out" instead of "missing".
 MAC_AX_TIMED_OUT=0
+MAC_RELAUNCH_ERR=""
 
 mac::wait_for_id() {
   local id="$1"
@@ -477,21 +478,23 @@ JXA
 # Opens Couch Tour Beta. Right after a quit LaunchServices can still hold the old instance and
 # refuse with error -600 even though the process is gone (#1188), so a refused open is retried.
 mac::open_beta() {
-  local attempt max=5 args=(-b "$BUNDLE_ID")
+  local attempt max="${RELAUNCH_OPEN_ATTEMPTS:-5}" err="" args=(-b "$BUNDLE_ID")
   # The beta starts on empty throwaway data when given a profile (LaunchProfile.swift).
   [[ -z "${MAC_OPEN_PROFILE:-}" ]] || args=(--env "COUCHTOUR_PROFILE=$MAC_OPEN_PROFILE" "${args[@]}")
   # Preserve focus by default in case the owner switched apps while Beta quit.
   [[ "$ALLOW_FOCUS" == "true" ]] || args=(-g "${args[@]}")
   for ((attempt = 1; attempt <= max; attempt++)); do
-    open "${args[@]}" && return 0
-    smoke::log "open $BUNDLE_ID was refused (attempt $attempt/$max)"
-    ((attempt < max)) && sleep "${SMOKE_OPEN_RETRY_DELAY:-1}"
+    err="$(open "${args[@]}" 2>&1)" && return 0
+    smoke::log "open $BUNDLE_ID was refused (attempt $attempt/$max)${err:+: $err}"
+    ((attempt < max)) && sleep "${SMOKE_RELAUNCH_DELAY:-1}"
   done
+  MAC_RELAUNCH_ERR="open $BUNDLE_ID failed after $max attempts${err:+: $err}"
   return 1
 }
 
 # Quits and reopens Couch Tour Beta by bundle id, then waits for sidebar.nav.home.
 mac::relaunch() {
+  MAC_RELAUNCH_ERR=""
   # Quitting Beta interrupts the owner's live session, so only do it when
   # Beta is frontmost (or --allow-focus lets us take focus). Dies otherwise.
   mac::focus
@@ -504,7 +507,8 @@ mac::relaunch() {
   quit_started="$(date +%s)"
   while pgrep -x "$APP_NAME" >/dev/null 2>&1; do
     if (( $(date +%s) - quit_started >= 15 )); then
-      smoke::log "$APP_NAME did not exit within 15s after quit"
+      MAC_RELAUNCH_ERR="$APP_NAME did not exit within 15s after quit"
+      smoke::log "$MAC_RELAUNCH_ERR"
       return 1
     fi
     sleep 0.25
@@ -512,9 +516,28 @@ mac::relaunch() {
 
   mac::open_beta || return 1
 
-  if ! mac::wait_for_id "sidebar.nav.home" "$TIMEOUT" >/dev/null; then
+  # Wait for the new process to appear before polling AXWindows.
+  local proc_timeout="${RELAUNCH_PROC_TIMEOUT:-10}"
+  local proc_started
+  proc_started="$(date +%s)"
+  while ! pgrep -x "$APP_NAME" >/dev/null 2>&1; do
+    if (( $(date +%s) - proc_started >= proc_timeout )); then
+      MAC_RELAUNCH_ERR="$APP_NAME process did not appear within ${proc_timeout}s after open"
+      smoke::log "$MAC_RELAUNCH_ERR"
+      return 1
+    fi
+    sleep 0.25
+  done
+
+  local cold_timeout="${COLD_START_TIMEOUT:-$(( TIMEOUT > 40 ? TIMEOUT : 40 ))}"
+  if ! mac::wait_for_id "sidebar.nav.home" "$cold_timeout" >/dev/null; then
     # Don't abort: a broken cold start must surface as a journey FAIL.
-    smoke::log "Failed to reach launch identifier (sidebar.nav.home) after relaunching $APP_NAME"
+    if [[ "${MAC_AX_TIMED_OUT:-0}" == 1 ]]; then
+      MAC_RELAUNCH_ERR="AX walk timed out (harness limit, not a confirmed app regression) waiting for sidebar.nav.home within ${cold_timeout}s after relaunching $APP_NAME"
+    else
+      MAC_RELAUNCH_ERR="sidebar.nav.home not present within ${cold_timeout}s after relaunching $APP_NAME"
+    fi
+    smoke::log "$MAC_RELAUNCH_ERR"
     return 1
   fi
 }
@@ -536,16 +559,11 @@ mac_run_launch_cold_start() {
   # Preflight needs Beta already running, so a real cold start means quitting it.
   if ! mac::relaunch; then
     mac_screenshot "$id"
-    smoke::result "mac" "$id" "FAIL" "sidebar.nav.home not present after relaunching $APP_NAME"
+    smoke::result "mac" "$id" "FAIL" "${MAC_RELAUNCH_ERR:-sidebar.nav.home not present after relaunching $APP_NAME}"
     return 0
   fi
 
-  if mac::wait_for_id "sidebar.nav.home" "$TIMEOUT" >/dev/null; then
-    smoke::result "mac" "$id" "PASS" "sidebar.nav.home present after cold relaunch"
-  else
-    mac_screenshot "$id"
-    smoke::result "mac" "$id" "FAIL" "sidebar.nav.home not present within ${TIMEOUT}s"
-  fi
+  smoke::result "mac" "$id" "PASS" "sidebar.nav.home present after cold relaunch"
 }
 
 mac_run_home_sections_after_relaunch() {
@@ -570,7 +588,7 @@ mac_run_home_sections_after_relaunch() {
   if [[ "$NO_INPUT" != "true" ]]; then
     if ! mac::relaunch; then
       mac_screenshot "$id"
-      smoke::result "mac" "$id" "FAIL" "sidebar.nav.home not present after relaunching $APP_NAME"
+      smoke::result "mac" "$id" "FAIL" "${MAC_RELAUNCH_ERR:-sidebar.nav.home not present after relaunching $APP_NAME}"
       return 0
     fi
   fi
@@ -736,7 +754,7 @@ mac_run_favorite_persists_across_relaunch() {
 
   if ! mac::relaunch; then
     mac_screenshot "$id"
-    smoke::result "mac" "$id" "FAIL" "sidebar.nav.home not present after relaunching $APP_NAME"
+    smoke::result "mac" "$id" "FAIL" "${MAC_RELAUNCH_ERR:-sidebar.nav.home not present after relaunching $APP_NAME}"
     return 0
   fi
 
@@ -1303,7 +1321,7 @@ mac_run_now_playing_restored_after_relaunch() {
   fi
   sleep 3   # let the progress write land before quitting
   if ! mac::relaunch; then
-    mac_screenshot "$id"; smoke::result "mac" "$id" "FAIL" "relaunch did not reach sidebar.nav.home"; return 0
+    mac_screenshot "$id"; smoke::result "mac" "$id" "FAIL" "${MAC_RELAUNCH_ERR:-relaunch did not reach sidebar.nav.home}"; return 0
   fi
   if ! mac::wait_for_id "player.rail.like" "$TIMEOUT" "$DEEP" >/dev/null; then
     mac_screenshot "$id"; smoke::result "mac" "$id" "FAIL" "player.rail.like (the restored current track) not present within ${TIMEOUT}s of relaunch"; return 0

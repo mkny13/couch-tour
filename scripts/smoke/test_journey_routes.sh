@@ -31,14 +31,18 @@ TIMEOUT=1 DEEP=14 NO_INPUT=false BUNDLE_ID=beta.id
 
 # --- mac::open_beta: LaunchServices refuses the first $REFUSE opens.
 load run-mac.sh mac::open_beta
-open() { OPENS=$((OPENS + 1)); OPEN_ARGS="$*"; (( OPENS > REFUSE )); }
-ALLOW_FOCUS=true REFUSE=2 OPENS=0; mac::open_beta; rc=$?
-eq "open refused twice still launches" "$rc/$OPENS" "0/3"
-eq "open with focus" "$OPEN_ARGS" "-b beta.id"
-ALLOW_FOCUS=false REFUSE=0 OPENS=0; mac::open_beta
-eq "open without focus stays in the background" "$OPENS $OPEN_ARGS" "1 -g -b beta.id"
-REFUSE=99 OPENS=0; mac::open_beta; rc=$?
-eq "open that never works gives up" "$rc/$OPENS" "1/5"
+# Counts in a file, because open_beta captures open's output in a subshell.
+OPENS="$(mktemp)"; trap 'rm -f "$OPENS"' EXIT
+open() { echo "$*" >> "$OPENS"; (( $(wc -l < "$OPENS") > REFUSE )); }
+opened() { echo "$(( $(wc -l < "$OPENS") )) $(tail -n1 "$OPENS")"; }
+ALLOW_FOCUS=true REFUSE=2; : > "$OPENS"; mac::open_beta; rc=$?
+eq "open refused twice still launches, with focus" "$rc/$(opened)" "0/3 -b beta.id"
+ALLOW_FOCUS=false REFUSE=0; : > "$OPENS"; mac::open_beta
+eq "open without focus stays in the background" "$(opened)" "1 -g -b beta.id"
+REFUSE=99; : > "$OPENS"; mac::open_beta; rc=$?
+eq "open that never works gives up" "$rc/$(opened)" "1/5 -g -b beta.id"
+MAC_OPEN_PROFILE=smoke REFUSE=0; : > "$OPENS"; mac::open_beta; MAC_OPEN_PROFILE=""
+eq "open with a test profile" "$(opened)" "1 -g --env COUCHTOUR_PROFILE=smoke -b beta.id"
 
 # --- mac tag-browse: MISSING = an id that never appears.
 load run-mac.sh mac_run_tag_browse
