@@ -37,6 +37,7 @@ struct ThreePaneRootView: View {
                     appModel.jump(to: .youtubeChannel(.channelId(channel.channelId), title: channel.title))
                 }
             )
+            .layoutPriority(1)
 
             Divider().overlay(colors.panelBorder)
 
@@ -71,12 +72,14 @@ struct ThreePaneRootView: View {
                 }
             }
             .frame(minWidth: 500, maxWidth: .infinity)
+            .clipped()
             .background(colors.background)
 
             Divider().overlay(colors.panelBorder)
 
             // Right Player Rail
             PlayerRailView()
+                .layoutPriority(1)
         }
         .background(colors.background)
         .sheet(isPresented: $appModel.showNowPlaying) {

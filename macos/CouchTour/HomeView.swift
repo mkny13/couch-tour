@@ -97,6 +97,7 @@ struct HomeView: View {
                     .padding(.bottom, 24)
             }
         }
+        .frame(maxWidth: .infinity)
         .background(colors.background)
         .accessibilityIdentifier(AXIdentifiers.homeScreen)
         .sheet(item: $tourPickerArtist, onDismiss: {
@@ -511,22 +512,23 @@ struct HomeView: View {
     }
 
     private func tourStopRow(show: ShowSummary) -> some View {
-        HStack(spacing: 16) {
+        HStack(spacing: 10) {
             // The row is clickable behind its links: the artist, date and venue are their own
             // targets and the rest of the row (tour, rating, gaps) still opens the show.
             do {
-                HStack(spacing: 16) {
+                HStack(spacing: 10) {
                     EntityLink.artist(show.artist, text: ArtistAbbreviations.label(for: show.artist.name),
                                       id: AXIdentifiers.homeNextStopLinkArtist, appModel: appModel)
                         .font(.system(size: 15, weight: .medium))
                         .foregroundStyle(colors.textPrimary)
-                        .frame(width: 140, alignment: .leading)
+                        .frame(minWidth: 55, maxWidth: 140, alignment: .leading)
                         .lineLimit(1)
 
                     EntityLink.date(show, id: AXIdentifiers.homeNextStopLinkDate, appModel: appModel)
                         .font(.system(size: 15))
                         .foregroundStyle(colors.textPrimary)
-                        .frame(width: 110, alignment: .leading)
+                        .frame(minWidth: 75, maxWidth: 110, alignment: .leading)
+                        .lineLimit(1)
 
                     HStack(spacing: 0) {
                         if !show.where_.isEmpty,
@@ -542,19 +544,18 @@ struct HomeView: View {
                     }
                     .font(.system(size: 12))
                     .foregroundStyle(colors.textMuted)
-                    // Priority + a floor keep the venue link from collapsing to zero width (and
-                    // unclickable) when the fixed-width columns around it use up a narrow row.
-                    .layoutPriority(1)
-                    .frame(minWidth: 120, maxWidth: .infinity, alignment: .leading)
+                    // Keep a floor so the venue link never collapses to zero width on a narrow row.
+                    .frame(minWidth: 60, maxWidth: .infinity, alignment: .leading)
                     .lineLimit(1)
 
                     if show.rating > 0 {
                         Text(String(format: "★ %.1f", show.rating))
                             .font(.system(size: 13))
                             .foregroundStyle(colors.ratingAmber)
-                            .frame(width: 64, alignment: .trailing)
+                            .frame(minWidth: 40, maxWidth: 64, alignment: .trailing)
+                            .lineLimit(1)
                     } else {
-                        Spacer().frame(width: 64)
+                        Spacer().frame(minWidth: 0, maxWidth: 64)
                     }
                 }
                 // No contentShape here: it made the HStack itself take clicks on the row's empty
@@ -596,7 +597,7 @@ struct HomeView: View {
                     )
             }
             .buttonStyle(.plain)
-            .frame(width: 40, alignment: .trailing)
+            .frame(minWidth: 30, maxWidth: 40, alignment: .trailing)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
@@ -611,8 +612,8 @@ struct HomeView: View {
     }
 
     private func youtubeTourStopRow(stop: YouTubeNextStop) -> some View {
-        HStack(spacing: 16) {
-            HStack(spacing: 16) {
+        HStack(spacing: 10) {
+            HStack(spacing: 10) {
                 Button {
                     appModel.path.append(.youtubeChannel(.channelId(stop.channel.channelId), title: stop.channel.title))
                 } label: {
@@ -622,18 +623,19 @@ struct HomeView: View {
                         .lineLimit(1)
                 }
                 .buttonStyle(.plain)
-                .frame(width: 140, alignment: .leading)
+                .frame(minWidth: 55, maxWidth: 140, alignment: .leading)
 
                 Text(stop.video.title)
                     .font(.system(size: 14))
                     .foregroundStyle(colors.textSecondary)
                     .lineLimit(1)
-                    .frame(minWidth: 120, maxWidth: .infinity, alignment: .leading)
+                    .frame(minWidth: 60, maxWidth: .infinity, alignment: .leading)
 
                 Text("YouTube")
                     .font(.system(size: 12))
                     .foregroundStyle(colors.textMuted)
-                    .frame(width: 64, alignment: .trailing)
+                    .frame(minWidth: 44, maxWidth: 64, alignment: .trailing)
+                    .lineLimit(1)
             }
             .clickableRow(identifier: "\(AXIdentifiers.homeNextStopYouTubeRow).\(stop.channel.channelId)") {
                 tapPlayYouTubeStop(stop)
@@ -652,7 +654,7 @@ struct HomeView: View {
                     )
             }
             .buttonStyle(.plain)
-            .frame(width: 40, alignment: .trailing)
+            .frame(minWidth: 30, maxWidth: 40, alignment: .trailing)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
@@ -1007,6 +1009,21 @@ struct HomeView: View {
     }
 
     private func reloadProgress() async {
+        if ProcessInfo.processInfo.environment["COUCHTOUR_UI_TEST_IN_PROGRESS"] == "1" {
+            recent = [
+                PlaybackProgress(
+                    queueKey: "show:2024-10-25",
+                    title: "2024-10-25",
+                    subtitle: "Madison Square Garden · New York, NY",
+                    trackIndex: 0,
+                    positionMs: 120_000,
+                    trackTitle: "Sample Jam",
+                    updatedAt: 1_700_000_000_000,
+                    artist: "Phish"
+                )
+            ]
+            return
+        }
         guard let store = appModel.progressStore else {
             progressError = appModel.progressStoreError
             return

@@ -549,6 +549,71 @@ final class CouchTourUITests: XCTestCase {
         clickLink("home.nextstop.link.venue", expecting: "venue.screen")
     }
 
+    func testHomeAtMinimumWidthDoesNotSqueezeSidebarOrOverlapInProgress() {
+        app.terminate()
+        app.launchEnvironment.removeValue(forKey: "COUCHTOUR_UI_TEST_MODE")
+        app.launchEnvironment["COUCHTOUR_UI_TEST_NEXT_STOP"] = "1"
+        app.launchEnvironment["COUCHTOUR_UI_TEST_IN_PROGRESS"] = "1"
+        app.launchEnvironment["COUCHTOUR_UI_TEST_ARTISTS"] = "1"
+        app.launchEnvironment["COUCHTOUR_UI_TEST_WINDOW_WIDTH"] = "1130"
+        app.launch()
+
+        let window = app.windows.firstMatch
+        XCTAssertTrue(window.waitForExistence(timeout: 10))
+        XCTAssertEqual(window.frame.width, 1130, accuracy: 2, "window width should be 1130pt")
+
+        // Measure sidebar width on Artists first as the reference width.
+        let artistsNav = app.descendants(matching: .any)["sidebar.nav.artists"].firstMatch
+        XCTAssertTrue(artistsNav.waitForExistence(timeout: 10))
+        artistsNav.click()
+
+        let artistsScreen = app.descendants(matching: .any)["artists.screen"].firstMatch
+        XCTAssertTrue(artistsScreen.waitForExistence(timeout: 10))
+        let artistsSidebarWidth = artistsScreen.frame.minX - window.frame.minX
+
+        // Navigate to Home and wait for both Next Tour Stops and In Progress cards.
+        let homeNav = app.descendants(matching: .any)["sidebar.nav.home"].firstMatch
+        XCTAssertTrue(homeNav.waitForExistence(timeout: 10))
+        homeNav.click()
+
+        let homeScreen = app.descendants(matching: .any)["home.screen"].firstMatch
+        XCTAssertTrue(homeScreen.waitForExistence(timeout: 10))
+        let nextTourStops = app.descendants(matching: .any)["home.next_tour_stops"].firstMatch
+        XCTAssertTrue(nextTourStops.waitForExistence(timeout: 10))
+        let inProgressArtist = app.descendants(matching: .any)["home.inprogress.link.artist"].firstMatch
+        XCTAssertTrue(inProgressArtist.waitForExistence(timeout: 10))
+
+        // 1. Sidebar width on Home must match Artists (~236pt) and not overlap home.screen.
+        let homeSidebarWidth = homeScreen.frame.minX - window.frame.minX
+        XCTAssertEqual(homeSidebarWidth, artistsSidebarWidth, accuracy: 2,
+                       "Home squeezed sidebar to \(homeSidebarWidth)pt (Artists: \(artistsSidebarWidth)pt)")
+        XCTAssertLessThanOrEqual(artistsNav.frame.maxX, homeScreen.frame.minX + 1,
+                                 "sidebar button (\(artistsNav.frame.maxX)) overlaps home.screen (\(homeScreen.frame.minX))")
+
+        // 2. Home and Next Tour Stops must not run under PlayerRailView.
+        let playerRail = app.descendants(matching: .any)["player.rail"].firstMatch
+        XCTAssertTrue(playerRail.waitForExistence(timeout: 10))
+        XCTAssertLessThanOrEqual(homeScreen.frame.maxX, playerRail.frame.minX + 1,
+                                 "home.screen (\(homeScreen.frame.maxX)) runs under player.rail (\(playerRail.frame.minX))")
+        XCTAssertLessThanOrEqual(nextTourStops.frame.maxX, playerRail.frame.minX + 1,
+                                 "home.next_tour_stops (\(nextTourStops.frame.maxX)) runs under player.rail (\(playerRail.frame.minX))")
+
+        // 3. Clicking first In Progress card's artist opens artist.screen.
+        inProgressArtist.click()
+        let artistScreen = app.descendants(matching: .any)["artist.screen"].firstMatch
+        XCTAssertTrue(artistScreen.waitForExistence(timeout: 10),
+                      "clicking first In Progress card's artist did not open artist.screen")
+
+        // Return to Home and click first In Progress card's date to open show.detail.
+        homeNav.click()
+        let inProgressDate = app.descendants(matching: .any)["home.inprogress.link.date"].firstMatch
+        XCTAssertTrue(inProgressDate.waitForExistence(timeout: 10))
+        inProgressDate.click()
+        let showDetail = app.descendants(matching: .any)["show.detail"].firstMatch
+        XCTAssertTrue(showDetail.waitForExistence(timeout: 10),
+                      "clicking first In Progress card's date did not open show.detail")
+    }
+
     func testShowDetailTagOpensTagScreen() {
         app.terminate()
         app.launchEnvironment["COUCHTOUR_UI_TEST_SCREEN"] = "show_tag"

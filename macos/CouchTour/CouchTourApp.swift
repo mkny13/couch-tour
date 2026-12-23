@@ -52,6 +52,13 @@ struct CouchTourApp: App {
             .environmentObject(appModel.themeSettings)
             .environmentObject(appModel.phishInSession)
             .preferredColorScheme(appModel.themeSettings.themeMode.colorScheme)
+            .onAppear {
+                if let rawWidth = ProcessInfo.processInfo.environment["COUCHTOUR_UI_TEST_WINDOW_WIDTH"],
+                   let width = Double(rawWidth),
+                   let window = NSApp.windows.first {
+                    window.setContentSize(NSSize(width: width, height: window.contentLayoutRect.height > 0 ? window.contentLayoutRect.height : 800))
+                }
+            }
         }
         // The Home next-stop row needs room for artist, date and venue beside the sidebar and
         // the 392pt rail; the old default window squeezed the venue link to nothing.
@@ -185,6 +192,13 @@ struct CouchTourApp: App {
             .frame(width: 450)
             .accessibilityIdentifier(AXIdentifiers.settingsScreen)
             .preferredColorScheme(appModel.themeSettings.themeMode.colorScheme)
+            .onAppear {
+                if let rawWidth = ProcessInfo.processInfo.environment["COUCHTOUR_UI_TEST_WINDOW_WIDTH"],
+                   let width = Double(rawWidth),
+                   let window = NSApp.windows.first {
+                    window.setContentSize(NSSize(width: width, height: window.contentLayoutRect.height > 0 ? window.contentLayoutRect.height : 800))
+                }
+            }
         }
     }
 }
