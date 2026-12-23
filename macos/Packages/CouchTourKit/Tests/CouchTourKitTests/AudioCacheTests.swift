@@ -61,6 +61,19 @@ final class AudioCacheTests: XCTestCase {
         XCTAssertEqual(wanted.map(\.trackIndex), [5])
     }
 
+    /// The saved index counts the filler-filtered queue, the metadata doesn't (#1169).
+    func testSkipFillerResolvesCurrentByTitleAndTakesNextNonFiller() {
+        let titles = ["Intro", "Tweezer", "Crowd Noise", "Ghost", "YEM"]
+        let tracks = titles.enumerated().map { n, title in
+            PlayableTrack(id: "t\(n)", title: title, position: n, durationMs: 1000, url: "https://x.test/\(n).mp3")
+        }
+        var saved = row("show:a", index: 1, updatedAt: 1)
+        saved.trackTitle = "Ghost"
+        let wanted = makeCache().desiredEntries(
+            progress: [saved], metadata: ["show:a": tracks], quality: .compressed, skipFiller: true)
+        XCTAssertEqual(wanted.map { tracks[$0.trackIndex].title }, ["Ghost", "YEM"])
+    }
+
     func testFinishedDismissedAndTombstonedAreSkipped() {
         var dismissed = row("show:b", updatedAt: 2); dismissed.dismissed = true
         var gone = row("show:c", updatedAt: 3); gone.deletedAt = 9

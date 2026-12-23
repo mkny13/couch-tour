@@ -9,6 +9,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -1076,6 +1077,10 @@ class SyncNowPlayingTest {
         SyncSession.unlink()
         db = Room.inMemoryDatabaseBuilder(app, PhishInDb::class.java).allowMainThreadQueries().build()
         claimPairing()
+        // The ViewModel restores Now Playing from the app-wide database, a static singleton
+        // that outlives a test. A row another test class left there is restored ahead of the
+        // pulled one and satisfies the queue-key wait with the wrong track.
+        runBlocking(Dispatchers.IO) { PhishInDb.get(app).clearAllTables() }
     }
 
     @After
