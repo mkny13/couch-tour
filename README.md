@@ -183,7 +183,7 @@ Or just `./gradlew testDebugUnitTest` if `JAVA_HOME` is already set. Full HTML r
 cd macos/Packages/CouchTourKit && swift test
 ```
 
-And the macOS app-target unit tests (`CouchTourTests`, 13 tests) and deterministic XCUITest suite (`CouchTourUITests`, 29 tests):
+And the macOS app-target unit tests (`CouchTourTests`, 14 tests) and deterministic XCUITest suite (`CouchTourUITests`, 30 tests):
 
 ```bash
 cd macos && xcodegen generate && xcodebuild -project CouchTour.xcodeproj -scheme CouchTour -destination 'platform=macOS' test -only-testing:CouchTourTests -only-testing:CouchTourUITests
