@@ -552,6 +552,72 @@ STUB_ADB
     "'"$DIR"'/run-android.sh" --serial stub-emu --apk "'"$TMP"'/m7/fake.apk" --journey playback-reaches-playing --out "'"$TMP"'/m7/out.tsv" --timeout 1 >/dev/null 2>&1
   grep -q "playback-reaches-playing	FAIL" "'"$TMP"'/m7/out.tsv" && test -f "'"$TMP"'/m7/logcat.invoked"
 '
+check "m8: android_run_playback_reaches_playing navigates from Search to Home and opens discover row for show.play" bash -c '
+  mkdir -p "'"$TMP"'/m8"
+  touch "'"$TMP"'/m8/fake.apk"
+  echo "search" > "'"$TMP"'/m8/state"
+  : > "'"$TMP"'/m8/taps.log"
+  cat > "'"$TMP"'/m8/adb" << STUB_ADB
+#!/usr/bin/env bash
+state_file="'"$TMP"'/m8/state"
+taps_file="'"$TMP"'/m8/taps.log"
+case "\$*" in
+  devices*) printf "List of devices attached\nstub-emu\tdevice\n" ;;
+  *"install"*) echo "Success" ;;
+  *"shell pm list packages"*) echo "package:dev.mike.couchtour.beta" ;;
+  *"shell input tap 10 110"*)
+    echo "nav.home" >> "\$taps_file"
+    echo "home" > "\$state_file"
+    ;;
+  *"shell input tap 50 40"*)
+    echo "discover.row" >> "\$taps_file"
+    echo "show" > "\$state_file"
+    ;;
+  *"shell input tap 50 80"*)
+    echo "show.play" >> "\$taps_file"
+    echo "playing" > "\$state_file"
+    ;;
+  *"dumpsys media_session"*)
+    if [[ "\$(cat "\$state_file")" == "playing" ]]; then
+      cat << "DUMP"
+MEDIA SESSION SERVICE (dumpsys media_session)
+  Sessions Stack - have 1 sessions:
+    androidx.media3.session.id. dev.mike.couchtour.beta/androidx.media3.session.id./4 (userId=0)
+      package=dev.mike.couchtour.beta
+      state=PlaybackState {state=PLAYING(3), position=1000}
+DUMP
+    else
+      cat << "DUMP"
+MEDIA SESSION SERVICE (dumpsys media_session)
+  Sessions Stack - have 1 sessions:
+    androidx.media3.session.id. dev.mike.couchtour.beta/androidx.media3.session.id./4 (userId=0)
+      package=dev.mike.couchtour.beta
+      state=PlaybackState {state=PAUSED(2), position=0}
+DUMP
+    fi
+    ;;
+  *"exec-out cat /sdcard/cctv-ui.xml"*)
+    st=\$(cat "\$state_file")
+    case "\$st" in
+      search)
+        echo "<hierarchy><node index=\"0\" resource-id=\"dev.mike.couchtour.beta:id/search.results\" bounds=\"[0,0][100,100]\" /><node index=\"1\" resource-id=\"dev.mike.couchtour.beta:id/nav.home\" bounds=\"[0,100][20,120]\" /></hierarchy>" ;;
+      home)
+        echo "<hierarchy><node index=\"0\" resource-id=\"dev.mike.couchtour.beta:id/nav.home\" bounds=\"[0,100][20,120]\" /><node index=\"1\" resource-id=\"dev.mike.couchtour.beta:id/home.section.discover.row.1\" bounds=\"[0,20][100,60]\" /></hierarchy>" ;;
+      show|playing)
+        echo "<hierarchy><node index=\"0\" resource-id=\"dev.mike.couchtour.beta:id/show.play\" bounds=\"[20,60][80,100]\" /></hierarchy>" ;;
+    esac
+    ;;
+  *) exit 0 ;;
+esac
+exit 0
+STUB_ADB
+  chmod +x "'"$TMP"'/m8/adb"
+  PATH="'"$TMP"'/m8:$PATH" CCTV_SMOKE_ANDROID_PROGRESS_SEED_TAG="show.play" \
+    "'"$DIR"'/run-android.sh" --serial stub-emu --apk "'"$TMP"'/m8/fake.apk" --journey playback-reaches-playing --out "'"$TMP"'/m8/out.tsv" --timeout 2 >/dev/null 2>&1
+  grep -q "playback-reaches-playing	PASS" "'"$TMP"'/m8/out.tsv" && \
+    grep -q "^nav.home$" "'"$TMP"'/m8/taps.log" && \
+    [[ "$(head -n1 "'"$TMP"'/m8/taps.log")" == "nav.home" ]]
+'
 
 # ==============================================================================
 # (n) Unattended Mac beta download, install, launch, readiness, and quit (#949)

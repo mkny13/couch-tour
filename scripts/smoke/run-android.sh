@@ -973,11 +973,12 @@ android_run_playback_reaches_playing() {
     return 0
   fi
 
+  android::dump >/dev/null || true
+  android::tap "nav.home" 2>/dev/null || true
+  android::wait_for_tag "nav.home" "$TIMEOUT" || true
+
   local seed="${CCTV_SMOKE_ANDROID_PROGRESS_SEED_TAG:-}"
   if [[ -z "$seed" ]]; then
-    android::tap "nav.home" 2>/dev/null || true
-    sleep 0.5
-    android::dump >/dev/null || true
     if [[ "$(android::count "home.section.in-progress.row.")" -gt 0 ]]; then
       seed="home.section.in-progress.row."
     fi
@@ -998,11 +999,33 @@ android_run_playback_reaches_playing() {
     local opened=false
     if [[ "$(android::count "home.section.next-tour-stops.row.")" -gt 0 ]]; then
       android::tap "home.section.next-tour-stops.row." && opened=true
-    elif [[ "$(android::count "home.section.discover.row.")" -gt 0 ]]; then
+    elif android_scroll_to "home.section.discover.row." "" up; then
       android::tap "home.section.discover.row." && opened=true
     fi
     if [[ "$opened" == "true" ]]; then
       android::wait_for_tag "$seed" "$TIMEOUT" || true
+    fi
+  fi
+  if [[ "$(android::count "$seed")" -eq 0 ]]; then
+    if [[ "$(android::count "nav.home")" -eq 0 ]]; then
+      android::back 2>/dev/null || true
+      sleep 0.5
+    fi
+    android::dump >/dev/null || true
+    android::tap "nav.home" 2>/dev/null || true
+    android::wait_for_tag "nav.home" "$TIMEOUT" || true
+    if android_scroll_to "home.browse-artists" "" up && android::tap "home.browse-artists"; then
+      android::wait_for_tag "artists.list" "$TIMEOUT" || true
+      if android_scroll_to "artists.row.relisten.moe" "artists.list" && android::tap "artists.row.relisten.moe"; then
+        if android::wait_for_tag "artist.period.row." "$TIMEOUT" && android::tap "artist.period.row."; then
+          if android::wait_for_tag "shows.row." "$TIMEOUT"; then
+            local show
+            show="$(android_parse query "shows.row." | cut -f1 | sed 's/.*:id\///' | head -n1)"
+            android::tap "${show##*.row.}" || android::tap "$show" || true
+            android::wait_for_tag "$seed" "$TIMEOUT" || true
+          fi
+        fi
+      fi
     fi
   fi
   if ! android::tap "$seed"; then
