@@ -1191,6 +1191,18 @@ android::url_cleared() {
   [[ "$(android::node_text "open-url.field")" != *"http"* ]]
 }
 
+# Types <url> in short pieces, each confirmed in the field before the next: an app that is dropping
+# frames loses the tail of a long burst for good, so waiting afterwards doesn't bring it back.
+android::type_url() {
+  local url="$1" size=16 end
+  for ((end = size; ; end += size)); do
+    android::text "${url:end-size:size}"
+    # On a busy host the characters keep arriving for seconds after adb returns.
+    smoke::poll "$TIMEOUT" android::url_entered "${url:0:end}" || return 1
+    (( end < ${#url} )) || return 0
+  done
+}
+
 ANDROID_STEP_ERR=""
 # Library > Open URL > <url> > Open, then wait for the source screen's Play button.
 android::open_external() {
@@ -1203,19 +1215,15 @@ android::open_external() {
   # Back closes the dialog on failure so later journeys still find the bottom bar.
   android::wait_for_tag "open-url.field" "$TIMEOUT" || { ANDROID_STEP_ERR="open-url.field not shown"; android::back; return 1; }
 
-  # Enter the URL and verify the field actually received it (adb shell input text can drop
-  # characters if the IME is still animating open). Retry once if needed.
   local entered=false attempt field_text=""
-  for attempt in 1 2; do
+  for attempt in 1 2 3; do
     android::tap "open-url.field" || true
     sleep 0.5
     if [[ $attempt -gt 1 ]]; then
       # Typing over leftover text would mix the two, so wait until the field is really empty.
       smoke::poll "$TIMEOUT" android::url_cleared || true
     fi
-    android::text "$url"
-    # On a busy host the characters keep arriving for seconds after adb returns.
-    if smoke::poll "$TIMEOUT" android::url_entered "$url"; then
+    if android::type_url "$url"; then
       entered=true
       break
     fi
