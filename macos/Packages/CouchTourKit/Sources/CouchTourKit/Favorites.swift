@@ -100,6 +100,11 @@ public final class Favorites: ObservableObject {
         }
     }
 
+    func markAllDirty() {
+        dirtyKeys = Set(rows.keys)
+        defaults.set(Array(dirtyKeys).sorted(), forKey: Self.dirtyKey)
+    }
+
     private func persist() {
         defaults.set(Array(dirtyKeys).sorted(), forKey: Self.dirtyKey)
         let sorted = rows.values.sorted { $0.artistKey < $1.artistKey }

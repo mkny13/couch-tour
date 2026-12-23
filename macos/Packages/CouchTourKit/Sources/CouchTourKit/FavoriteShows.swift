@@ -151,6 +151,11 @@ public final class FavoriteShows: ObservableObject {
         }
     }
 
+    func markAllDirty() {
+        dirtyKeys = Set(rows.keys)
+        defaults.set(Array(dirtyKeys).sorted(), forKey: Self.dirtyKey)
+    }
+
     private func refresh() {
         defaults.set(Array(dirtyKeys).sorted(), forKey: Self.dirtyKey)
         active = Self.activeRows(rows)

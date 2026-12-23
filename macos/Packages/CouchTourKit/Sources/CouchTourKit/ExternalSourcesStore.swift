@@ -184,6 +184,11 @@ public final class ExternalSourcesStore: ObservableObject {
         if changed { defaults.set(Array(dirtyKeys).sorted(), forKey: Self.dirtyKey) }
     }
 
+    func markAllDirty() {
+        dirtyKeys = Set(all.map(\.queueKey))
+        defaults.set(Array(dirtyKeys).sorted(), forKey: Self.dirtyKey)
+    }
+
     /// Last-writer-wins merge of pulled rows; returns how many were accepted.
     @discardableResult
     public func applyFromSync(_ remote: [ExternalSourceRecord]) -> Int {
