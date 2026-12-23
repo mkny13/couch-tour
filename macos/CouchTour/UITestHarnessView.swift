@@ -171,6 +171,7 @@ struct UITestHarnessView: View {
 
 private struct ExternalRailHarnessView: View {
     @Environment(\.colorScheme) private var colorScheme
+    @EnvironmentObject private var appModel: AppModel
     @StateObject private var player = Player(progressStore: nil, syncSession: nil)
     @StateObject private var store = ExternalSourcesStore(defaults: UserDefaults(suiteName: "dev.mike.couchtour.uitest-external")!)
     @State private var audioReady = false
@@ -180,70 +181,87 @@ private struct ExternalRailHarnessView: View {
             ? .archive("ui-test-item") : .m3u("https://example.com/ui-test.m3u")
     }
 
+    private func loadFixtureSource(_ ref: ExternalSourceRef) async throws -> (title: String, tracks: [PlayableTrack], skipped: Int) {
+        switch ref {
+        case .archive(let id):
+            let data = Data(#"""
+            {
+              "metadata": {"title": "Archive fixture"},
+              "files": [
+                {"name": "s1t01.mp3", "title": "External fixture track", "artist": "Artist One"},
+                {"name": "s1t02.mp3", "title": "Second set-one track", "artist": "Artist Two"},
+                {"name": "s2t01.mp3", "title": "Set two opener", "artist": "Artist Three"},
+                {"name": "s2t02.mp3", "title": "Set two closer", "artist": "Artist Four"}
+              ]
+            }
+            """#.utf8)
+            let queue = try parseArchiveMetadata(identifier: id, data: data)
+            // archive.org files must be .mp3 to parse; play the cached fixture instead.
+            let tracks = queue.tracks.map {
+                PlayableTrack(id: $0.id, title: $0.title, setName: $0.setName,
+                              position: $0.position, durationMs: $0.durationMs,
+                              url: UITestAudioFixture.externalURL, artist: $0.artist)
+            }
+            return (queue.title, tracks, 0)
+        case .m3u:
+            let result = parseM3u("""
+            #EXTM3U
+            #EXTINF:120,External fixture track
+            \(UITestAudioFixture.externalURL)
+            #EXTINF:120,Second M3U track
+            \(UITestAudioFixture.externalURL)
+            """)
+            return ("M3U fixture", result.entries, result.rejectedCount)
+        case .youtube:
+            throw ExternalSourceLoadError.noPlayableEntries
+        }
+    }
+
     var body: some View {
         HStack {
-            VStack {
-                // Lets UI tests confirm the theme launch argument took effect (#957).
-                Text(colorScheme == .dark ? "dark" : "light")
-                    .accessibilityIdentifier("uih.color_scheme")
-                // Shown once the fixture audio is cached, so a click always plays a loadable file.
-                if audioReady {
-                    Button("Play phish.in fixture") {
-                        let artist = ArtistRef(backend: .phishin, id: "phish", name: "Phish")
-                        let track = PlayableTrack(id: "123", title: "Native fixture track", durationMs: 120_000,
-                                                  url: UITestAudioFixture.nativeURL)
-                        player.play(detail: ShowDetail(summary: ShowSummary(artist: artist, date: "1998-12-31"),
-                                                       tracks: [track]))
+            NavigationStack(path: $appModel.path) {
+                VStack {
+                    // Lets UI tests confirm the theme launch argument took effect (#957).
+                    Text(colorScheme == .dark ? "dark" : "light")
+                        .accessibilityIdentifier("uih.color_scheme")
+                    // Shown once the fixture audio is cached, so a click always plays a loadable file.
+                    if audioReady {
+                        Button("Play phish.in fixture") {
+                            let artist = ArtistRef(backend: .phishin, id: "phish", name: "Phish")
+                            let track = PlayableTrack(id: "123", title: "Native fixture track", durationMs: 120_000,
+                                                      url: UITestAudioFixture.nativeURL)
+                            player.play(detail: ShowDetail(summary: ShowSummary(artist: artist, date: "1998-12-31"),
+                                                           tracks: [track]))
+                        }
+                        Button("Play long-title fixture") {
+                            let artist = ArtistRef(backend: .phishin, id: "phish", name: "Phish")
+                            let track = PlayableTrack(
+                                id: "456",
+                                title: "s2t02 Brick Fields - Sweet Little Sixteen (Live at The Capitol Theatre, 1971)",
+                                durationMs: 120_000,
+                                url: UITestAudioFixture.nativeURL
+                            )
+                            player.play(detail: ShowDetail(summary: ShowSummary(artist: artist, date: "1998-12-31"),
+                                                           tracks: [track]))
+                        }
                     }
-                    Button("Play long-title fixture") {
-                        let artist = ArtistRef(backend: .phishin, id: "phish", name: "Phish")
-                        let track = PlayableTrack(
-                            id: "456",
-                            title: "s2t02 Brick Fields - Sweet Little Sixteen (Live at The Capitol Theatre, 1971)",
-                            durationMs: 120_000,
-                            url: UITestAudioFixture.nativeURL
-                        )
-                        player.play(detail: ShowDetail(summary: ShowSummary(artist: artist, date: "1998-12-31"),
-                                                       tracks: [track]))
+                    ExternalSourceView(ref: ref, initialTitle: "External fixture", loadSource: loadFixtureSource)
+                }
+                .navigationDestination(for: Route.self) { route in
+                    switch route {
+                    case .externalSource(let r, let title):
+                        ExternalSourceView(ref: r, initialTitle: title, loadSource: loadFixtureSource)
+                    case .show(let show):
+                        ShowDetailView(show: show)
+                    default:
+                        EmptyView()
                     }
                 }
-                ExternalSourceView(ref: ref, initialTitle: "External fixture", loadSource: { ref in
-                    switch ref {
-                    case .archive(let id):
-                        let data = Data(#"""
-                        {
-                          "metadata": {"title": "Archive fixture"},
-                          "files": [
-                            {"name": "s1t01.mp3", "title": "External fixture track", "artist": "Artist One"},
-                            {"name": "s1t02.mp3", "title": "Second set-one track", "artist": "Artist Two"},
-                            {"name": "s2t01.mp3", "title": "Set two opener", "artist": "Artist Three"},
-                            {"name": "s2t02.mp3", "title": "Set two closer", "artist": "Artist Four"}
-                          ]
-                        }
-                        """#.utf8)
-                        let queue = try parseArchiveMetadata(identifier: id, data: data)
-                        // archive.org files must be .mp3 to parse; play the cached fixture instead.
-                        let tracks = queue.tracks.map {
-                            PlayableTrack(id: $0.id, title: $0.title, setName: $0.setName,
-                                          position: $0.position, durationMs: $0.durationMs,
-                                          url: UITestAudioFixture.externalURL, artist: $0.artist)
-                        }
-                        return (queue.title, tracks, 0)
-                    case .m3u:
-                        let result = parseM3u("""
-                        #EXTM3U
-                        #EXTINF:120,External fixture track
-                        \(UITestAudioFixture.externalURL)
-                        #EXTINF:120,Second M3U track
-                        \(UITestAudioFixture.externalURL)
-                        """)
-                        return ("M3U fixture", result.entries, result.rejectedCount)
-                    case .youtube:
-                        throw ExternalSourceLoadError.noPlayableEntries
-                    }
-                })
             }
             PlayerRailView()
+        }
+        .sheet(isPresented: $appModel.showNowPlaying) {
+            ExpandedNowPlayingView()
         }
         .environmentObject(player)
         .environmentObject(store)

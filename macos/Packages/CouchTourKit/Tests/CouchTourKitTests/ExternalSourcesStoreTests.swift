@@ -190,6 +190,27 @@ final class ExternalSourcesStoreTests: XCTestCase {
         ])
         XCTAssertEqual(fired, 2)
     }
+
+    func testExternalSourceRefResolvesArchiveAndM3uQueueKeys() {
+        let store = ExternalSourcesStore(defaults: defaults)
+        XCTAssertEqual(
+            externalSourceRef(forQueueKey: "archive:mistlemoe", externalSources: store),
+            .archive("mistlemoe")
+        )
+
+        let m3uKey = m3uQueueKey(playlistURL: url)
+        XCTAssertNil(externalSourceRef(forQueueKey: m3uKey, externalSources: store))
+
+        _ = store.upsert(.m3u(url), title: "Picks", now: 1)
+        XCTAssertEqual(
+            externalSourceRef(forQueueKey: m3uKey, externalSources: store),
+            .m3u(url)
+        )
+
+        XCTAssertNil(externalSourceRef(forQueueKey: "show:phishin:1998-12-31", externalSources: store))
+        XCTAssertNil(externalSourceRef(forQueueKey: "youtube:dQw4w9WgXcQ", externalSources: store))
+        XCTAssertNil(externalSourceRef(forQueueKey: nil, externalSources: store))
+    }
 }
 
 final class ExternalSourceShowDetailTests: XCTestCase {

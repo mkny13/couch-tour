@@ -671,4 +671,56 @@ final class CouchTourUITests: XCTestCase {
         XCTAssertEqual(exposedTitle, expectedTitle, "player.rail.track_title did not expose full title")
         XCTAssertEqual(rail.frame.width, 392, accuracy: 1, "rail is \(rail.frame.width)pt wide, not 392pt")
     }
+
+    func testExternalSourceNowPlayingLinksToExternalSourceView() {
+        for (source, expectedTitle, trackCountLabel) in [
+            ("archive", "Archive fixture", "4 tracks"),
+            ("m3u", "M3U fixture", "2 tracks"),
+        ] {
+            app.terminate()
+            app.launchEnvironment["COUCHTOUR_UI_TEST_SCREEN"] = "external_rail"
+            app.launchEnvironment["COUCHTOUR_UI_TEST_SOURCE"] = source
+            app.launch()
+
+            let play = app.buttons["externalsource.play"]
+            XCTAssertTrue(play.waitForExistence(timeout: 10), "\(source): Play button missing")
+            play.click()
+
+            let rail = app.descendants(matching: .any)["player.rail"].firstMatch
+            let railLink = rail.descendants(matching: .any)["playerbar.link.date"].firstMatch
+            XCTAssertTrue(railLink.waitForExistence(timeout: 10), "\(source): playerbar.link.date missing")
+            let railText = (railLink.value as? String).flatMap { $0.isEmpty ? nil : $0 } ?? railLink.label
+            XCTAssertEqual(railText, expectedTitle, "\(source): rail link showed '\(railText)' instead of '\(expectedTitle)'")
+            XCTAssertFalse(rail.staticTexts[trackCountLabel].exists, "\(source): track count label should not appear")
+            XCTAssertFalse(rail.descendants(matching: .any)["playerbar.link.artist"].firstMatch.exists,
+                           "\(source): synthetic external artist should not be linked")
+
+            railLink.click()
+            XCTAssertTrue(app.buttons["externalsource.play"].waitForExistence(timeout: 10),
+                          "\(source): clicking playerbar.link.date should open ExternalSourceView")
+            XCTAssertFalse(app.staticTexts["Couldn't load this show"].exists,
+                           "\(source): should not show 'Couldn't load this show'")
+
+            let expand = rail.buttons["Expand Now Playing to fill the window"].firstMatch
+            XCTAssertTrue(expand.waitForExistence(timeout: 5), "\(source): Expand button missing")
+            expand.click()
+
+            let npLink = app.descendants(matching: .any)["nowplaying.link.date"].firstMatch
+            XCTAssertTrue(npLink.waitForExistence(timeout: 10), "\(source): nowplaying.link.date missing")
+            let npText = (npLink.value as? String).flatMap { $0.isEmpty ? nil : $0 } ?? npLink.label
+            XCTAssertEqual(npText, expectedTitle, "\(source): now playing link showed '\(npText)' instead of '\(expectedTitle)'")
+            XCTAssertFalse(app.descendants(matching: .any)["nowplaying.link.artist"].firstMatch.exists,
+                           "\(source): synthetic external artist should not be linked in Expanded Now Playing")
+
+            npLink.click()
+            let dismissed = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "exists == false"),
+                object: npLink
+            )
+            XCTAssertEqual(XCTWaiter().wait(for: [dismissed], timeout: 5), .completed,
+                           "\(source): clicking nowplaying.link.date should dismiss Expanded Now Playing")
+            XCTAssertTrue(app.buttons["externalsource.play"].waitForExistence(timeout: 5),
+                          "\(source): ExternalSourceView should be visible after dismissing sheet")
+        }
+    }
 }

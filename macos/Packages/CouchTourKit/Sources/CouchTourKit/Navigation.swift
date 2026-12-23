@@ -97,6 +97,8 @@ public func routes(for destination: PlayerBarDestination) -> [Route] {
         return [.artists, .venue(venue)]
     case .tag(let tag):
         return [.artists, .artist(PHISH), .tag(tag)]
+    case .externalSource(let ref, let title):
+        return [.externalSource(ref, title: title)]
     }
 }
 
