@@ -66,6 +66,19 @@ final class NavigationTests: XCTestCase {
         XCTAssertEqual(routes(for: .venue(venue)), [.artists, .venue(venue)])
     }
 
+    func testPlayerBarExternalSourceRouteLandsDirectlyOnExternalSource() {
+        let archiveRef = ExternalSourceRef.archive("mistlemoe")
+        XCTAssertEqual(
+            routes(for: .externalSource(archiveRef, title: "Mistlemoe.")),
+            [.externalSource(archiveRef, title: "Mistlemoe.")]
+        )
+        let m3uRef = ExternalSourceRef.m3u("https://example.com/list.m3u")
+        XCTAssertEqual(
+            routes(for: .externalSource(m3uRef, title: "Picks")),
+            [.externalSource(m3uRef, title: "Picks")]
+        )
+    }
+
     // ---------------------------------------------------------------- identity
 
     /// The stack diffs by `Hashable` identity, so two routes of the same kind for different

@@ -480,6 +480,8 @@ public enum PlayerBarDestination: Hashable, Sendable {
     case venue(VenueRef)
     /// A tag clicked on Show Detail (#988).
     case tag(TagRef)
+    /// An archive.org item or M3U playlist clicked in Now Playing (#1185).
+    case externalSource(ExternalSourceRef, title: String)
 }
 
 /// One tape of one show.

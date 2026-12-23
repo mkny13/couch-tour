@@ -9,6 +9,7 @@ import SwiftUI
 struct PlayerRailView: View {
     @EnvironmentObject private var player: Player
     @EnvironmentObject private var appModel: AppModel
+    @EnvironmentObject private var externalSources: ExternalSourcesStore
     @Environment(\.ledgerColors) private var colors
 
     @State private var dragPositionMs: Double?
@@ -138,22 +139,44 @@ struct PlayerRailView: View {
         return a
     }
 
+    @ViewBuilder
+    private func externalSourceTitleLink(_ title: String) -> some View {
+        if let ref = externalSourceRef(forQueueKey: player.queueKey, externalSources: externalSources) {
+            EntityLink(title, identifier: AXIdentifiers.playerbarLinkDate, destination: .externalSource(ref, title: title), appModel: appModel)
+                .font(.system(size: 24, weight: .medium))
+                .foregroundStyle(colors.textPrimary)
+        } else {
+            Text(title)
+                .font(.system(size: 24, weight: .medium))
+                .foregroundStyle(colors.textPrimary)
+        }
+    }
+
     private func showMetadata(_ show: ShowSummary) -> some View {
                     VStack(alignment: .leading, spacing: 0) {
                         HStack(spacing: 10) {
-                            // A per-track artist (#1082) isn't the show's artist, so it isn't a link.
-                            if let trackArtist {
-                                Text(trackArtist)
-                                    .font(.system(size: 24, weight: .medium))
-                                    .foregroundStyle(colors.textPrimary)
+                            if isExternalSourceQueueKey(player.queueKey) {
+                                if let trackArtist {
+                                    Text(trackArtist)
+                                        .font(.system(size: 24, weight: .medium))
+                                        .foregroundStyle(colors.textPrimary)
+                                }
+                                externalSourceTitleLink(show.artist.name)
                             } else {
-                                EntityLink.artist(show.artist, id: AXIdentifiers.playerbarLinkArtist, appModel: appModel)
+                                // A per-track artist (#1082) isn't the show's artist, so it isn't a link.
+                                if let trackArtist {
+                                    Text(trackArtist)
+                                        .font(.system(size: 24, weight: .medium))
+                                        .foregroundStyle(colors.textPrimary)
+                                } else {
+                                    EntityLink.artist(show.artist, id: AXIdentifiers.playerbarLinkArtist, appModel: appModel)
+                                        .font(.system(size: 24, weight: .medium))
+                                        .foregroundStyle(colors.textPrimary)
+                                }
+                                EntityLink.date(show, id: AXIdentifiers.playerbarLinkDate, appModel: appModel)
                                     .font(.system(size: 24, weight: .medium))
                                     .foregroundStyle(colors.textPrimary)
                             }
-                            EntityLink.date(show, id: AXIdentifiers.playerbarLinkDate, appModel: appModel)
-                                .font(.system(size: 24, weight: .medium))
-                                .foregroundStyle(colors.textPrimary)
                         }
 
                         Group {

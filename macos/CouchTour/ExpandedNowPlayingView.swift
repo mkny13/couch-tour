@@ -10,6 +10,7 @@ import SwiftUI
 struct ExpandedNowPlayingView: View {
     @EnvironmentObject private var player: Player
     @EnvironmentObject private var appModel: AppModel
+    @EnvironmentObject private var externalSources: ExternalSourcesStore
     @Environment(\.ledgerColors) private var colors
     @Environment(\.dismiss) private var dismiss
 
@@ -263,23 +264,48 @@ struct ExpandedNowPlayingView: View {
         .accessibilityIdentifier(AXIdentifiers.nowplayingPostShowPrompt)
     }
 
+    @ViewBuilder
+    private func externalSourceTitleLink(_ title: String) -> some View {
+        if let ref = externalSourceRef(forQueueKey: player.queueKey, externalSources: externalSources) {
+            EntityLink(title, identifier: AXIdentifiers.nowplayingLinkDate) {
+                appModel.showNowPlaying = false
+                appModel.navigate(to: .externalSource(ref, title: title))
+            }
+            .font(.system(size: 34, weight: .medium))
+            .foregroundStyle(colors.textPrimary)
+        } else {
+            Text(title)
+                .font(.system(size: 34, weight: .medium))
+                .foregroundStyle(colors.textPrimary)
+        }
+    }
+
     private var headerText: some View {
         VStack(alignment: .leading, spacing: 0) {
                         HStack(spacing: 14) {
                             if let show = player.show {
-                                // A per-track artist (#1082) isn't the show's artist, so it isn't a link.
-                                if let trackArtist {
-                                    Text(trackArtist)
-                                        .font(.system(size: 34, weight: .medium))
-                                        .foregroundStyle(colors.textPrimary)
+                                if isExternalSourceQueueKey(player.queueKey) {
+                                    if let trackArtist {
+                                        Text(trackArtist)
+                                            .font(.system(size: 34, weight: .medium))
+                                            .foregroundStyle(colors.textPrimary)
+                                    }
+                                    externalSourceTitleLink(show.artist.name)
                                 } else {
-                                    EntityLink.artist(show.artist, id: AXIdentifiers.nowplayingLinkArtist, appModel: appModel)
+                                    // A per-track artist (#1082) isn't the show's artist, so it isn't a link.
+                                    if let trackArtist {
+                                        Text(trackArtist)
+                                            .font(.system(size: 34, weight: .medium))
+                                            .foregroundStyle(colors.textPrimary)
+                                    } else {
+                                        EntityLink.artist(show.artist, id: AXIdentifiers.nowplayingLinkArtist, appModel: appModel)
+                                            .font(.system(size: 34, weight: .medium))
+                                            .foregroundStyle(colors.textPrimary)
+                                    }
+                                    EntityLink.date(show, id: AXIdentifiers.nowplayingLinkDate, appModel: appModel)
                                         .font(.system(size: 34, weight: .medium))
                                         .foregroundStyle(colors.textPrimary)
                                 }
-                                EntityLink.date(show, id: AXIdentifiers.nowplayingLinkDate, appModel: appModel)
-                                    .font(.system(size: 34, weight: .medium))
-                                    .foregroundStyle(colors.textPrimary)
                             } else {
                                 Text(artistName)
                                     .font(.system(size: 34, weight: .medium))

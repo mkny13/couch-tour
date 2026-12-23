@@ -269,6 +269,28 @@ public func isExternalSourceQueueKey(_ key: String?) -> Bool {
     return kind == .archive || kind == .m3u
 }
 
+/// Resolves the `ExternalSourceRef` for an `archive:` or `m3u:` queue key (#1185).
+/// Archive keys carry their identifier directly; M3U keys carry a hash, so the URL comes
+/// from `externalSources`.
+@MainActor
+public func externalSourceRef(
+    forQueueKey queueKey: String?,
+    externalSources: ExternalSourcesStore
+) -> ExternalSourceRef? {
+    guard let queueKey, let parsed = parseQueueKey(queueKey) else { return nil }
+    switch parsed.kind {
+    case .archive:
+        return .archive(parsed.id)
+    case .m3u:
+        guard let record = externalSources.record(queueKey: queueKey), record.kind == "m3u" else {
+            return nil
+        }
+        return record.ref
+    default:
+        return nil
+    }
+}
+
 /// Whether `track` in an external-source view (`queueKey`) is the player's current track.
 /// Matches by `queueKey` and `position` (not `id`, since M3U entries can repeat a URL).
 public func isCurrentExternalTrack(
