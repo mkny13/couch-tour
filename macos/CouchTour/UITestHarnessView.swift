@@ -261,11 +261,11 @@ private enum UITestAudioFixture {
     static let nativeURL = "https://example.com/native.wav"
     static let externalURL = "https://example.com/fixture.wav"
 
-    static func makeCache() async -> AudioCache {
+    static func makeCache(for urls: [String] = [nativeURL, externalURL]) async -> AudioCache {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("couchtour-uitest-audio-\(UUID().uuidString)", isDirectory: true)
         let cache = AudioCache(directory: root.appendingPathComponent("cache", isDirectory: true))
-        let targets = [nativeURL, externalURL].enumerated().map { index, url in
+        let targets = urls.enumerated().map { index, url in
             AudioCacheTarget(url: URL(string: url)!, queueKey: "uitest", trackIndex: index)
         }
         await cache.prefetch(targets, downloader: SilentWavDownloader(directory: root))
@@ -565,10 +565,12 @@ private struct IdleSyncHarnessView: View {
 
     private func run() async {
         let tracks = ["Burlap Sack and Pumps", "Tweezer", "It Makes No Difference"].enumerated().map { i, title in
-            PlayableTrack(id: "idle-\(i)", title: title, durationMs: 300_000, url: "https://example.com/idle-\(i).mp3")
+            PlayableTrack(id: "idle-\(i)", title: title, durationMs: 300_000, url: "https://example.com/idle-\(i).wav")
         }
         let detail = ShowDetail(summary: ShowSummary(artist: artist, date: "1998-12-31"), tracks: tracks, queueKey: queueKey)
         player.remoteDetailResolver = { _ in detail }
+        // Loading the fake URLs races the check below: once one fails, the queue ends (#938).
+        player.audioCache = await UITestAudioFixture.makeCache(for: tracks.map(\.url))
         // The earlier sync point: paused on the first track.
         player.play(detail: detail, startIndex: 0, resumePositionMs: 1000, autoplay: false)
         player.applyRemoteProgressIfIdle(progress(queueKey: queueKey, index: 2, title: "It Makes No Difference"))
