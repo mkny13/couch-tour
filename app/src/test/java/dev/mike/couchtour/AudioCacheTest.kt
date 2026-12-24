@@ -104,7 +104,7 @@ class AudioCacheTest {
             "show:1999-12-31" to trackUrls("1999-12-31", 4, withFlac = true),
         )
 
-        val lossless = AudioCache.desiredEntries(rows, metadata, AudioQuality.LOSSLESS, nowMs)
+        val lossless = AudioCache.desiredEntries(rows, metadata, AudioQuality.LOSSLESS)
         assertEquals(3, lossless.size)
         assertEquals(listOf("show:1997-11-17", "show:1997-11-22", "show:1995-12-31"), lossless.map { it.queueKey })
 
@@ -121,7 +121,7 @@ class AudioCacheTest {
         assertEquals(null, lossless[2].nextUrl)
 
         // COMPRESSED setting uses MP3 even when FLAC is present
-        val compressed = AudioCache.desiredEntries(rows, metadata, AudioQuality.COMPRESSED, nowMs)
+        val compressed = AudioCache.desiredEntries(rows, metadata, AudioQuality.COMPRESSED)
         assertEquals(server.url("/1997-11-17/track-1.mp3").toString(), compressed[0].currentUrl)
         assertEquals(server.url("/1997-11-17/track-2.mp3").toString(), compressed[0].nextUrl)
     }

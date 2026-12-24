@@ -258,13 +258,18 @@ final class ListenQueueTests: XCTestCase {
         XCTAssertFalse(reopened.enqueue(makeListen(id: "a|1", at: 1)))
     }
 
-    func testQueueCapsAt5000DroppingOldest() {
-        let queue = ListenQueue(fileURL: queueURL())
-        for i in 0..<(ListenBrainzConstants.queueCap + 3) {
+    func testQueueCapsAtCapDroppingOldest() {
+        let cap = 5
+        let queue = ListenQueue(fileURL: queueURL(), cap: cap)
+        for i in 0..<(cap + 3) {
             XCTAssertTrue(queue.enqueue(makeListen(id: "x|\(i)", at: Int64(i))))
         }
-        XCTAssertEqual(ListenBrainzConstants.queueCap, queue.count)
+        XCTAssertEqual(cap, queue.count)
         XCTAssertEqual("x|3", queue.peekBatch(max: 1).first?.id)
+    }
+
+    func testDefaultQueueCapIs5000() {
+        XCTAssertEqual(5_000, ListenBrainzConstants.queueCap)
     }
 }
 
