@@ -973,6 +973,11 @@ mac_run_entity_links() {
       smoke::result "mac" "$id" "FAIL" "$screen not present after clicking $link"
       return 0
     fi
+    if [[ "$screen" == "venue.screen" ]] && ! mac::wait_for_id "venue.list" "$TIMEOUT" "$DEEP" >/dev/null; then
+      mac_screenshot "$id"
+      smoke::result "mac" "$id" "FAIL" "venue page lists no shows"
+      return 0
+    fi
   done
   smoke::result "mac" "$id" "PASS" "player-bar artist, venue and date links opened artist.screen, venue.screen and show.detail"
 }

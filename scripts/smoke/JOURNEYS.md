@@ -36,7 +36,7 @@ All smoke test scripts and runners adhere to the following exit-code convention:
 | `search-result-sections` | mac, android | none | artists/shows/tracks sections render for a query that has all three |
 | `live-data-not-mockup` | mac, android | signed-in | a known current artist resolves to a real phish.in show — the #345 mockup-favorites regression guard |
 | `playback-reaches-playing` | android | none | starts playback and media session reaches PLAYING (state=3) |
-| `entity-links` | mac, android | none | with playback started, the player bar's (mac) / Now Playing's (android) artist, date and venue links open the artist, show and venue screens |
+| `entity-links` | mac, android | none | with playback started, the player bar's (mac) / Now Playing's (android) artist, date and venue links open the artist, show and venue screens (with at least one listed show) |
 | `open-url-plays-external` | mac, android | none | Library → Open URL with the archive.org fixture lists its tracks and Play starts one |
 | `track-like-external` | mac, android | none | liking an M3U fixture track in the player adds its Library row; unliking removes it (#960) |
 | `now-playing-restored-after-relaunch` | mac | none | after a relaunch the player rail still has the last track (#961) |
@@ -218,7 +218,7 @@ round trip: an action on one client (`--sync-step <action>`), then an assertion 
 - **platforms**: `mac, android`
 - **fixture**: `none`
 - **steps**: Android: start playback as in `playback-reaches-playing`, open Now Playing from the mini player (`miniplayer.row`), then tap `nowplaying.link.artist`, go back, tap `nowplaying.link.date`, go back, tap `nowplaying.link.venue`. macOS: open the first Next Tour Stop show, press `show.play` (`show.play.resume` when the show is in progress), then click `playerbar.link.artist`, `playerbar.link.venue` and `playerbar.link.date` in turn (the player bar stays on screen, so no Back is needed).
-- **pass condition**: The artist link opens `artist.screen`, the date link opens a show screen (Android: `show.link.artist` present; macOS: `show.detail`), and the venue link opens `venue.screen`; each is asserted by identifier after the click/tap (#910, #909).
+- **pass condition**: The artist link opens `artist.screen`, the date link opens a show screen (Android: `show.link.artist` present; macOS: `show.detail`), and the venue link opens `venue.screen` with at least one listed show (macOS: `venue.list`; Android: at least one `venue.row.*`); each is asserted by identifier after the click/tap (#910, #909).
 
 ### `open-url-plays-external`
 

@@ -96,5 +96,55 @@ play "playback with no show row on Home" PASS "" "artist.period.row.2025"
 play "playback when the tour stop has nothing to play" PASS "home.section.next-tour-stops.row.x" "artist.period.row.2025"
 play "playback fails when no show is reachable" FAIL "" ""
 
+# --- mac entity-links: fails when venue.list never appears on the venue page.
+load run-mac.sh mac_run_entity_links
+mac::close_auxiliary_windows() { :; }
+mac::click() { :; }
+mac::click_retry() { :; }
+mac::ax_query() {
+  case "$1" in
+    playerbar.link.venue) echo "playerbar.link.venue" ;;
+  esac
+}
+mac::wait_for_id() {
+  [[ "$1" != "$MISSING" ]] || return 1
+  echo "$1"
+}
+MISSING="" RESULT=""
+mac_run_entity_links
+[[ "$RESULT" == "mac|PASS|"* ]] && ok "mac entity-links passes when venue.list appears" || bad "mac entity-links pass: $RESULT"
+MISSING="venue.list" RESULT=""
+mac_run_entity_links
+[[ "$RESULT" == "mac|FAIL|"*"venue page lists no shows"* ]] && ok "mac entity-links fails on empty venue page" || bad "mac entity-links empty venue: $RESULT"
+
+# --- android entity-links: fails when no venue.row. appears on the venue page.
+load run-android.sh android_run_entity_links
+adb_cmd() { :; }
+android::dump() { :; }
+android::count() {
+  case "$1" in
+    Resume|Play) echo 0 ;;
+    *) local t n=0; for t in $SCREEN; do [[ "$t" == "$1"* ]] && n=$((n + 1)); done; echo "$n" ;;
+  esac
+}
+android::wait_for_tag() { [[ "$(android::count "$1")" -gt 0 ]]; }
+android_parse() { printf 'app:id/home.section.in-progress.row.phish-2026-10-02\tx\n'; }
+android::tap() {
+  case "$1" in
+    nav.home|home.section.in-progress.row.*) : ;;
+    miniplayer.row) SCREEN="nowplaying.link.artist nowplaying.link.date nowplaying.link.venue" ;;
+    nowplaying.link.artist) SCREEN="artist.screen" ;;
+    nowplaying.link.date) SCREEN="show.link.artist" ;;
+    nowplaying.link.venue) SCREEN="$VENUE_SCREEN" ;;
+    *) return 1 ;;
+  esac
+}
+VENUE_SCREEN="venue.screen venue.row.2026-10-02" RESULT=""
+android_run_entity_links
+[[ "$RESULT" == "android|PASS|"* ]] && ok "android entity-links passes when venue.row. appears" || bad "android entity-links pass: $RESULT"
+VENUE_SCREEN="venue.screen" RESULT=""
+android_run_entity_links
+[[ "$RESULT" == "android|FAIL|"*"venue page lists no shows"* ]] && ok "android entity-links fails on empty venue page" || bad "android entity-links empty venue: $RESULT"
+
 if [[ $failures -gt 0 ]]; then echo "$failures failure(s)"; exit 1; fi
 echo "all journey route checks passed"

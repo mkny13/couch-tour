@@ -180,6 +180,8 @@ class CatalogServers(
         resetCaches()
     }
 
+    fun takePhishInRequest(): RecordedRequest = phishInServer.takeRequest()
+
     fun shutdown() {
         phishInServer.shutdown()
         relistenServer.shutdown()

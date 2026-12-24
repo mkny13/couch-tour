@@ -90,6 +90,7 @@ data class PhishVenueListItem(
     val slug: String,
     val name: String? = null,
     val location: String? = null,
+    @SerialName("other_names") val otherNames: List<String>? = null,
 )
 
 @Serializable

@@ -337,11 +337,26 @@ public struct PhishInVenue: Decodable, Equatable {
     public let slug: String
     public let name: String
     public let location: String?
+    public let otherNames: [String]
 
-    public init(slug: String, name: String, location: String? = nil) {
+    enum CodingKeys: String, CodingKey {
+        case slug, name, location
+        case otherNames = "other_names"
+    }
+
+    public init(slug: String, name: String, location: String? = nil, otherNames: [String] = []) {
         self.slug = slug
         self.name = name
         self.location = location
+        self.otherNames = otherNames
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        slug = try c.decode(String.self, forKey: .slug)
+        name = try c.decode(String.self, forKey: .name)
+        location = try c.decodeIfPresent(String.self, forKey: .location)
+        otherNames = try c.decodeIfPresent([String].self, forKey: .otherNames) ?? []
     }
 }
 

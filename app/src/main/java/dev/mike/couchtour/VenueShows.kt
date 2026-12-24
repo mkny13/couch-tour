@@ -42,9 +42,13 @@ internal fun <T> pickVenueMatches(
     location: String?,
     nameOf: (T) -> String?,
     locationOf: (T) -> String?,
+    otherNamesOf: (T) -> List<String> = { emptyList() },
 ): List<T> {
     val target = normalizeVenueName(name)
-    val byName = entries.filter { nameOf(it)?.let(::normalizeVenueName) == target }
+    val byName = entries.filter { entry ->
+        nameOf(entry)?.let(::normalizeVenueName) == target ||
+            otherNamesOf(entry).any { normalizeVenueName(it) == target }
+    }
     if (location.isNullOrBlank()) return byName
     val wantLoc = normalizeVenueName(location)
     if (wantLoc.isEmpty()) return byName
@@ -81,8 +85,14 @@ internal fun venueArtists(
 
 private suspend fun showsAtVenue(artist: ArtistRef, name: String, location: String?): List<ShowSummary> =
     when (artist.backend) {
-        Backend.PHISHIN -> pickVenueMatches(PhishInApi.venues(), name, location, { it.name }, { it.location })
-            .flatMap { v -> PhishInApi.showsForVenue(v.slug).map { it.toShowSummary() } }
+        Backend.PHISHIN -> pickVenueMatches(
+            PhishInApi.venues(),
+            name,
+            location,
+            { it.name },
+            { it.location },
+            { it.otherNames.orEmpty() },
+        ).flatMap { v -> PhishInApi.showsForVenue(v.slug).map { it.toShowSummary() } }
         Backend.RELISTEN -> pickVenueMatches(RelistenApi.venues(artist.id), name, location, { it.name }, { it.location })
             .flatMap { v -> RelistenApi.venue(artist.id, v.uuid).toShowSummaries(artist) }
         Backend.YOUTUBE -> emptyList()

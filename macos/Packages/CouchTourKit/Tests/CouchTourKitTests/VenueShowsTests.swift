@@ -88,6 +88,25 @@ final class VenueShowsTests: XCTestCase {
         XCTAssertEqual("msg", server.takeRequest()?.queryValue("venue_slug"))
     }
 
+    func testPhishInVenueMatchedThroughOtherNames() async {
+        server.enqueue(#"{"venues":[{"slug":"boardwalk-hall","name":"Boardwalk Hall","other_names":["Jim Whelan Boardwalk Hall"],"location":"Atlantic City, NJ"}]}"#, forPathContaining: "/venues")
+        server.enqueue(#"{"shows":[{"date":"2026-10-02","venue_name":"Jim Whelan Boardwalk Hall"}]}"#, forPathContaining: "/shows")
+        let result = await VenueShows.load(venue: VenueRef(name: "Jim Whelan Boardwalk Hall", location: "Atlantic City, NJ"), artists: [PHISH])
+        XCTAssertEqual(["2026-10-02"], result.shows.map(\.date))
+        _ = server.takeRequest()
+        XCTAssertEqual("boardwalk-hall", server.takeRequest()?.queryValue("venue_slug"))
+    }
+
+    func testPhishInVenueLocationTieBetweenMainNameAndOtherName() async {
+        server.enqueue(#"{"venues":[{"slug":"great-western-forum","name":"Great Western Forum","other_names":["The Forum"],"location":"Inglewood, CA"},{"slug":"the-forum","name":"The Forum","other_names":[],"location":"Nüremberg, Germany"}]}"#, forPathContaining: "/venues")
+        server.enqueue(#"{"shows":[{"date":"2014-10-25","venue_name":"The Forum"}]}"#, forPathContaining: "/shows")
+        let result = await VenueShows.load(venue: VenueRef(name: "The Forum", location: "Inglewood, CA"), artists: [PHISH])
+        XCTAssertEqual(["2014-10-25"], result.shows.map(\.date))
+        XCTAssertEqual(2, server.requestCount)
+        _ = server.takeRequest()
+        XCTAssertEqual("great-western-forum", server.takeRequest()?.queryValue("venue_slug"))
+    }
+
     func testNoFavoritesSearchesOnlyTheOriginArtist() {
         XCTAssertEqual([goose], venueSearchArtists(origin: goose, favoriteKeys: [], allArtists: [goose, moe]))
     }

@@ -94,7 +94,10 @@ public enum VenueShows {
             return out
         case .phishin:
             let matches = narrow(
-                try await PhishInAPI.venues().filter { normalizeVenueName($0.name) == target },
+                try await PhishInAPI.venues().filter { v in
+                    normalizeVenueName(v.name) == target ||
+                        v.otherNames.contains { normalizeVenueName($0) == target }
+                },
                 location: venue.location, locationOf: { $0.location })
             var out: [ShowSummary] = []
             for match in matches {
