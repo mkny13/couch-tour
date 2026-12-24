@@ -189,7 +189,7 @@ And the macOS app-target unit tests (`CouchTourTests`, 14 tests) and determinist
 cd macos && xcodegen generate && xcodebuild -project CouchTour.xcodeproj -scheme CouchTour -destination 'platform=macOS' test -only-testing:CouchTourTests -only-testing:CouchTourUITests
 ```
 
-92 sync backend tests, run against real Miniflare D1 rather than a mock:
+98 sync backend tests, run against real Miniflare D1 rather than a mock:
 
 ```bash
 cd sync && npm test

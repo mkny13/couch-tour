@@ -540,29 +540,35 @@ describe("F2: cursor arithmetic under a concurrent push", () => {
   });
 });
 
-describe("F3: negative numeric fields are rejected", () => {
-  test("negative trackIndex is a 400", async () => {
+describe("F3: invalid numeric fields are skipped", () => {
+  test("negative trackIndex is skipped with key in skippedKeys", async () => {
     const { tokenA } = await pairTwoDevices();
-    const response = await sync(tokenA, 0, [change({ trackIndex: -1 })]);
-    expect(response.status).toBe(400);
-    const body = (await response.json()) as { error: string };
-    expect(body.error).toContain("changes[0].trackIndex");
+    const row = change({ trackIndex: -1 });
+    const response = await sync(tokenA, 0, [row]);
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { changes: unknown[]; skippedKeys?: string[] };
+    expect(body.changes).toEqual([]);
+    expect(body.skippedKeys).toEqual([row.queueKey]);
   });
 
-  test("negative positionMs is a 400", async () => {
+  test("negative positionMs is skipped with key in skippedKeys", async () => {
     const { tokenA } = await pairTwoDevices();
-    const response = await sync(tokenA, 0, [change({ positionMs: -1 })]);
-    expect(response.status).toBe(400);
-    const body = (await response.json()) as { error: string };
-    expect(body.error).toContain("changes[0].positionMs");
+    const row = change({ positionMs: -1 });
+    const response = await sync(tokenA, 0, [row]);
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { changes: unknown[]; skippedKeys?: string[] };
+    expect(body.changes).toEqual([]);
+    expect(body.skippedKeys).toEqual([row.queueKey]);
   });
 
-  test("negative deletedAt is a 400", async () => {
+  test("negative deletedAt is skipped with key in skippedKeys", async () => {
     const { tokenA } = await pairTwoDevices();
-    const response = await sync(tokenA, 0, [change({ deletedAt: -1 })]);
-    expect(response.status).toBe(400);
-    const body = (await response.json()) as { error: string };
-    expect(body.error).toContain("changes[0].deletedAt");
+    const row = change({ deletedAt: -1 });
+    const response = await sync(tokenA, 0, [row]);
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { changes: unknown[]; skippedKeys?: string[] };
+    expect(body.changes).toEqual([]);
+    expect(body.skippedKeys).toEqual([row.queueKey]);
   });
 });
 
@@ -751,36 +757,41 @@ describe("security audit #804: route authorization, isolation, and favorite arti
     expect(body.error).toContain("favoriteArtistChanges must be an array when present");
   });
 
-  test("/sync rejects an over-long artistKey with 400", async () => {
+  test("/sync skips an over-long artistKey and returns it in skippedKeys", async () => {
     const { tokenA } = await pairTwoDevices();
-    const res = await sync(tokenA, 0, [], [{ artistKey: "x".repeat(513), updatedAt: 1000 }]);
-    expect(res.status).toBe(400);
-    const body = (await res.json()) as { error: string };
-    expect(body.error).toContain("favoriteArtistChanges[0].artistKey exceeds 512 characters");
+    const longKey = "x".repeat(513);
+    const res = await sync(tokenA, 0, [], [{ artistKey: longKey, updatedAt: 1000 }]);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { favoriteArtistChanges: unknown[]; skippedKeys?: string[] };
+    expect(body.favoriteArtistChanges).toEqual([]);
+    expect(body.skippedKeys).toEqual([longKey]);
   });
 
-  test("/sync rejects an empty artistKey with 400", async () => {
+  test("/sync skips an empty artistKey and returns fallback key in skippedKeys", async () => {
     const { tokenA } = await pairTwoDevices();
     const res = await sync(tokenA, 0, [], [{ artistKey: "", updatedAt: 1000 }]);
-    expect(res.status).toBe(400);
-    const body = (await res.json()) as { error: string };
-    expect(body.error).toContain("favoriteArtistChanges[0].artistKey must not be empty");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { favoriteArtistChanges: unknown[]; skippedKeys?: string[] };
+    expect(body.favoriteArtistChanges).toEqual([]);
+    expect(body.skippedKeys).toEqual(["favorite_artists[0]"]);
   });
 
-  test("/sync rejects negative deletedAt in favoriteArtistChanges with 400", async () => {
+  test("/sync skips negative deletedAt in favoriteArtistChanges and returns key in skippedKeys", async () => {
     const { tokenA } = await pairTwoDevices();
     const res = await sync(tokenA, 0, [], [{ artistKey: "phish", updatedAt: 1000, deletedAt: -1 }]);
-    expect(res.status).toBe(400);
-    const body = (await res.json()) as { error: string };
-    expect(body.error).toContain("favoriteArtistChanges[0].deletedAt must not be negative");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { favoriteArtistChanges: unknown[]; skippedKeys?: string[] };
+    expect(body.favoriteArtistChanges).toEqual([]);
+    expect(body.skippedKeys).toEqual(["phish"]);
   });
 
-  test("/sync rejects non-integer updatedAt in favoriteArtistChanges with 400", async () => {
+  test("/sync skips non-integer updatedAt in favoriteArtistChanges and returns key in skippedKeys", async () => {
     const { tokenA } = await pairTwoDevices();
     const res = await sync(tokenA, 0, [], [{ artistKey: "phish", updatedAt: "invalid" as never }]);
-    expect(res.status).toBe(400);
-    const body = (await res.json()) as { error: string };
-    expect(body.error).toContain("favoriteArtistChanges[0].updatedAt must be an integer");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { favoriteArtistChanges: unknown[]; skippedKeys?: string[] };
+    expect(body.favoriteArtistChanges).toEqual([]);
+    expect(body.skippedKeys).toEqual(["phish"]);
   });
 
   test("GET /devices returns 401 when unauthenticated", async () => {
@@ -1077,20 +1088,22 @@ describe("favorite shows (#915)", () => {
     expect(showAware.favoriteShowChanges).toEqual([showChange()]);
   });
 
-  test("validation rejects bad input with 400 and field-named errors", async () => {
+  test("validation skips bad individual rows with skippedKeys and rejects whole-request violations with 400/413", async () => {
     const { tokenA } = await pairTwoDevices();
     const cases: [Record<string, unknown>, string][] = [
-      [showChange({ date: "2026-1-21", showKey: "billy-strings/2026-1-21" }), "favoriteShowChanges[0].date"],
-      [showChange({ showKey: "phish/2026-11-21" }), "favoriteShowChanges[0].showKey"],
-      [showChange({ showKey: "" }), "favoriteShowChanges[0].showKey"],
-      [showChange({ artistKey: "", showKey: "/2026-11-21" }), "favoriteShowChanges[0].artistKey"],
-      [showChange({ updatedAt: 1.5 }), "favoriteShowChanges[0].updatedAt"],
-      [showChange({ venue: 5 }), "favoriteShowChanges[0].venue"],
+      [showChange({ date: "2026-1-21", showKey: "billy-strings/2026-1-21" }), "billy-strings/2026-1-21"],
+      [showChange({ showKey: "phish/2026-11-21" }), "phish/2026-11-21"],
+      [showChange({ showKey: "" }), "favorite_shows[0]"],
+      [showChange({ artistKey: "", showKey: "/2026-11-21" }), "/2026-11-21"],
+      [showChange({ updatedAt: 1.5 }), "billy-strings/2026-11-21"],
+      [showChange({ venue: 5 }), "billy-strings/2026-11-21"],
     ];
-    for (const [bad, expected] of cases) {
+    for (const [bad, expectedKey] of cases) {
       const res = await syncShows(tokenA, 0, [bad]);
-      expect(res.status, expected).toBe(400);
-      expect(((await res.json()) as { error: string }).error).toContain(expected);
+      expect(res.status, expectedKey).toBe(200);
+      const body = (await res.json()) as { favoriteShowChanges: unknown[]; skippedKeys?: string[] };
+      expect(body.favoriteShowChanges).toEqual([]);
+      expect(body.skippedKeys).toEqual([expectedKey]);
     }
     const nonArray = await call(
       req("/sync", {
@@ -1432,27 +1445,30 @@ describe("liked tracks (#972)", () => {
     expect(awareBody.likedTrackChanges).toEqual([likedTrackChange()]);
   });
 
-  test("validation rejects backend/prefix mismatches and malformed fields with 400/413", async () => {
+  test("validation skips backend/prefix mismatches and malformed rows with skippedKeys, and rejects whole-request violations with 400/413", async () => {
     const { tokenA } = await pairTwoDevices();
+    const longTrackKey = "x".repeat(601);
     const cases: [Record<string, unknown>, string][] = [
-      [likedTrackChange({ backend: "archive", trackKey: "relisten-uuid" }), "likedTrackChanges[0].trackKey"],
-      [likedTrackChange({ backend: "relisten", trackKey: "archive:id/file.mp3" }), "likedTrackChanges[0].trackKey"],
-      [likedTrackChange({ backend: "m3u", trackKey: "relisten-uuid" }), "likedTrackChanges[0].trackKey"],
-      [likedTrackChange({ backend: "relisten", trackKey: "m3u:abc/0" }), "likedTrackChanges[0].trackKey"],
-      [likedTrackChange({ backend: "archive", trackKey: "m3u:abc/0" }), "likedTrackChanges[0].trackKey"],
-      [likedTrackChange({ backend: "m3u", trackKey: "archive:id/file.mp3" }), "likedTrackChanges[0].trackKey"],
-      [likedTrackChange({ backend: "phishin" }), "likedTrackChanges[0].backend"],
-      [likedTrackChange({ trackKey: "" }), "likedTrackChanges[0].trackKey"],
-      [likedTrackChange({ trackKey: "x".repeat(601) }), "likedTrackChanges[0].trackKey"],
-      [likedTrackChange({ streamUrl: `https://example.com/${"a".repeat(2000)}` }), "likedTrackChanges[0].streamUrl"],
-      [likedTrackChange({ durationMs: -1 }), "likedTrackChanges[0].durationMs"],
-      [likedTrackChange({ likedAt: 1.5 }), "likedTrackChanges[0].likedAt"],
-      [likedTrackChange({ updatedAt: -5 }), "likedTrackChanges[0].updatedAt"],
+      [likedTrackChange({ backend: "archive", trackKey: "relisten-uuid" }), "relisten-uuid"],
+      [likedTrackChange({ backend: "relisten", trackKey: "archive:id/file.mp3" }), "archive:id/file.mp3"],
+      [likedTrackChange({ backend: "m3u", trackKey: "relisten-uuid" }), "relisten-uuid"],
+      [likedTrackChange({ backend: "relisten", trackKey: "m3u:abc/0" }), "m3u:abc/0"],
+      [likedTrackChange({ backend: "archive", trackKey: "m3u:abc/0" }), "m3u:abc/0"],
+      [likedTrackChange({ backend: "m3u", trackKey: "archive:id/file.mp3" }), "archive:id/file.mp3"],
+      [likedTrackChange({ backend: "phishin" }), String(likedTrackChange().trackKey)],
+      [likedTrackChange({ trackKey: "" }), "liked_tracks[0]"],
+      [likedTrackChange({ trackKey: longTrackKey }), longTrackKey],
+      [likedTrackChange({ streamUrl: `https://example.com/${"a".repeat(2000)}` }), String(likedTrackChange().trackKey)],
+      [likedTrackChange({ durationMs: -1 }), String(likedTrackChange().trackKey)],
+      [likedTrackChange({ likedAt: 1.5 }), String(likedTrackChange().trackKey)],
+      [likedTrackChange({ updatedAt: -5 }), String(likedTrackChange().trackKey)],
     ];
-    for (const [bad, expected] of cases) {
+    for (const [bad, expectedKey] of cases) {
       const res = await syncLikedTracks(tokenA, 0, [bad]);
-      expect(res.status, expected).toBe(400);
-      expect(((await res.json()) as { error: string }).error).toContain(expected);
+      expect(res.status, expectedKey).toBe(200);
+      const body = (await res.json()) as { likedTrackChanges: unknown[]; skippedKeys?: string[] };
+      expect(body.likedTrackChanges).toEqual([]);
+      expect(body.skippedKeys).toEqual([expectedKey]);
     }
 
     const nonArray = await call(
@@ -1846,25 +1862,28 @@ describe("external sources (#1085)", () => {
     expect(awareBody.externalSourceChanges).toEqual([externalSourceChange()]);
   });
 
-  test("validation rejects kind/prefix mismatches and malformed fields with 400/413", async () => {
+  test("validation skips kind/prefix mismatches and malformed rows with skippedKeys, and rejects whole-request violations with 400/413", async () => {
     const { tokenA } = await pairTwoDevices();
+    const longQueueKey = `m3u:${"x".repeat(510)}`;
     const cases: [Record<string, unknown>, string][] = [
-      [externalSourceChange({ kind: "archive" }), "externalSourceChanges[0].queueKey"],
-      [externalSourceChange({ kind: "m3u", queueKey: "archive:id" }), "externalSourceChanges[0].queueKey"],
-      [externalSourceChange({ kind: "relisten" }), "externalSourceChanges[0].kind"],
-      [externalSourceChange({ queueKey: "" }), "externalSourceChanges[0].queueKey"],
-      [externalSourceChange({ queueKey: `m3u:${"x".repeat(510)}` }), "externalSourceChanges[0].queueKey"],
-      [externalSourceChange({ value: "" }), "externalSourceChanges[0].value"],
-      [externalSourceChange({ value: `https://example.com/${"a".repeat(2000)}` }), "externalSourceChanges[0].value"],
-      [externalSourceChange({ saved: 1 }), "externalSourceChanges[0].saved"],
-      [externalSourceChange({ addedAt: -1 }), "externalSourceChanges[0].addedAt"],
-      [externalSourceChange({ addedAt: 1.5 }), "externalSourceChanges[0].addedAt"],
-      [externalSourceChange({ updatedAt: -5 }), "externalSourceChanges[0].updatedAt"],
+      [externalSourceChange({ kind: "archive" }), String(externalSourceChange().queueKey)],
+      [externalSourceChange({ kind: "m3u", queueKey: "archive:id" }), "archive:id"],
+      [externalSourceChange({ kind: "relisten" }), String(externalSourceChange().queueKey)],
+      [externalSourceChange({ queueKey: "" }), "external_sources[0]"],
+      [externalSourceChange({ queueKey: longQueueKey }), longQueueKey],
+      [externalSourceChange({ value: "" }), String(externalSourceChange().queueKey)],
+      [externalSourceChange({ value: `https://example.com/${"a".repeat(2000)}` }), String(externalSourceChange().queueKey)],
+      [externalSourceChange({ saved: 1 }), String(externalSourceChange().queueKey)],
+      [externalSourceChange({ addedAt: -1 }), String(externalSourceChange().queueKey)],
+      [externalSourceChange({ addedAt: 1.5 }), String(externalSourceChange().queueKey)],
+      [externalSourceChange({ updatedAt: -5 }), String(externalSourceChange().queueKey)],
     ];
-    for (const [bad, expected] of cases) {
+    for (const [bad, expectedKey] of cases) {
       const res = await syncExternalSources(tokenA, 0, [bad]);
-      expect(res.status, expected).toBe(400);
-      expect(((await res.json()) as { error: string }).error).toContain(expected);
+      expect(res.status, expectedKey).toBe(200);
+      const body = (await res.json()) as { externalSourceChanges: unknown[]; skippedKeys?: string[] };
+      expect(body.externalSourceChanges).toEqual([]);
+      expect(body.skippedKeys).toEqual([expectedKey]);
     }
 
     const nonArray = await call(
@@ -2067,5 +2086,115 @@ describe("a pull during another device's push (#1160)", () => {
       expect(seen, `pull before database call ${at}`).toContain("show:A");
     }
     expect(trips).toBeGreaterThan(3);
+  });
+});
+
+describe("per-row validation skips invalid rows and returns skippedKeys (#1174)", () => {
+  test("omits skippedKeys when all pushed rows are valid", async () => {
+    const { tokenA } = await pairTwoDevices();
+    const res = await sync(tokenA, 0, [change({ queueKey: "valid-1" })]);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect("skippedKeys" in body).toBe(false);
+  });
+
+  test("progress: pushes one valid and one over-long row, stores valid and returns skippedKeys", async () => {
+    const { tokenA, tokenB } = await pairTwoDevices();
+    const valid = change({ queueKey: "valid-progress" });
+    const overLong = change({ queueKey: "bad-progress", title: "t".repeat(1025) });
+    const res = await sync(tokenA, 0, [valid, overLong]);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { changes: { queueKey: string }[]; skippedKeys?: string[] };
+    expect(body.changes.map((c) => c.queueKey)).toEqual(["valid-progress"]);
+    expect(body.skippedKeys).toEqual(["bad-progress"]);
+
+    const pullB = await sync(tokenB, 0, []);
+    const pullBody = (await pullB.json()) as { changes: { queueKey: string }[] };
+    expect(pullBody.changes.map((c) => c.queueKey)).toEqual(["valid-progress"]);
+  });
+
+  test("favorite_artists: pushes one valid and one over-long row, stores valid and returns skippedKeys", async () => {
+    const { tokenA, tokenB } = await pairTwoDevices();
+    const overLongKey = "a".repeat(513);
+    const res = await sync(tokenA, 0, [], [
+      { artistKey: "phish", updatedAt: 1000 },
+      { artistKey: overLongKey, updatedAt: 1000 },
+    ]);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      favoriteArtistChanges: { artistKey: string }[];
+      skippedKeys?: string[];
+    };
+    expect(body.favoriteArtistChanges.map((f) => f.artistKey)).toEqual(["phish"]);
+    expect(body.skippedKeys).toEqual([overLongKey]);
+
+    const pullB = await sync(tokenB, 0, [], []);
+    const pullBody = (await pullB.json()) as { favoriteArtistChanges: { artistKey: string }[] };
+    expect(pullBody.favoriteArtistChanges.map((f) => f.artistKey)).toEqual(["phish"]);
+  });
+
+  test("favorite_shows: pushes one valid and one over-long row, stores valid and returns skippedKeys", async () => {
+    const { tokenA, tokenB } = await pairTwoDevices();
+    const valid = showChange({ artistKey: "phish", date: "2026-11-21", showKey: "phish/2026-11-21" });
+    const overLong = showChange({
+      artistKey: "billy-strings",
+      date: "2026-11-22",
+      showKey: "billy-strings/2026-11-22",
+      venue: "v".repeat(1025),
+    });
+    const res = await syncShows(tokenA, 0, [valid, overLong]);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      favoriteShowChanges: { showKey: string }[];
+      skippedKeys?: string[];
+    };
+    expect(body.favoriteShowChanges.map((s) => s.showKey)).toEqual(["phish/2026-11-21"]);
+    expect(body.skippedKeys).toEqual(["billy-strings/2026-11-22"]);
+
+    const pullB = await syncShows(tokenB, 0, []);
+    const pullBody = (await pullB.json()) as { favoriteShowChanges: { showKey: string }[] };
+    expect(pullBody.favoriteShowChanges.map((s) => s.showKey)).toEqual(["phish/2026-11-21"]);
+  });
+
+  test("liked_tracks: pushes one valid and one over-long row, stores valid and returns skippedKeys", async () => {
+    const { tokenA, tokenB } = await pairTwoDevices();
+    const valid = likedTrackChange({ trackKey: "relisten-valid" });
+    const overLong = likedTrackChange({
+      trackKey: "relisten-overlong",
+      streamUrl: `https://example.com/${"a".repeat(2000)}`,
+    });
+    const res = await syncLikedTracks(tokenA, 0, [valid, overLong]);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      likedTrackChanges: { trackKey: string }[];
+      skippedKeys?: string[];
+    };
+    expect(body.likedTrackChanges.map((t) => t.trackKey)).toEqual(["relisten-valid"]);
+    expect(body.skippedKeys).toEqual(["relisten-overlong"]);
+
+    const pullB = await syncLikedTracks(tokenB, 0, []);
+    const pullBody = (await pullB.json()) as { likedTrackChanges: { trackKey: string }[] };
+    expect(pullBody.likedTrackChanges.map((t) => t.trackKey)).toEqual(["relisten-valid"]);
+  });
+
+  test("external_sources: pushes one valid and one over-long row, stores valid and returns skippedKeys", async () => {
+    const { tokenA, tokenB } = await pairTwoDevices();
+    const valid = externalSourceChange({ queueKey: "m3u:valid-id" });
+    const overLong = externalSourceChange({
+      queueKey: "m3u:overlong-id",
+      value: `https://example.com/playlist.m3u?sig=${"a".repeat(2000)}`,
+    });
+    const res = await syncExternalSources(tokenA, 0, [valid, overLong]);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      externalSourceChanges: { queueKey: string }[];
+      skippedKeys?: string[];
+    };
+    expect(body.externalSourceChanges.map((e) => e.queueKey)).toEqual(["m3u:valid-id"]);
+    expect(body.skippedKeys).toEqual(["m3u:overlong-id"]);
+
+    const pullB = await syncExternalSources(tokenB, 0, []);
+    const pullBody = (await pullB.json()) as { externalSourceChanges: { queueKey: string }[] };
+    expect(pullBody.externalSourceChanges.map((e) => e.queueKey)).toEqual(["m3u:valid-id"]);
   });
 });

@@ -461,7 +461,36 @@ function parseExternalSourceFields(value: unknown, index: number): ExternalSourc
 }
 
 /**
- * Validates the /sync request body into `{ since, incoming }`, or returns the 4xx Response to send.
+ * Validates one array of incoming changes, skipping rows that fail `ValidationError` and
+ * recording their key (or `<table>[<index>]` when the key is missing, empty, or not a string)
+ * into `skippedKeys`.
+ */
+function parseRows<T>(
+  rows: unknown[],
+  table: string,
+  keyField: string,
+  parse: (value: unknown, index: number) => T,
+  skippedKeys: string[]
+): T[] {
+  const valid: T[] = [];
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    try {
+      valid.push(parse(row, i));
+    } catch (e) {
+      if (!(e instanceof ValidationError)) throw e;
+      const rawKey =
+        typeof row === "object" && row !== null && !Array.isArray(row)
+          ? (row as Record<string, unknown>)[keyField]
+          : undefined;
+      skippedKeys.push(typeof rawKey === "string" && rawKey.length > 0 ? rawKey : `${table}[${i}]`);
+    }
+  }
+  return valid;
+}
+
+/**
+ * Validates the /sync request body into `{ since, incoming, ... }`, or returns the 4xx Response to send.
  * Content-Length is only a hint (absent on chunked uploads), so `readJson` enforces the byte cap on
  * what actually arrives; MAX_CHANGES_PER_SYNC is what bounds the D1 work either way.
  */
@@ -479,6 +508,7 @@ async function parseSyncRequest(
       likedTracksAware: boolean;
       incomingExternalSources: ExternalSourceFields[];
       externalSourcesAware: boolean;
+      skippedKeys: string[];
     }
   | Response
 > {
@@ -534,21 +564,36 @@ async function parseSyncRequest(
     );
   }
 
-  let incoming: ProgressFields[];
-  let incomingShows: FavoriteShowFields[];
-  let incomingFavorites: FavoriteArtistFields[];
-  let incomingLikedTracks: LikedTrackFields[];
-  let incomingExternalSources: ExternalSourceFields[];
-  try {
-    incoming = body.changes.map(parseProgressFields);
-    incomingFavorites = (body.favoriteArtistChanges ?? []).map(parseFavoriteArtistFields);
-    incomingShows = (body.favoriteShowChanges ?? []).map(parseFavoriteShowFields);
-    incomingLikedTracks = (body.likedTrackChanges ?? []).map(parseLikedTrackFields);
-    incomingExternalSources = (body.externalSourceChanges ?? []).map(parseExternalSourceFields);
-  } catch (e) {
-    if (e instanceof ValidationError) return badRequest(e.message);
-    throw e;
-  }
+  const skippedKeys: string[] = [];
+  const incoming = parseRows(body.changes, "progress", "queueKey", parseProgressFields, skippedKeys);
+  const incomingFavorites = parseRows(
+    body.favoriteArtistChanges ?? [],
+    "favorite_artists",
+    "artistKey",
+    parseFavoriteArtistFields,
+    skippedKeys
+  );
+  const incomingShows = parseRows(
+    body.favoriteShowChanges ?? [],
+    "favorite_shows",
+    "showKey",
+    parseFavoriteShowFields,
+    skippedKeys
+  );
+  const incomingLikedTracks = parseRows(
+    body.likedTrackChanges ?? [],
+    "liked_tracks",
+    "trackKey",
+    parseLikedTrackFields,
+    skippedKeys
+  );
+  const incomingExternalSources = parseRows(
+    body.externalSourceChanges ?? [],
+    "external_sources",
+    "queueKey",
+    parseExternalSourceFields,
+    skippedKeys
+  );
   // Clients that know about favorites always send the field, even empty (Android encodes
   // defaults, Swift's synthesized Encodable does too); older clients never do.
   return {
@@ -563,6 +608,7 @@ async function parseSyncRequest(
     likedTracksAware: body.likedTrackChanges !== undefined,
     incomingExternalSources,
     externalSourcesAware: body.externalSourceChanges !== undefined,
+    skippedKeys,
   };
 }
 
@@ -621,6 +667,7 @@ async function handleSync(request: Request, env: Env): Promise<Response> {
     likedTracksAware,
     incomingExternalSources,
     externalSourcesAware,
+    skippedKeys,
   } = parsed;
 
   const now = Date.now();
@@ -702,6 +749,7 @@ async function handleSync(request: Request, env: Env): Promise<Response> {
       ...(externalSourcesAware
         ? { externalSourceChanges: externalSourceResults.map(toWireExternalSourceRow) }
         : {}),
+      ...(skippedKeys.length > 0 ? { skippedKeys } : {}),
     },
     200,
     responseHeaders
