@@ -1146,6 +1146,60 @@ final class SyncSessionTests: XCTestCase {
         XCTAssertEqual(450, pushedKeyCount(server.takeRequest()!.bodyString ?? ""))
         XCTAssertNil(server.takeRequest())
     }
+
+    func testResponseSkippedKeysDefaultsToEmptyAndDecodesWhenPresent() throws {
+        let withoutSkipped = try JSONDecoder().decode(SyncResponse.self, from: Data(#"{"seq":1,"changes":[]}"#.utf8))
+        XCTAssertEqual([], withoutSkipped.skippedKeys)
+
+        let withSkipped = try JSONDecoder().decode(SyncResponse.self, from: Data(#"{"seq":2,"changes":[],"skippedKeys":["m3u:bad","show:old"]}"#.utf8))
+        XCTAssertEqual(["m3u:bad", "show:old"], withSkipped.skippedKeys)
+    }
+
+    func testSkippedKeysInSyncResponseLogsWarningAdvancesWatermarksAndDoesNotResend() async throws {
+        let diagDir = FileManager.default.temporaryDirectory.appendingPathComponent("sync-skipped-\(UUID().uuidString)")
+        let log = DiagnosticsLog(directory: diagDir)
+        let previousLog = Diagnostics.log
+        Diagnostics.log = log
+        defer {
+            Diagnostics.log = previousLog
+            try? FileManager.default.removeItem(at: diagDir)
+        }
+
+        try await claim()
+        try store.put(PlaybackProgress(
+            queueKey: "m3u:bad", title: "Bad M3U", subtitle: "s", trackIndex: 0,
+            positionMs: 100, trackTitle: "Track", updatedAt: 5_000, finished: false,
+            dismissed: false, artist: "M3U"
+        ))
+        server.enqueue(#"{"seq":7,"changes":[],"skippedKeys":["m3u:bad"]}"#)
+
+        try await session.sync(store)
+        _ = server.takeRequest()
+
+        log.flush()
+        let logText = log.exportText()
+        XCTAssertTrue(logText.contains("sync.skipped"), "expected sync.skipped in log: \(logText)")
+        XCTAssertTrue(logText.contains("count=1"), "expected count=1 in log: \(logText)")
+        XCTAssertTrue(logText.contains("keys=m3u:bad"), "expected keys=m3u:bad in log: \(logText)")
+
+        let reloadedTokens = SyncTokenStore(keychain: InMemoryKeychain(), defaults: UserDefaults(suiteName: suiteName)!)
+        XCTAssertEqual(7, reloadedTokens.lastSeq)
+        XCTAssertEqual(5_000, reloadedTokens.lastPushWatermark)
+
+        // Subsequent sync pushes new local changes without re-sending the skipped row.
+        try store.put(PlaybackProgress(
+            queueKey: "show:1997-11-17", title: "Good Show", subtitle: "s", trackIndex: 0,
+            positionMs: 200, trackTitle: "Tweezer", updatedAt: 6_000, finished: false,
+            dismissed: false, artist: "Phish"
+        ))
+        server.enqueue(#"{"seq":8,"changes":[]}"#)
+
+        try await session.sync(store)
+        let secondBody = server.takeRequest()!.bodyString ?? ""
+        XCTAssertTrue(secondBody.contains(#""since":7"#), secondBody)
+        XCTAssertTrue(secondBody.contains(#""queueKey":"show:1997-11-17""#), secondBody)
+        XCTAssertFalse(secondBody.contains(#"m3u:bad"#), "skipped row should not be re-sent: \(secondBody)")
+    }
 }
 
 final class PeriodicSyncPolicyTests: XCTestCase {

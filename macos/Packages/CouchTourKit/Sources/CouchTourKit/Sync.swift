@@ -285,8 +285,10 @@ public struct SyncResponse: Decodable {
     public let likedTrackChanges: [SyncLikedTrackWire]
     /// Optional on the wire so responses from a Worker predating #1085 still decode.
     public let externalSourceChanges: [SyncExternalSourceWire]
+    /// Optional on the wire; present when the server skipped invalid or over-long rows.
+    public let skippedKeys: [String]
 
-    enum CodingKeys: String, CodingKey { case seq, changes, favoriteArtistChanges, favoriteShowChanges, likedTrackChanges, externalSourceChanges }
+    enum CodingKeys: String, CodingKey { case seq, changes, favoriteArtistChanges, favoriteShowChanges, likedTrackChanges, externalSourceChanges, skippedKeys }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -296,6 +298,7 @@ public struct SyncResponse: Decodable {
         favoriteShowChanges = try c.decodeIfPresent([SyncFavoriteShowWire].self, forKey: .favoriteShowChanges) ?? []
         likedTrackChanges = try c.decodeIfPresent([SyncLikedTrackWire].self, forKey: .likedTrackChanges) ?? []
         externalSourceChanges = try c.decodeIfPresent([SyncExternalSourceWire].self, forKey: .externalSourceChanges) ?? []
+        skippedKeys = try c.decodeIfPresent([String].self, forKey: .skippedKeys) ?? []
     }
 }
 
@@ -875,6 +878,12 @@ public final class SyncSession: ObservableObject {
         if let rotatedToken {
             store.tokenHost = SyncAPI.baseURL.host
             store.deviceToken = rotatedToken
+        }
+        if !response.skippedKeys.isEmpty {
+            Diagnostics.event(.warn, "sync.skipped", [
+                ("count", String(response.skippedKeys.count)),
+                ("keys", response.skippedKeys.joined(separator: ","))
+            ])
         }
 
         for change in response.changes { try progressStore.applyFromSync(change.toEntity()) }

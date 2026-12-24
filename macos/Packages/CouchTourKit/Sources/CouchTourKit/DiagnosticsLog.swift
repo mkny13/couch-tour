@@ -52,11 +52,11 @@ public final class DiagnosticsLog: @unchecked Sendable {
 
     // MARK: Redaction
 
-    /// True when a key's value must not be written. Bare `key`/`code` are allowed (too common to be
-    /// secrets); compounds like `syncKey` or `access_token` are not.
+    /// True when a key's value must not be written. Bare `key`/`keys`/`code` are allowed (too common
+    /// to be secrets); compounds like `syncKey` or `access_token` are not.
     static func isRedactedKey(_ key: String) -> Bool {
         let lower = key.lowercased()
-        if lower == "key" || lower == "code" { return false }
+        if lower == "key" || lower == "keys" || lower == "code" { return false }
         return words(in: key).contains { word in
             redactedKeywords.contains { kw in
                 word == kw || word == kw + "s" || (kw.count >= 4 && (word.hasPrefix(kw) || word.hasSuffix(kw)))
