@@ -1135,6 +1135,11 @@ android_run_entity_links() {
       smoke::result "android" "$id" "FAIL" "tapping nowplaying.link.${link%%:*} did not reach $expect"
       return 0
     fi
+    if [[ "$expect" == "venue.screen" ]] && ! android::wait_for_tag "venue.row." "$TIMEOUT"; then
+      android_screenshot "$id"
+      smoke::result "android" "$id" "FAIL" "venue page lists no shows"
+      return 0
+    fi
     adb_cmd shell input keyevent KEYCODE_BACK >/dev/null 2>&1 || true
     sleep 1
   done

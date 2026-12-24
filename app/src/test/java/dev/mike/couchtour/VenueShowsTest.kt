@@ -101,4 +101,34 @@ class VenueShowsTest {
         assertEquals(1, r.shows.size)
         assertTrue(r.failedArtists.isEmpty())
     }
+
+    @Test
+    fun `phish in venue matches through other_names`() = runBlocking {
+        val srv = servers(
+            phish = mapOf(
+                "/venues" to """{"venues":[{"slug":"boardwalk-hall","name":"Boardwalk Hall","other_names":["Jim Whelan Boardwalk Hall"],"location":"Atlantic City, NJ"}]}""",
+                "/shows" to """{"shows":[{"date":"2026-10-02","venue_name":"Jim Whelan Boardwalk Hall"}]}""",
+            ),
+        )
+        val r = loadVenueShows("Jim Whelan Boardwalk Hall", "Atlantic City, NJ", listOf(PHISH))
+        assertEquals(listOf("2026-10-02"), r.shows.map { it.date })
+        assertTrue(r.failedArtists.isEmpty())
+        assertEquals("/api/v2/venues", srv.takePhishInRequest().requestUrl?.encodedPath)
+        assertEquals("boardwalk-hall", srv.takePhishInRequest().requestUrl?.queryParameter("venue_slug"))
+    }
+
+    @Test
+    fun `phish in venue location tie between main name and other_names`() = runBlocking {
+        val srv = servers(
+            phish = mapOf(
+                "/venues" to """{"venues":[{"slug":"great-western-forum","name":"Great Western Forum","other_names":["The Forum"],"location":"Inglewood, CA"},{"slug":"the-forum","name":"The Forum","other_names":[],"location":"Nüremberg, Germany"}]}""",
+                "/shows" to """{"shows":[{"date":"2014-10-25","venue_name":"The Forum"}]}""",
+            ),
+        )
+        val r = loadVenueShows("The Forum", "Inglewood, CA", listOf(PHISH))
+        assertEquals(listOf("2014-10-25"), r.shows.map { it.date })
+        assertTrue(r.failedArtists.isEmpty())
+        assertEquals("/api/v2/venues", srv.takePhishInRequest().requestUrl?.encodedPath)
+        assertEquals("great-western-forum", srv.takePhishInRequest().requestUrl?.queryParameter("venue_slug"))
+    }
 }
