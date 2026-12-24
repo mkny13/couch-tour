@@ -863,6 +863,58 @@ class SyncSessionTest {
     }
 
     @Test
+    fun `sync logs skippedKeys, advances watermarks, and continues syncing later changes`() = runBlocking {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val diagDir = java.io.File(ctx.cacheDir, "diag-skipped-test-${System.nanoTime()}")
+        DiagnosticsLog.resetForTest()
+        DiagnosticsLog.initDirectory(diagDir, "test")
+        try {
+            claim()
+            ExternalSourcesStore.init(ctx)
+            ExternalSourcesStore.clearForTest()
+            ExternalSourcesStore.upsert(
+                ExternalSourceRef.M3u("https://x.test/bad.m3u"),
+                "Bad Mix",
+                now = 1_000L,
+            )
+            enqueue("""{"seq":2,"changes":[],"skippedKeys":["m3u:bad"]}""")
+
+            SyncSession.sync(db.progressDao())
+
+            val firstPush = server.takeRequest().body.readUtf8()
+            assertTrue(firstPush.contains("https://x.test/bad.m3u"))
+            assertNull(SyncSession.lastError.value)
+            assertEquals(2L, SyncSession.currentStore().lastSeq)
+
+            DiagnosticsLog.flushBlocking()
+            val lines = DiagnosticsLog.tailLines(20)
+            assertTrue(
+                "Expected sync.skipped WARN log with m3u:bad, got: $lines",
+                lines.any { it.contains("sync.skipped") && it.contains("m3u:bad") },
+            )
+
+            // Subsequent local change should sync normally without re-sending the skipped row.
+            db.progressDao().put(
+                Progress(
+                    queueKey = "show:1997-11-17", title = "t", subtitle = "s", artUrl = null,
+                    trackIndex = 1, positionMs = 500, trackTitle = "Tweezer", updatedAt = 2_000L,
+                    artist = "Phish",
+                ),
+            )
+            enqueue("""{"seq":3,"changes":[]}""")
+            SyncSession.sync(db.progressDao())
+
+            val secondPush = server.takeRequest().body.readUtf8()
+            assertTrue(secondPush.contains(""""since":2"""))
+            assertTrue(secondPush.contains(""""queueKey":"show:1997-11-17""""))
+            assertFalse(secondPush.contains("https://x.test/bad.m3u"))
+        } finally {
+            DiagnosticsLog.resetForTest()
+            diagDir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `clearError resets lastError`() = runBlocking {
         claim()
         enqueue("""{"error":"internal error"}""", code = 500)
