@@ -27,6 +27,8 @@ internal data class QueueInfo(
     val art: String?,
     val artist: String = "Phish",
     val artistId: String = "phish",
+    val venueName: String? = null,
+    val venueLocation: String? = null,
 )
 
 /** "1997-11-17 · McNichols Arena", falling back to the queue when a track lacks a show. */
@@ -43,7 +45,16 @@ internal fun albumFor(showDate: String?, venueName: String?, info: QueueInfo): S
 internal fun showTrackItems(show: Show): List<MediaItem> {
     val subtitle = listOfNotNull(show.venueName, show.location).joinToString(" · ")
     val art = show.albumCoverUrl ?: show.coverArtUrls?.medium
-    val info = QueueInfo(showQueueKey(show.date), show.date, subtitle, art, artist = "Phish", artistId = "phish")
+    val info = QueueInfo(
+        showQueueKey(show.date),
+        show.date,
+        subtitle,
+        art,
+        artist = "Phish",
+        artistId = "phish",
+        venueName = show.venueName,
+        venueLocation = show.location,
+    )
     val hasSbd = show.tags.any { it.name.contains("sbd", ignoreCase = true) }
     val tapeLineage = if (hasSbd) "SBD · Soundboard" else "AUD · Audience recording"
     return show.tracks.filter { it.playable }.map { mediaItem(it, info, tapeLineage = tapeLineage) }
@@ -191,7 +202,7 @@ private fun coreMediaItem(
     jamChartNotes: String? = null,
 ): MediaItem {
     val resolvedDate = showDate ?: info.title.takeIf { it.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) }
-    val resolvedVenue = venueName ?: info.subtitle
+    val resolvedVenue = venueName ?: info.venueName ?: info.subtitle
 
     val audio = resolveAudioSource(url, flacUrl)
     val extras = mediaItemExtras(
@@ -206,6 +217,7 @@ private fun coreMediaItem(
         usesFlac = audio.usesFlac,
         showDate = resolvedDate,
         venueName = resolvedVenue,
+        venueLocation = info.venueLocation,
         artist = artist,
         artistId = artistId,
         showRating = showRating,
@@ -274,6 +286,7 @@ private fun mediaItemExtras(
     usesFlac: Boolean,
     showDate: String?,
     venueName: String?,
+    venueLocation: String? = null,
     artist: String,
     artistId: String,
     showRating: Double,
@@ -299,6 +312,7 @@ private fun mediaItemExtras(
     if (mp3Url.isNotBlank()) putString(Keys.MP3_URL, mp3Url)
     showDate?.let { putString(Keys.SHOW_DATE, it) }
     venueName?.let { putString(Keys.VENUE_NAME, it) }
+    venueLocation?.let { putString(Keys.VENUE_LOCATION, it) }
     putString(Keys.ARTIST_NAME, artist)
     putString(Keys.ARTIST_ID, artistId)
     if (showRating > 0.0) putDouble(Keys.SHOW_RATING, showRating)
@@ -355,6 +369,8 @@ internal fun recordingTrackItems(detail: ShowDetail): List<MediaItem> {
         art = summary.artUrl ?: detail.tracks.firstOrNull()?.artUrl,
         artist = summary.artist.name,
         artistId = summary.artist.id,
+        venueName = summary.venue,
+        venueLocation = summary.location,
     )
     val rating = detail.recording?.rating?.takeIf { it > 0.0 } ?: detail.summary.rating
     val tapeLineage = detail.recording?.let { rec ->

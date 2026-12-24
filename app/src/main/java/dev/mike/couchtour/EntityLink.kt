@@ -76,6 +76,16 @@ internal fun NavHostController.openArtist(ref: ArtistRef) = navigate(artistRoute
 internal fun NavHostController.openVenue(name: String, location: String?, ref: ArtistRef?) =
     navigate(venueRoute(name, location, ref))
 
+/** Splits a `"Venue · Location"` subtitle on the last `" · "` into `(venueName, location)`. */
+internal fun splitVenueSubtitle(subtitle: String): Pair<String, String?> {
+    val sep = " · "
+    val idx = subtitle.lastIndexOf(sep)
+    if (idx < 0) return subtitle to null
+    val name = subtitle.substring(0, idx).trim()
+    val location = subtitle.substring(idx + sep.length).trim().ifEmpty { null }
+    return name to location
+}
+
 /** The artist a show/recording queue belongs to; null for playlists and other non-show queues. */
 internal fun artistRefForQueue(queueKey: String, artistName: String): ArtistRef? {
     val ref = parseQueueKey(queueKey) ?: return null

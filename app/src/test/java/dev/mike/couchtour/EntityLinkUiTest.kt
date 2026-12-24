@@ -105,6 +105,36 @@ class EntityLinkUiTest {
     }
 
     @Test
+    fun `in progress phish show venue link splits venue name and location`() {
+        val located = progress.copy(
+            queueKey = showQueueKey("1995-11-11"),
+            title = "1995-11-11",
+            subtitle = "Fox Theater · Atlanta, GA",
+        )
+        val nav = ui.setScreen { InProgressLedgerRow(located, vm, it) }
+        ui.compose.onNodeWithTag(A11yTags.HOME_INPROGRESS_LINK_VENUE).performClick()
+        assertRoute(nav, VENUE_ROUTE)
+        assertEquals("Fox Theater", nav().arg("name"))
+        assertEquals("Atlanta, GA", nav().arg("location"))
+    }
+
+    @Test
+    fun `in progress relisten recording venue link splits venue name and location`() {
+        val moe = progress.copy(
+            queueKey = recordingQueueKey("moe", "2006-03-04", "src-1"),
+            title = "2006-03-04",
+            subtitle = "Fox Theater · Atlanta, GA",
+            artist = "moe.",
+        )
+        val nav = ui.setScreen { InProgressLedgerRow(moe, vm, it) }
+        ui.compose.onNodeWithTag(A11yTags.HOME_INPROGRESS_LINK_VENUE).performClick()
+        assertRoute(nav, VENUE_ROUTE)
+        assertEquals("Fox Theater", nav().arg("name"))
+        assertEquals("Atlanta, GA", nav().arg("location"))
+        assertEquals("relisten/moe", nav().arg("artist"))
+    }
+
+    @Test
     fun `tapping the rest of an in progress row still opens the queue`() {
         val nav = ui.setScreen { InProgressLedgerRow(progress, vm, it) }
         ui.compose.onNodeWithText("Black-Eyed Katy").performClick()
@@ -119,6 +149,82 @@ class EntityLinkUiTest {
         ui.compose.onNodeWithTag(A11yTags.NOWPLAYING_LINK_VENUE).performClick()
         assertRoute(nav, VENUE_ROUTE)
         assertEquals("Hampton Coliseum", nav().arg("name"))
+    }
+
+    @Test
+    fun `now playing phish show venue link passes name and location`() {
+        val locatedShow = show.copy(
+            date = "1995-11-11",
+            venueName = "Fox Theater",
+            venue = Venue(name = "Fox Theater", location = "Atlanta, GA"),
+        )
+        val nav = ui.setScreen { NowPlayingScreen(vm, it) }
+        ui.compose.runOnUiThread {
+            vm.attach(player)
+            vm.playShow(locatedShow)
+        }
+        ui.waitFor { vm.state.value.showDate == "1995-11-11" }
+        ui.compose.onNodeWithTag(A11yTags.NOWPLAYING_LINK_VENUE).performClick()
+        assertRoute(nav, VENUE_ROUTE)
+        assertEquals("Fox Theater", nav().arg("name"))
+        assertEquals("Atlanta, GA", nav().arg("location"))
+    }
+
+    @Test
+    fun `now playing relisten recording venue link passes name and location`() {
+        val moe = ArtistRef(Backend.RELISTEN, "moe", "moe.")
+        val detail = ShowDetail(
+            summary = ShowSummary(
+                artist = moe,
+                date = "2006-03-04",
+                venue = "Fox Theater",
+                location = "Atlanta, GA",
+            ),
+            recording = RecordingRef(
+                id = "src-1",
+                label = "SBD",
+                isSoundboard = true,
+            ),
+            tracks = listOf(
+                PlayableTrack(
+                    id = "t1",
+                    title = "Rebubula",
+                    url = "https://example.invalid/1.mp3",
+                    durationMs = 300_000,
+                    showDate = "2006-03-04",
+                ),
+            ),
+        )
+        val nav = ui.setScreen { NowPlayingScreen(vm, it) }
+        ui.compose.runOnUiThread {
+            vm.attach(player)
+            vm.playRecording(detail)
+        }
+        ui.waitFor { vm.state.value.showDate == "2006-03-04" }
+        ui.compose.onNodeWithTag(A11yTags.NOWPLAYING_LINK_VENUE).performClick()
+        assertRoute(nav, VENUE_ROUTE)
+        assertEquals("Fox Theater", nav().arg("name"))
+        assertEquals("Atlanta, GA", nav().arg("location"))
+        assertEquals("relisten/moe", nav().arg("artist"))
+    }
+
+    @Test
+    fun `now playing placeholder restore splits venue name and location`() {
+        val located = progress.copy(
+            queueKey = recordingQueueKey("moe", "2006-03-04", "src-1"),
+            title = "2006-03-04",
+            subtitle = "Fox Theater · Atlanta, GA",
+            artist = "moe.",
+        )
+        val nav = ui.setScreen { NowPlayingScreen(vm, it) }
+        ui.compose.runOnUiThread {
+            vm.publishPlaceholder(located)
+        }
+        ui.waitFor { vm.state.value.showDate == "2006-03-04" }
+        ui.compose.onNodeWithTag(A11yTags.NOWPLAYING_LINK_VENUE).performClick()
+        assertRoute(nav, VENUE_ROUTE)
+        assertEquals("Fox Theater", nav().arg("name"))
+        assertEquals("Atlanta, GA", nav().arg("location"))
     }
 
     @Test

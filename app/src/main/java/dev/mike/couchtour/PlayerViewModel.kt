@@ -33,6 +33,7 @@ data class PlayerState(
     val artistId: String = "",
     val showDate: String = "",
     val venueName: String = "",
+    val venueLocation: String = "",
     /** The show the track was played at — "1995-12-29 · Worcester Centrum Centre". */
     val showTitle: String = "",
     val queueTitle: String = "",
@@ -285,6 +286,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val artistName = progress.artist.ifBlank {
             if (ref?.kind == QueueKind.SHOW || ref?.kind == QueueKind.PLAYLIST) "Phish" else ""
         }
+        val (venueName, venueLocation) = if (ref?.kind == QueueKind.SHOW || ref?.kind == QueueKind.RECORDING) {
+            splitVenueSubtitle(progress.subtitle)
+        } else {
+            progress.subtitle to null
+        }
         val placeholder = PlayerState(
             connected = controller != null,
             hasQueue = true,
@@ -293,7 +299,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             trackTitle = progress.trackTitle,
             artistName = artistName,
             showDate = showDate,
-            venueName = progress.subtitle,
+            venueName = venueName,
+            venueLocation = venueLocation.orEmpty(),
             showTitle = if (progress.subtitle.startsWith(progress.title)) "" else progress.title,
             queueTitle = progress.subtitle.ifBlank { progress.title },
             queueKey = progress.queueKey,
@@ -333,7 +340,14 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val youTubeMode = extras?.getString(Keys.YOUTUBE_MODE)?.let { YouTubePlaybackMode.fromId(it) }
         val audioFormat = playerAudioFormat(isFlac, youTubeMode)
 
-        val venueName = extras?.getString(Keys.VENUE_NAME).orEmpty()
+        val rawVenueName = extras?.getString(Keys.VENUE_NAME).orEmpty()
+        val rawVenueLocation = extras?.getString(Keys.VENUE_LOCATION).orEmpty()
+        val (venueName, venueLocation) = if (rawVenueLocation.isBlank() && rawVenueName.contains(" · ")) {
+            val (splitName, splitLoc) = splitVenueSubtitle(rawVenueName)
+            splitName to splitLoc.orEmpty()
+        } else {
+            rawVenueName to rawVenueLocation
+        }
         val (showDate, artistName, artistId) = resolveIdentity(extras, show, backend, meta)
 
         val isBuffering = c.playbackState == Player.STATE_BUFFERING || (c.playWhenReady && !c.isPlaying && c.playbackState != Player.STATE_ENDED && c.mediaItemCount > 0)
@@ -348,6 +362,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             artistId = artistId,
             showDate = showDate,
             venueName = venueName,
+            venueLocation = venueLocation,
             // Don't say the same thing twice. Two ways it can happen: a track with no show
             // of its own falls back to the queue label verbatim, and a show played from its
             // own page has a queue line that is the show line plus the city. A prefix test
@@ -511,7 +526,14 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val filtered = filterPlaybackTracks(playable, startIndex, PlaybackSettings.skipFiller.value) { it.title }
         val subtitle = listOfNotNull(show.venueName, show.location).joinToString(" · ")
         val art = show.albumCoverUrl ?: show.coverArtUrls?.medium
-        val info = QueueInfo(queueKey, show.date, subtitle, art)
+        val info = QueueInfo(
+            queueKey,
+            show.date,
+            subtitle,
+            art,
+            venueName = show.venueName,
+            venueLocation = show.location,
+        )
         start(filtered.items.map { mediaItem(it, info) }, filtered.startIndex, startPositionMs, isResume = isResume, autoplay = autoplay)
     }
 
@@ -572,6 +594,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             art = summary.artUrl ?: detail.tracks.firstOrNull()?.artUrl,
             artist = summary.artist.name,
             artistId = summary.artist.id,
+            venueName = summary.venue,
+            venueLocation = summary.location,
         )
         start(filtered.items.map { recordingMediaItem(it, info) }, filtered.startIndex, startPositionMs, isResume = isResume, autoplay = autoplay)
     }
