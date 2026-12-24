@@ -133,7 +133,7 @@ class AudioCache internal constructor(
         audioQuality: AudioQuality = PlaybackSettings.audioQuality.value,
         nowMs: Long = clock(),
     ) {
-        val desired = desiredEntries(progressRows, metadata, audioQuality, nowMs)
+        val desired = desiredEntries(progressRows, metadata, audioQuality)
         val desiredByKey = buildMap {
             for (entry in desired) {
                 for ((idx, url) in entry.urlsWithIndices()) {
@@ -277,7 +277,6 @@ class AudioCache internal constructor(
             progressRows: List<Progress>,
             metadata: Map<String, List<TrackUrls>>,
             audioQuality: AudioQuality = PlaybackSettings.audioQuality.value,
-            @Suppress("UNUSED_PARAMETER") nowMs: Long = System.currentTimeMillis(),
         ): List<DesiredEntry> =
             topInProgressRows(progressRows).mapNotNull { row ->
                 val tracks = metadata[row.queueKey] ?: return@mapNotNull null

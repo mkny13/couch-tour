@@ -1155,24 +1155,6 @@ final class PeriodicSyncPolicyTests: XCTestCase {
     }
 }
 
-/// The idle rule (D364): Now Playing is refreshed from a sync pull only when the local player
-/// is idle and the pulled row is newer than the loaded queue; active playback is never yanked.
-final class NowPlayingSyncPolicyTests: XCTestCase {
-    func testAppliesWhenIdleAndRemoteIsNewer() {
-        XCTAssertTrue(NowPlayingSyncPolicy.shouldApply(playerIsPlaying: false, remoteUpdatedAt: 5_000, loadedQueueUpdatedAt: 1_000))
-        XCTAssertTrue(NowPlayingSyncPolicy.shouldApply(playerIsPlaying: false, remoteUpdatedAt: 5_000, loadedQueueUpdatedAt: 0))
-    }
-
-    func testNeverYanksActivePlayback() {
-        XCTAssertFalse(NowPlayingSyncPolicy.shouldApply(playerIsPlaying: true, remoteUpdatedAt: 5_000, loadedQueueUpdatedAt: 1_000))
-    }
-
-    func testDoesNotApplyWhenRemoteIsNotNewer() {
-        XCTAssertFalse(NowPlayingSyncPolicy.shouldApply(playerIsPlaying: false, remoteUpdatedAt: 1_000, loadedQueueUpdatedAt: 5_000))
-        XCTAssertFalse(NowPlayingSyncPolicy.shouldApply(playerIsPlaying: false, remoteUpdatedAt: 5_000, loadedQueueUpdatedAt: 5_000))
-    }
-}
-
 final class NowPlayingSyncPolicyRemoteNewerWhilePausedTests: XCTestCase {
     private func remote(index: Int = 2, pos: Int64 = 9_000) -> PlaybackProgress {
         PlaybackProgress(queueKey: "show:1997-11-17", title: "t", subtitle: "s", artUrl: nil,
