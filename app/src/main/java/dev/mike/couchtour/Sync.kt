@@ -157,6 +157,7 @@ data class SyncResponse(
     val favoriteShowChanges: List<SyncFavoriteShowWire> = emptyList(),
     val likedTrackChanges: List<SyncLikedTrackWire> = emptyList(),
     val externalSourceChanges: List<SyncExternalSourceWire> = emptyList(),
+    val skippedKeys: List<String> = emptyList(),
 )
 
 @Serializable
@@ -833,6 +834,14 @@ object SyncSession {
         rotatedToken?.let {
             store.tokenHost = SyncApi.baseUrl.host
             store.deviceToken = it
+        }
+        if (response.skippedKeys.isNotEmpty()) {
+            DiagnosticsLog.log(
+                "sync.skipped",
+                DiagnosticsLog.Level.WARN,
+                "count" to response.skippedKeys.size,
+                "skipped" to response.skippedKeys.joinToString(","),
+            )
         }
 
         response.changes.forEach { progressDao.applyFromSync(it.toEntity()) }
