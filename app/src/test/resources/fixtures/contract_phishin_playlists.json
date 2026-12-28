@@ -10,7 +10,7 @@
       },
       "created_at": "2014-07-25T14:32:32-04:00",
       "description": null,
-      "duration": 92895294,
+      "duration": 92887706,
       "id": 131,
       "liked_by_user": false,
       "likes_count": 41,
@@ -50,7 +50,7 @@
       },
       "created_at": "2014-07-28T16:35:01-04:00",
       "description": null,
-      "duration": 91245629,
+      "duration": 91230229,
       "id": 139,
       "liked_by_user": false,
       "likes_count": 20,
@@ -62,6 +62,6 @@
       "username": "srndsnd1"
     }
   ],
-  "total_entries": 137,
+  "total_entries": 139,
   "total_pages": 2
 }

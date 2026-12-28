@@ -30,30 +30,30 @@
     "musicbrainz_id": "6faa7ca7-0d99-4a5e-bfa6-1fd5037520c6",
     "name": "Grateful Dead",
     "popularity": {
-      "momentum_score": 0.9205,
-      "trend_ratio": 1.0455,
+      "momentum_score": 0.9494,
+      "trend_ratio": 0.7807,
       "windows": {
         "30d": {
-          "hot_score": 1083.4579,
-          "hours": 146373.9169,
-          "plays": 1173881
+          "hot_score": 991.9934,
+          "hours": 125413.6742,
+          "plays": 984051
         },
         "48h": {
-          "hot_score": 295.8057,
-          "hours": 10452.5644,
-          "plays": 87501
+          "hot_score": 242.5655,
+          "hours": 7377.4969,
+          "plays": 58838
         },
         "7d": {
-          "hot_score": 432.3945,
-          "hours": 21643.3008,
-          "plays": 186965
+          "hot_score": 387.541,
+          "hours": 19016.9597,
+          "plays": 150188
         }
       }
     },
-    "show_count": 2082,
+    "show_count": 2081,
     "slug": "grateful-dead",
     "sort_name": "Grateful Dead",
-    "source_count": 18200,
+    "source_count": 18199,
     "updated_at": "2019-07-03T18:54:14Z",
     "upstream_sources": [
       {
@@ -89,7 +89,7 @@
       "descriptions": true,
       "eras": true,
       "jam_charts": true,
-      "multiple_sources": false,
+      "multiple_sources": true,
       "per_show_venues": true,
       "per_source_venues": true,
       "ratings": true,
@@ -112,32 +112,43 @@
     "musicbrainz_id": "e01646f2-2a04-450d-8bf2-0d993082e058",
     "name": "Phish",
     "popularity": {
-      "momentum_score": 0.9017,
-      "trend_ratio": 0.7255,
+      "momentum_score": 0.9428,
+      "trend_ratio": 0.608,
       "windows": {
         "30d": {
-          "hot_score": 503.4928,
-          "hours": 42865.7206,
-          "plays": 253505
+          "hot_score": 476.6414,
+          "hours": 36060.4244,
+          "plays": 227187
         },
         "48h": {
-          "hot_score": 135.4363,
-          "hours": 2928.2264,
-          "plays": 18343
+          "hot_score": 105.366,
+          "hours": 1732.5861,
+          "plays": 11102
         },
         "7d": {
-          "hot_score": 174.2642,
-          "hours": 4803.5561,
-          "plays": 30368
+          "hot_score": 178.8463,
+          "hours": 5075.0925,
+          "plays": 31986
         }
       }
     },
-    "show_count": 1885,
+    "show_count": 1930,
     "slug": "phish",
     "sort_name": "Phish",
-    "source_count": 1885,
+    "source_count": 13036,
     "updated_at": "2019-07-03T18:54:18Z",
     "upstream_sources": [
+      {
+        "artist_uuid": "ca53d281-0041-ae33-a050-c87702d93b0c",
+        "upstream_identifier": "taperssection",
+        "upstream_source": {
+          "credit_line": "blah blah blah",
+          "description": "The Live Music Archive, part of the Internet Archive, is a collection of over 170,000 concert recordings in lossless audio formats. The songs are also downloadable or playable in lossy formats such as Ogg Vorbis or MP3. Archive.org is the one hosting the music you are listening to. Reviews and ratings also come from archive.org.",
+          "name": "archive.org",
+          "url": "https://archive.org"
+        },
+        "upstream_source_id": 1
+      },
       {
         "artist_uuid": "ca53d281-0041-ae33-a050-c87702d93b0c",
         "upstream_identifier": "",
@@ -194,30 +205,30 @@
     "musicbrainz_id": "",
     "name": "311",
     "popularity": {
-      "momentum_score": 0.909,
-      "trend_ratio": 0.9388,
+      "momentum_score": 0.9582,
+      "trend_ratio": 1.3218,
       "windows": {
         "30d": {
-          "hot_score": 30.8221,
-          "hours": 62.5842,
-          "plays": 950
+          "hot_score": 27.2947,
+          "hours": 46.3306,
+          "plays": 745
         },
         "48h": {
-          "hot_score": 8.6603,
-          "hours": 4.6322,
-          "plays": 75
+          "hot_score": 8.2462,
+          "hours": 3.7225,
+          "plays": 68
         },
         "7d": {
-          "hot_score": 8.6023,
-          "hours": 4.6975,
-          "plays": 74
+          "hot_score": 11.2694,
+          "hours": 7.7747,
+          "plays": 127
         }
       }
     },
-    "show_count": 259,
+    "show_count": 272,
     "slug": "three-one-one",
     "sort_name": "311",
-    "source_count": 295,
+    "source_count": 309,
     "updated_at": "2025-03-31T20:21:08Z",
     "upstream_sources": [
       {

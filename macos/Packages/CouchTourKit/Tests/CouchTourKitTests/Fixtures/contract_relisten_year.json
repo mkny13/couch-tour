@@ -1,65 +1,65 @@
 {
   "artist_uuid": "ca53d281-0041-ae33-a050-c87702d93b0c",
-  "avg_duration": 8936.086,
-  "avg_rating": 7.6444445,
+  "avg_duration": 10970.592,
+  "avg_rating": 7.930252,
   "created_at": "2026-08-19T14:26:53Z",
-  "duration": 723823,
+  "duration": 6226407,
   "popularity": {
-    "momentum_score": 0.7053,
-    "trend_ratio": 0.9709,
+    "momentum_score": 0.641,
+    "trend_ratio": 0.7174,
     "windows": {
       "30d": {
-        "hot_score": 126.119,
-        "hours": 2829.4658,
-        "plays": 15906
+        "hot_score": 191.1465,
+        "hours": 6342.21,
+        "plays": 36537
       },
       "48h": {
-        "hot_score": 35.171,
-        "hours": 221.4478,
-        "plays": 1237
+        "hot_score": 35.7631,
+        "hours": 215.0658,
+        "plays": 1279
       },
       "7d": {
-        "hot_score": 52.2207,
-        "hours": 483.0569,
-        "plays": 2727
+        "hot_score": 65.238,
+        "hours": 727.5581,
+        "plays": 4256
       }
     }
   },
-  "show_count": 81,
+  "show_count": 82,
   "shows": [
     {
       "artist_uuid": "ca53d281-0041-ae33-a050-c87702d93b0c",
-      "avg_duration": 11047.0,
-      "avg_rating": 6.714,
+      "avg_duration": 11337.0,
+      "avg_rating": 6.726,
       "created_at": "2026-08-19T14:26:52Z",
       "date": "1997-02-13T00:00:00Z",
       "display_date": "1997-02-13",
       "era": null,
       "has_soundboard_source": false,
-      "has_streamable_flac_source": false,
-      "most_recent_source_updated_at": "2026-09-17T18:46:39Z",
+      "has_streamable_flac_source": true,
+      "most_recent_source_updated_at": "2026-10-21T17:09:14Z",
       "popularity": {
-        "momentum_score": 0.1844,
-        "trend_ratio": 0.0,
+        "momentum_score": 0.7526,
+        "trend_ratio": 0.2928,
         "windows": {
           "30d": {
-            "hot_score": 16.1245,
-            "hours": 32.22,
-            "plays": 260
+            "hot_score": 13.1149,
+            "hours": 21.5758,
+            "plays": 172
           },
           "48h": {
-            "hot_score": 0.0,
-            "hours": 0.0,
-            "plays": 0
+            "hot_score": 1.7321,
+            "hours": 0.4158,
+            "plays": 3
           },
           "7d": {
-            "hot_score": 0.0,
-            "hours": 0.0,
-            "plays": 0
+            "hot_score": 6.1644,
+            "hours": 4.4347,
+            "plays": 38
           }
         }
       },
-      "source_count": 1,
+      "source_count": 5,
       "tour": {
         "artist_uuid": "ca53d281-0041-ae33-a050-c87702d93b0c",
         "created_at": "2026-08-19T14:25:18Z",
@@ -72,7 +72,7 @@
         "uuid": "2cc192ad-2649-a5ab-a81c-842e7c1529d5"
       },
       "tour_uuid": "2cc192ad-2649-a5ab-a81c-842e7c1529d5",
-      "updated_at": "2026-09-18T08:46:43Z",
+      "updated_at": "2026-12-17T03:37:25Z",
       "uuid": "f44f2bce-3c50-9063-c281-6812112d5bd9",
       "venue": {
         "artist_uuid": "ca53d281-0041-ae33-a050-c87702d93b0c",
@@ -92,14 +92,14 @@
       "venue_uuid": "0a0ff8aa-0d3b-8f5b-14a2-71f08a772eed",
       "year": {
         "artist_uuid": "ca53d281-0041-ae33-a050-c87702d93b0c",
-        "avg_duration": 8936.086,
-        "avg_rating": 7.6444445,
+        "avg_duration": 10970.592,
+        "avg_rating": 7.930252,
         "created_at": "2026-08-19T14:26:53Z",
-        "duration": 723823,
+        "duration": 6226407,
         "popularity": null,
-        "show_count": 81,
-        "source_count": 81,
-        "updated_at": "2026-09-27T10:01:07Z",
+        "show_count": 82,
+        "source_count": 659,
+        "updated_at": "2026-12-23T15:22:41Z",
         "uuid": "adb306c3-b4b1-4f09-0bf2-376b9a0ce24f",
         "year": "1997"
       },
@@ -107,37 +107,37 @@
     },
     {
       "artist_uuid": "ca53d281-0041-ae33-a050-c87702d93b0c",
-      "avg_duration": 9399.0,
-      "avg_rating": 6.578,
+      "avg_duration": 12333.0,
+      "avg_rating": 6.572,
       "created_at": "2026-08-19T14:26:52Z",
       "date": "1997-02-14T00:00:00Z",
       "display_date": "1997-02-14",
       "era": null,
       "has_soundboard_source": false,
-      "has_streamable_flac_source": false,
-      "most_recent_source_updated_at": "2026-09-17T18:46:11Z",
+      "has_streamable_flac_source": true,
+      "most_recent_source_updated_at": "2026-10-21T09:00:00Z",
       "popularity": {
-        "momentum_score": 0.7571,
-        "trend_ratio": 0.5941,
+        "momentum_score": 0.5796,
+        "trend_ratio": 0.5172,
         "windows": {
           "30d": {
-            "hot_score": 13.3041,
-            "hours": 29.5914,
-            "plays": 177
+            "hot_score": 9.3274,
+            "hours": 12.5539,
+            "plays": 87
           },
           "48h": {
-            "hot_score": 2.0,
-            "hours": 0.5142,
-            "plays": 4
+            "hot_score": 1.7321,
+            "hours": 0.4903,
+            "plays": 3
           },
           "7d": {
-            "hot_score": 5.6569,
-            "hours": 5.9272,
-            "plays": 32
+            "hot_score": 2.8284,
+            "hours": 1.0639,
+            "plays": 8
           }
         }
       },
-      "source_count": 1,
+      "source_count": 5,
       "tour": {
         "artist_uuid": "ca53d281-0041-ae33-a050-c87702d93b0c",
         "created_at": "2026-08-19T14:25:18Z",
@@ -150,7 +150,7 @@
         "uuid": "2cc192ad-2649-a5ab-a81c-842e7c1529d5"
       },
       "tour_uuid": "2cc192ad-2649-a5ab-a81c-842e7c1529d5",
-      "updated_at": "2026-09-18T08:46:43Z",
+      "updated_at": "2026-12-17T03:37:25Z",
       "uuid": "437a8179-1f02-968f-7700-b5df9f2dcf8e",
       "venue": {
         "artist_uuid": "ca53d281-0041-ae33-a050-c87702d93b0c",
@@ -170,14 +170,14 @@
       "venue_uuid": "9cbb63f4-6691-ef35-34bc-6b8048acd72a",
       "year": {
         "artist_uuid": "ca53d281-0041-ae33-a050-c87702d93b0c",
-        "avg_duration": 8936.086,
-        "avg_rating": 7.6444445,
+        "avg_duration": 10970.592,
+        "avg_rating": 7.930252,
         "created_at": "2026-08-19T14:26:53Z",
-        "duration": 723823,
+        "duration": 6226407,
         "popularity": null,
-        "show_count": 81,
-        "source_count": 81,
-        "updated_at": "2026-09-27T10:01:07Z",
+        "show_count": 82,
+        "source_count": 659,
+        "updated_at": "2026-12-23T15:22:41Z",
         "uuid": "adb306c3-b4b1-4f09-0bf2-376b9a0ce24f",
         "year": "1997"
       },
@@ -185,37 +185,37 @@
     },
     {
       "artist_uuid": "ca53d281-0041-ae33-a050-c87702d93b0c",
-      "avg_duration": 8360.0,
-      "avg_rating": 6.99,
+      "avg_duration": 8449.0,
+      "avg_rating": 6.968,
       "created_at": "2026-08-19T14:26:52Z",
       "date": "1997-02-16T00:00:00Z",
       "display_date": "1997-02-16",
       "era": null,
       "has_soundboard_source": true,
-      "has_streamable_flac_source": false,
-      "most_recent_source_updated_at": "2026-09-17T18:45:46Z",
+      "has_streamable_flac_source": true,
+      "most_recent_source_updated_at": "2026-12-23T15:22:41Z",
       "popularity": {
-        "momentum_score": 0.8688,
-        "trend_ratio": 1.7966,
+        "momentum_score": 0.5764,
+        "trend_ratio": 0.2714,
         "windows": {
           "30d": {
-            "hot_score": 19.5704,
-            "hours": 40.6622,
-            "plays": 383
+            "hot_score": 17.5784,
+            "hours": 33.04,
+            "plays": 309
           },
           "48h": {
-            "hot_score": 6.4807,
-            "hours": 4.5292,
-            "plays": 42
+            "hot_score": 2.4495,
+            "hours": 0.6689,
+            "plays": 6
           },
           "7d": {
-            "hot_score": 10.0995,
-            "hours": 10.7797,
-            "plays": 102
+            "hot_score": 4.899,
+            "hours": 2.625,
+            "plays": 24
           }
         }
       },
-      "source_count": 1,
+      "source_count": 5,
       "tour": {
         "artist_uuid": "ca53d281-0041-ae33-a050-c87702d93b0c",
         "created_at": "2026-08-19T14:25:18Z",
@@ -228,7 +228,7 @@
         "uuid": "2cc192ad-2649-a5ab-a81c-842e7c1529d5"
       },
       "tour_uuid": "2cc192ad-2649-a5ab-a81c-842e7c1529d5",
-      "updated_at": "2026-09-18T08:46:43Z",
+      "updated_at": "2026-12-24T00:42:24Z",
       "uuid": "5d59a656-ddc4-39cf-7cc3-26d659b02fa4",
       "venue": {
         "artist_uuid": "ca53d281-0041-ae33-a050-c87702d93b0c",
@@ -248,22 +248,22 @@
       "venue_uuid": "03aaefb0-c493-16f5-13ba-2ad316c139db",
       "year": {
         "artist_uuid": "ca53d281-0041-ae33-a050-c87702d93b0c",
-        "avg_duration": 8936.086,
-        "avg_rating": 7.6444445,
+        "avg_duration": 10970.592,
+        "avg_rating": 7.930252,
         "created_at": "2026-08-19T14:26:53Z",
-        "duration": 723823,
+        "duration": 6226407,
         "popularity": null,
-        "show_count": 81,
-        "source_count": 81,
-        "updated_at": "2026-09-27T10:01:07Z",
+        "show_count": 82,
+        "source_count": 659,
+        "updated_at": "2026-12-23T15:22:41Z",
         "uuid": "adb306c3-b4b1-4f09-0bf2-376b9a0ce24f",
         "year": "1997"
       },
       "year_uuid": "adb306c3-b4b1-4f09-0bf2-376b9a0ce24f"
     }
   ],
-  "source_count": 81,
-  "updated_at": "2026-09-27T10:01:07Z",
+  "source_count": 659,
+  "updated_at": "2026-12-23T15:22:41Z",
   "uuid": "adb306c3-b4b1-4f09-0bf2-376b9a0ce24f",
   "year": "1997"
 }
