@@ -848,22 +848,22 @@ public final class SyncSession: ObservableObject {
     /// local rows are still waiting, so `sync` knows to come back for them.
     private func syncOnce(token: String, _ progressStore: ProgressStore, favorites: Favorites?, diagnostics: SyncCallDiagnostics) async throws -> Bool {
         let pending = try progressStore.changedSince(store.lastPushWatermark)
-        let chunk = Self.chunkToPush(pending)
+        let chunk = Self.chunkToPush(pending, updatedAt: \.updatedAt)
         let toPush = chunk.map { $0.toWire() }
         let pendingFavorites = await MainActor.run { favorites?.changedSince(store.lastFavoritesPushWatermark, onlyLocalDirty: true) ?? [] }
-        let chunkFavorites = Self.chunkToPushFavorites(pendingFavorites)
+        let chunkFavorites = Self.chunkToPush(pendingFavorites, updatedAt: \.updatedAt)
         let toPushFavorites = chunkFavorites.map { $0.toWire() }
         let favoriteShows = self.favoriteShows
         let pendingShows = await MainActor.run { favoriteShows?.changedSince(store.lastFavoriteShowsPushWatermark, onlyLocalDirty: true) ?? [] }
-        let chunkShows = Self.chunkToPushFavoriteShows(pendingShows)
+        let chunkShows = Self.chunkToPush(pendingShows, updatedAt: \.updatedAt)
         let toPushShows = chunkShows.map { $0.toWire() }
         let likedTracks = self.likedTracks
         let pendingLikedTracks = await MainActor.run { likedTracks?.changedSince(store.lastLikedTracksPushWatermark, onlyLocalDirty: true) ?? [] }
-        let chunkLikedTracks = Self.chunkToPushLikedTracks(pendingLikedTracks)
+        let chunkLikedTracks = Self.chunkToPush(pendingLikedTracks) { $0.updatedAt ?? 0 }
         let toPushLikedTracks = chunkLikedTracks.map { $0.toWire() }
         let externalSources = self.externalSources
         let pendingExternal = await MainActor.run { externalSources?.changedSince(store.lastExternalSourcesPushWatermark, onlyLocalDirty: true) ?? [] }
-        let chunkExternal = Self.chunkToPushExternalSources(pendingExternal)
+        let chunkExternal = Self.chunkToPush(pendingExternal, updatedAt: \.updatedAt)
         let toPushExternal = chunkExternal.map { $0.toWire() }
 
         let (response, rotatedToken) = try await SyncAPI.sync(
@@ -943,52 +943,17 @@ public final class SyncSession: ObservableObject {
     /// write in the one table this app exists to never lose. Trimming back to the run boundary
     /// keeps them for the next batch; a single millisecond holding more rows than the batch
     /// size is sent whole rather than stalling forever, which the gap to the server's cap
-    /// leaves room for. Mirrors Android's `chunkToPush`.
-    static func chunkToPush(_ pending: [PlaybackProgress]) -> [PlaybackProgress] {
+    /// leaves room for. Mirrors Android's `chunkToPushBy`.
+    static func chunkToPush<T>(_ pending: [T], updatedAt: (T) -> Int64) -> [T] {
         guard pending.count > maxPushBatch else { return pending }
         let capped = pending.prefix(maxPushBatch)
-        guard let lastAt = capped.last?.updatedAt else { return Array(capped) }
+        guard let lastItem = capped.last else { return Array(capped) }
+        let lastAt = updatedAt(lastItem)
         // Only trim when the run actually continues past the cut; otherwise the boundary
         // already falls between two distinct timestamps and the full batch is safe to send.
-        guard pending[maxPushBatch].updatedAt == lastAt else { return Array(capped) }
-        let trimmed = capped.prefix { $0.updatedAt != lastAt }
-        return trimmed.isEmpty ? Array(pending.prefix { $0.updatedAt == lastAt }) : Array(trimmed)
-    }
-
-    static func chunkToPushFavoriteShows(_ pending: [FavoriteShowSyncRow]) -> [FavoriteShowSyncRow] {
-        guard pending.count > maxPushBatch else { return pending }
-        let capped = pending.prefix(maxPushBatch)
-        guard let lastAt = capped.last?.updatedAt else { return Array(capped) }
-        guard pending[maxPushBatch].updatedAt == lastAt else { return Array(capped) }
-        let trimmed = capped.prefix { $0.updatedAt != lastAt }
-        return trimmed.isEmpty ? Array(pending.prefix { $0.updatedAt == lastAt }) : Array(trimmed)
-    }
-
-    static func chunkToPushFavorites(_ pending: [FavoriteArtistSyncRow]) -> [FavoriteArtistSyncRow] {
-        guard pending.count > maxPushBatch else { return pending }
-        let capped = pending.prefix(maxPushBatch)
-        guard let lastAt = capped.last?.updatedAt else { return Array(capped) }
-        guard pending[maxPushBatch].updatedAt == lastAt else { return Array(capped) }
-        let trimmed = capped.prefix { $0.updatedAt != lastAt }
-        return trimmed.isEmpty ? Array(pending.prefix { $0.updatedAt == lastAt }) : Array(trimmed)
-    }
-
-    static func chunkToPushLikedTracks(_ pending: [LikedTrackRecord]) -> [LikedTrackRecord] {
-        guard pending.count > maxPushBatch else { return pending }
-        let capped = pending.prefix(maxPushBatch)
-        guard let lastAt = capped.last?.updatedAt else { return Array(capped) }
-        guard pending[maxPushBatch].updatedAt == lastAt else { return Array(capped) }
-        let trimmed = capped.prefix { $0.updatedAt != lastAt }
-        return trimmed.isEmpty ? Array(pending.prefix { $0.updatedAt == lastAt }) : Array(trimmed)
-    }
-
-    static func chunkToPushExternalSources(_ pending: [ExternalSourceRecord]) -> [ExternalSourceRecord] {
-        guard pending.count > maxPushBatch else { return pending }
-        let capped = pending.prefix(maxPushBatch)
-        guard let lastAt = capped.last?.updatedAt else { return Array(capped) }
-        guard pending[maxPushBatch].updatedAt == lastAt else { return Array(capped) }
-        let trimmed = capped.prefix { $0.updatedAt != lastAt }
-        return trimmed.isEmpty ? Array(pending.prefix { $0.updatedAt == lastAt }) : Array(trimmed)
+        guard updatedAt(pending[maxPushBatch]) == lastAt else { return Array(capped) }
+        let trimmed = capped.prefix { updatedAt($0) != lastAt }
+        return trimmed.isEmpty ? Array(pending.prefix { updatedAt($0) == lastAt }) : Array(trimmed)
     }
 
     // Internal, not private, so tests can await the in-flight push directly instead of
@@ -1015,7 +980,7 @@ public final class SyncSession: ObservableObject {
     }
 }
 
-private extension SyncProgressWire {
+extension SyncProgressWire {
     func toEntity() -> PlaybackProgress {
         PlaybackProgress(
             queueKey: queueKey, title: title, subtitle: subtitle, artUrl: artUrl,
