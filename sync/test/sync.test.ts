@@ -1,11 +1,9 @@
 import { env, createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { beforeEach, describe, expect, test } from "vitest";
 import worker, {
-  applyIncomingChanges,
-  applyIncomingFavoriteArtistChanges,
-  applyIncomingFavoriteShowChanges,
-  applyIncomingLikedTrackChanges,
+  applyIncomingTableChanges,
   purgeOldTombstones,
+  SYNC_TABLES,
 } from "../src/index";
 import { sha256Hex } from "../src/crypto";
 import type { DeviceRow } from "../src/types";
@@ -634,15 +632,16 @@ describe("F4: tombstone purge row count", () => {
   });
 });
 
-// Exercises applyIncomingChanges directly to confirm it's usable as a standalone unit (the
+// Exercises applyIncomingTableChanges directly to confirm it's usable as a standalone unit (the
 // F2 test above already covers it indirectly via the full /sync round trip).
-describe("applyIncomingChanges", () => {
+describe("applyIncomingTableChanges", () => {
   test("accepts a change for a brand-new key", async () => {
     const { tokenA } = await pairTwoDevices();
     const device = await deviceRowForToken(tokenA);
-    const accepted = await applyIncomingChanges(
+    const accepted = await applyIncomingTableChanges(
       env,
       device,
+      SYNC_TABLES.progress,
       [change({ queueKey: "direct-key" }) as never],
       Date.now()
     );
@@ -1186,7 +1185,13 @@ describe("favorite shows: review fixes (#915)", () => {
   test("a stale tombstone cannot overwrite a newer favorite committed after the lookup", async () => {
     const { tokenA } = await pairTwoDevices();
     const device = await deviceRowForToken(tokenA);
-    await applyIncomingFavoriteShowChanges(env, device, [showChange({ updatedAt: 500 }) as any], Date.now());
+    await applyIncomingTableChanges(
+      env,
+      device,
+      SYNC_TABLES.favoriteShows,
+      [showChange({ updatedAt: 500 }) as any],
+      Date.now()
+    );
 
     const originalBatch = env.DB.batch.bind(env.DB);
     (env.DB as any).batch = async (stmts: D1PreparedStatement[]) => {
@@ -1197,9 +1202,10 @@ describe("favorite shows: review fixes (#915)", () => {
       return originalBatch(stmts);
     };
     try {
-      await applyIncomingFavoriteShowChanges(
+      await applyIncomingTableChanges(
         env,
         device,
+        SYNC_TABLES.favoriteShows,
         [showChange({ updatedAt: 1000, deletedAt: 1000 }) as any],
         Date.now()
       );
@@ -1364,7 +1370,13 @@ describe("liked tracks (#972)", () => {
   test("a stale tombstone cannot overwrite a newer liked track committed after the lookup", async () => {
     const { tokenA } = await pairTwoDevices();
     const device = await deviceRowForToken(tokenA);
-    await applyIncomingLikedTrackChanges(env, device, [likedTrackChange({ updatedAt: 500 }) as any], Date.now());
+    await applyIncomingTableChanges(
+      env,
+      device,
+      SYNC_TABLES.likedTracks,
+      [likedTrackChange({ updatedAt: 500 }) as any],
+      Date.now()
+    );
 
     const originalBatch = env.DB.batch.bind(env.DB);
     (env.DB as any).batch = async (stmts: D1PreparedStatement[]) => {
@@ -1376,9 +1388,10 @@ describe("liked tracks (#972)", () => {
       return originalBatch(stmts);
     };
     try {
-      await applyIncomingLikedTrackChanges(
+      await applyIncomingTableChanges(
         env,
         device,
+        SYNC_TABLES.likedTracks,
         [likedTrackChange({ updatedAt: 1000, deletedAt: 1000 }) as any],
         Date.now()
       );
@@ -1594,7 +1607,13 @@ describe("progress/favorite_artists write-time guards (#1028)", () => {
   test("a stale progress push landing after a newer write does not regress the row", async () => {
     const { tokenA } = await pairTwoDevices();
     const device = await deviceRowForToken(tokenA);
-    await applyIncomingChanges(env, device, [change({ updatedAt: 500, positionMs: 1 }) as any], Date.now());
+    await applyIncomingTableChanges(
+      env,
+      device,
+      SYNC_TABLES.progress,
+      [change({ updatedAt: 500, positionMs: 1 }) as any],
+      Date.now()
+    );
 
     const originalBatch = env.DB.batch.bind(env.DB);
     (env.DB as any).batch = async (stmts: D1PreparedStatement[]) => {
@@ -1605,7 +1624,13 @@ describe("progress/favorite_artists write-time guards (#1028)", () => {
       return originalBatch(stmts);
     };
     try {
-      await applyIncomingChanges(env, device, [change({ updatedAt: 1000, positionMs: 5 }) as any], Date.now());
+      await applyIncomingTableChanges(
+        env,
+        device,
+        SYNC_TABLES.progress,
+        [change({ updatedAt: 1000, positionMs: 5 }) as any],
+        Date.now()
+      );
     } finally {
       env.DB.batch = originalBatch;
     }
@@ -1618,7 +1643,13 @@ describe("progress/favorite_artists write-time guards (#1028)", () => {
   test("a stale favorite-artist tombstone cannot overwrite a newer favorite committed after the lookup", async () => {
     const { tokenA } = await pairTwoDevices();
     const device = await deviceRowForToken(tokenA);
-    await applyIncomingFavoriteArtistChanges(env, device, [favoriteChange({ updatedAt: 500 }) as any], Date.now());
+    await applyIncomingTableChanges(
+      env,
+      device,
+      SYNC_TABLES.favoriteArtists,
+      [favoriteChange({ updatedAt: 500 }) as any],
+      Date.now()
+    );
 
     const originalBatch = env.DB.batch.bind(env.DB);
     (env.DB as any).batch = async (stmts: D1PreparedStatement[]) => {
@@ -1628,9 +1659,10 @@ describe("progress/favorite_artists write-time guards (#1028)", () => {
       return originalBatch(stmts);
     };
     try {
-      await applyIncomingFavoriteArtistChanges(
+      await applyIncomingTableChanges(
         env,
         device,
+        SYNC_TABLES.favoriteArtists,
         [favoriteChange({ updatedAt: 1000, deletedAt: 1000 }) as any],
         Date.now()
       );

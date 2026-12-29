@@ -697,20 +697,20 @@ async function handleSync(request: Request, env: Env): Promise<Response> {
   const responseHeaders = await rotateTokenIfDue(env, device, requestTokenHash, now);
 
   if (incoming.length > 0) {
-    await applyIncomingChanges(env, device, incoming, now);
+    await applyIncomingTableChanges(env, device, SYNC_TABLES.progress, incoming, now);
   }
   if (incomingFavorites.length > 0) {
-    await applyIncomingFavoriteArtistChanges(env, device, incomingFavorites, now);
+    await applyIncomingTableChanges(env, device, SYNC_TABLES.favoriteArtists, incomingFavorites, now);
   }
 
   if (incomingShows.length > 0) {
-    await applyIncomingFavoriteShowChanges(env, device, incomingShows, now);
+    await applyIncomingTableChanges(env, device, SYNC_TABLES.favoriteShows, incomingShows, now);
   }
   if (incomingLikedTracks.length > 0) {
-    await applyIncomingLikedTrackChanges(env, device, incomingLikedTracks, now);
+    await applyIncomingTableChanges(env, device, SYNC_TABLES.likedTracks, incomingLikedTracks, now);
   }
   if (incomingExternalSources.length > 0) {
-    await applyIncomingExternalSourceChanges(env, device, incomingExternalSources, now);
+    await applyIncomingTableChanges(env, device, SYNC_TABLES.externalSources, incomingExternalSources, now);
   }
 
   const {
@@ -910,10 +910,112 @@ function reserveSeqs(env: Env, groupId: string, count: number): D1PreparedStatem
   return env.DB.prepare("UPDATE seqs SET next = next + ? WHERE groupId = ?").bind(count, groupId);
 }
 
-export async function applyIncomingChanges(
+export interface TableUpsertConfig<T extends { updatedAt: number }> {
+  readonly table: string;
+  readonly keyCol: keyof T & string;
+  readonly dataCols: readonly (keyof T & string)[];
+  readonly nullableCols: readonly (keyof T & string)[];
+  readonly boolCols: readonly (keyof T & string)[];
+  /**
+   * LWW tie-break on equal `updatedAt`: `>=` lets a later arrival win; `>` (used by
+   * `liked_tracks`) rejects echo writes at equal `updatedAt` so pulled metadata is preserved.
+   */
+  readonly tieBreak: ">=" | ">";
+}
+
+export const SYNC_TABLES = {
+  progress: {
+    table: "progress",
+    keyCol: "queueKey",
+    dataCols: [
+      "title",
+      "subtitle",
+      "artUrl",
+      "trackIndex",
+      "positionMs",
+      "trackTitle",
+      "updatedAt",
+      "finished",
+      "dismissed",
+      "artist",
+      "deletedAt",
+    ],
+    nullableCols: ["artUrl", "deletedAt"],
+    boolCols: ["finished", "dismissed"],
+    tieBreak: ">=",
+  } satisfies TableUpsertConfig<ProgressFields>,
+  favoriteArtists: {
+    table: "favorite_artists",
+    keyCol: "artistKey",
+    dataCols: ["updatedAt", "deletedAt"],
+    nullableCols: ["deletedAt"],
+    boolCols: [],
+    tieBreak: ">=",
+  } satisfies TableUpsertConfig<FavoriteArtistFields>,
+  favoriteShows: {
+    table: "favorite_shows",
+    keyCol: "showKey",
+    dataCols: [
+      "artistKey",
+      "artistName",
+      "date",
+      "venue",
+      "location",
+      "updatedAt",
+      "deletedAt",
+    ],
+    nullableCols: ["venue", "location", "deletedAt"],
+    boolCols: [],
+    tieBreak: ">=",
+  } satisfies TableUpsertConfig<FavoriteShowFields>,
+  likedTracks: {
+    table: "liked_tracks",
+    keyCol: "trackKey",
+    dataCols: [
+      "backend",
+      "title",
+      "showDate",
+      "artistName",
+      "artistSlug",
+      "recordingId",
+      "venueName",
+      "durationMs",
+      "artUrl",
+      "streamUrl",
+      "sourceUrl",
+      "sourceTitle",
+      "likedAt",
+      "updatedAt",
+      "deletedAt",
+    ],
+    nullableCols: [
+      "artistSlug",
+      "recordingId",
+      "venueName",
+      "artUrl",
+      "streamUrl",
+      "sourceUrl",
+      "sourceTitle",
+      "deletedAt",
+    ],
+    boolCols: [],
+    tieBreak: ">",
+  } satisfies TableUpsertConfig<LikedTrackFields>,
+  externalSources: {
+    table: "external_sources",
+    keyCol: "queueKey",
+    dataCols: ["kind", "value", "title", "saved", "addedAt", "updatedAt", "deletedAt"],
+    nullableCols: ["deletedAt"],
+    boolCols: ["saved"],
+    tieBreak: ">=",
+  } satisfies TableUpsertConfig<ExternalSourceFields>,
+} as const;
+
+export async function applyIncomingTableChanges<T extends { updatedAt: number }>(
   env: Env,
   device: DeviceRow,
-  incoming: ProgressFields[],
+  config: TableUpsertConfig<T>,
+  incoming: T[],
   now: number
 ): Promise<number> {
   // Normalize before dedup and lookup: a badly clock-skewed device can't permanently pin a
@@ -922,28 +1024,33 @@ export async function applyIncomingChanges(
   // null-valued optionals by default rather than sending them — kotlinx.serialization only
   // writes properties differing from their default unless `encodeDefaults` is set, and
   // Swift's synthesized `Codable` uses `encodeIfPresent` for Optionals. D1's `.bind()`
-  // rejects `undefined` outright, so an omitted `artUrl`/`deletedAt` threw and the whole push
+  // rejects `undefined` outright, so an omitted nullable field threw and the whole push
   // 500'd. Both clients now send explicit nulls, but the server accepting either shape is the
   // actual fix: a client that gets this wrong should not be able to 500 the endpoint.
-  const normalized = incoming.map((change) => ({
-    ...change,
-    updatedAt: change.updatedAt > now + FUTURE_CLOCK_CLAMP_MS ? now : change.updatedAt,
-    artUrl: change.artUrl ?? null,
-    deletedAt: change.deletedAt ?? null,
-  }));
+  const normalized = incoming.map((change) => {
+    const copy = {
+      ...change,
+      updatedAt: change.updatedAt > now + FUTURE_CLOCK_CLAMP_MS ? now : change.updatedAt,
+    } as Record<string, unknown>;
+    for (const col of config.nullableCols) {
+      copy[col] = copy[col] ?? null;
+    }
+    return copy as T;
+  });
 
-  // A single push can contain the same queueKey twice. D1 applies a `env.DB.batch()` in
+  // A single push can contain the same key twice. D1 applies a `env.DB.batch()` in
   // array order regardless of `updatedAt`, so without this dedup step the last occurrence
   // would always win the row — even if an earlier occurrence in the same push has the newer
   // `updatedAt` — and both would consume a seq slot, permanently orphaning one that the pull
   // query would never return. Keeping the highest `updatedAt` (ties go to whichever occurs
   // later in the array, matching "whichever arrives later wins") means exactly one statement
   // and one seq get allocated per key, and the outcome no longer depends on array order.
-  const dedupedByKey = new Map<string, ProgressFields>();
+  const dedupedByKey = new Map<string, T>();
   for (const change of normalized) {
-    const existing = dedupedByKey.get(change.queueKey);
+    const key = (change as Record<string, unknown>)[config.keyCol] as string;
+    const existing = dedupedByKey.get(key);
     if (!existing || change.updatedAt >= existing.updatedAt) {
-      dedupedByKey.set(change.queueKey, change);
+      dedupedByKey.set(key, change);
     }
   }
   const deduped = [...dedupedByKey.values()];
@@ -952,356 +1059,68 @@ export async function applyIncomingChanges(
   // key plus the groupId. A single `IN (...)` over every incoming key 500'd the whole push
   // the moment a client had 100+ changed rows — which is exactly what a first pair with a
   // long listening history looks like.
-  const keys = deduped.map((c) => c.queueKey);
+  const keys = deduped.map((c) => (c as Record<string, unknown>)[config.keyCol] as string);
   const existingByKey = new Map<string, number>();
   for (let i = 0; i < keys.length; i += KEY_LOOKUP_CHUNK) {
     const chunk = keys.slice(i, i + KEY_LOOKUP_CHUNK);
     const placeholders = chunk.map(() => "?").join(",");
     const existingRows = await env.DB.prepare(
-      `SELECT queueKey, updatedAt FROM progress WHERE groupId = ? AND queueKey IN (${placeholders})`
+      `SELECT ${config.keyCol}, updatedAt FROM ${config.table} WHERE groupId = ? AND ${config.keyCol} IN (${placeholders})`
     )
       .bind(device.groupId, ...chunk)
-      .all<{ queueKey: string; updatedAt: number }>();
-    for (const r of existingRows.results ?? []) existingByKey.set(r.queueKey, r.updatedAt);
-  }
-
-  const accepted = deduped.filter((change) => {
-    const existingUpdatedAt = existingByKey.get(change.queueKey);
-    // >= rather than >: on an exact tie, whichever push reaches the server wins, since it
-    // is — by definition — the one arriving now. That's the seq tie-break in practice.
-    return existingUpdatedAt === undefined || change.updatedAt >= existingUpdatedAt;
-  });
-
-  if (accepted.length === 0) return 0;
-
-  const statements = accepted.map((change, i) =>
-    env.DB.prepare(
-      `INSERT INTO progress
-         (groupId, queueKey, title, subtitle, artUrl, trackIndex, positionMs, trackTitle,
-          updatedAt, finished, dismissed, artist, deletedAt, seq, lastWriterDeviceId)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${NEXT_RESERVED_SEQ}, ?)
-       ON CONFLICT (groupId, queueKey) DO UPDATE SET
-         title = excluded.title, subtitle = excluded.subtitle, artUrl = excluded.artUrl,
-         trackIndex = excluded.trackIndex, positionMs = excluded.positionMs,
-         trackTitle = excluded.trackTitle, updatedAt = excluded.updatedAt,
-         finished = excluded.finished, dismissed = excluded.dismissed, artist = excluded.artist,
-         deletedAt = excluded.deletedAt, seq = excluded.seq,
-         lastWriterDeviceId = excluded.lastWriterDeviceId
-       WHERE excluded.updatedAt >= progress.updatedAt`
-    ).bind(
-      device.groupId,
-      change.queueKey,
-      change.title,
-      change.subtitle,
-      change.artUrl,
-      change.trackIndex,
-      change.positionMs,
-      change.trackTitle,
-      change.updatedAt,
-      change.finished ? 1 : 0,
-      change.dismissed ? 1 : 0,
-      change.artist,
-      change.deletedAt,
-      accepted.length - i,
-      device.groupId,
-      device.id
-    )
-  );
-
-  await env.DB.batch([reserveSeqs(env, device.groupId, accepted.length), ...statements]);
-  return accepted.length;
-}
-
-export async function applyIncomingFavoriteArtistChanges(
-  env: Env,
-  device: DeviceRow,
-  incoming: FavoriteArtistFields[],
-  now: number
-): Promise<number> {
-  const normalized = incoming.map((change) => ({
-    ...change,
-    updatedAt: change.updatedAt > now + FUTURE_CLOCK_CLAMP_MS ? now : change.updatedAt,
-    deletedAt: change.deletedAt ?? null,
-  }));
-
-  const dedupedByKey = new Map<string, FavoriteArtistFields>();
-  for (const change of normalized) {
-    const existing = dedupedByKey.get(change.artistKey);
-    if (!existing || change.updatedAt >= existing.updatedAt) {
-      dedupedByKey.set(change.artistKey, change);
+      .all<Record<string, unknown>>();
+    for (const r of existingRows.results ?? []) {
+      existingByKey.set(r[config.keyCol] as string, r.updatedAt as number);
     }
   }
-  const deduped = [...dedupedByKey.values()];
-
-  const keys = deduped.map((c) => c.artistKey);
-  const existingByKey = new Map<string, number>();
-  for (let i = 0; i < keys.length; i += KEY_LOOKUP_CHUNK) {
-    const chunk = keys.slice(i, i + KEY_LOOKUP_CHUNK);
-    const placeholders = chunk.map(() => "?").join(",");
-    const existingRows = await env.DB.prepare(
-      `SELECT artistKey, updatedAt FROM favorite_artists WHERE groupId = ? AND artistKey IN (${placeholders})`
-    )
-      .bind(device.groupId, ...chunk)
-      .all<{ artistKey: string; updatedAt: number }>();
-    for (const r of existingRows.results ?? []) existingByKey.set(r.artistKey, r.updatedAt);
-  }
 
   const accepted = deduped.filter((change) => {
-    const existingUpdatedAt = existingByKey.get(change.artistKey);
-    return existingUpdatedAt === undefined || change.updatedAt >= existingUpdatedAt;
+    const key = (change as Record<string, unknown>)[config.keyCol] as string;
+    const existingUpdatedAt = existingByKey.get(key);
+    if (existingUpdatedAt === undefined) return true;
+    return config.tieBreak === ">"
+      ? change.updatedAt > existingUpdatedAt
+      : change.updatedAt >= existingUpdatedAt;
   });
+
   if (accepted.length === 0) return 0;
 
-  const statements = accepted.map((change, i) =>
-    env.DB.prepare(
-      `INSERT INTO favorite_artists
-         (groupId, artistKey, updatedAt, deletedAt, seq, lastWriterDeviceId)
-       VALUES (?, ?, ?, ?, ${NEXT_RESERVED_SEQ}, ?)
-       ON CONFLICT (groupId, artistKey) DO UPDATE SET
-         updatedAt = excluded.updatedAt, deletedAt = excluded.deletedAt, seq = excluded.seq,
-         lastWriterDeviceId = excluded.lastWriterDeviceId
-       WHERE excluded.updatedAt >= favorite_artists.updatedAt`
-    ).bind(device.groupId, change.artistKey, change.updatedAt, change.deletedAt, accepted.length - i, device.groupId, device.id)
-  );
-  await env.DB.batch([reserveSeqs(env, device.groupId, accepted.length), ...statements]);
-  return accepted.length;
-}
-
-export async function applyIncomingFavoriteShowChanges(
-  env: Env,
-  device: DeviceRow,
-  incoming: FavoriteShowFields[],
-  now: number
-): Promise<number> {
-  const normalized = incoming.map((change) => ({
-    ...change,
-    updatedAt: change.updatedAt > now + FUTURE_CLOCK_CLAMP_MS ? now : change.updatedAt,
-    deletedAt: change.deletedAt ?? null,
-  }));
-
-  const dedupedByKey = new Map<string, FavoriteShowFields>();
-  for (const change of normalized) {
-    const existing = dedupedByKey.get(change.showKey);
-    if (!existing || change.updatedAt >= existing.updatedAt) {
-      dedupedByKey.set(change.showKey, change);
-    }
-  }
-  const deduped = [...dedupedByKey.values()];
-
-  const keys = deduped.map((c) => c.showKey);
-  const existingByKey = new Map<string, number>();
-  for (let i = 0; i < keys.length; i += KEY_LOOKUP_CHUNK) {
-    const chunk = keys.slice(i, i + KEY_LOOKUP_CHUNK);
-    const placeholders = chunk.map(() => "?").join(",");
-    const existingRows = await env.DB.prepare(
-      `SELECT showKey, updatedAt FROM favorite_shows WHERE groupId = ? AND showKey IN (${placeholders})`
-    )
-      .bind(device.groupId, ...chunk)
-      .all<{ showKey: string; updatedAt: number }>();
-    for (const r of existingRows.results ?? []) existingByKey.set(r.showKey, r.updatedAt);
-  }
-
-  const accepted = deduped.filter((change) => {
-    const existingUpdatedAt = existingByKey.get(change.showKey);
-    return existingUpdatedAt === undefined || change.updatedAt >= existingUpdatedAt;
-  });
-  if (accepted.length === 0) return 0;
-
+  const insertCols = ["groupId", config.keyCol, ...config.dataCols, "seq", "lastWriterDeviceId"];
+  const insertPlaceholders = [
+    "?",
+    "?",
+    ...config.dataCols.map(() => "?"),
+    NEXT_RESERVED_SEQ,
+    "?",
+  ];
+  const updateSet = [...config.dataCols, "seq", "lastWriterDeviceId"]
+    .map((col) => `${col} = excluded.${col}`)
+    .join(", ");
   // The WHERE on the upsert re-checks last-writer-wins at write time: the lookup above is a
   // separate round trip, so a newer write from another device may have landed since.
-  const statements = accepted.map((change, i) =>
-    env.DB.prepare(
-      `INSERT INTO favorite_shows
-         (groupId, showKey, artistKey, artistName, date, venue, location, updatedAt, deletedAt, seq,
-          lastWriterDeviceId)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ${NEXT_RESERVED_SEQ}, ?)
-       ON CONFLICT (groupId, showKey) DO UPDATE SET
-         artistKey = excluded.artistKey, artistName = excluded.artistName, date = excluded.date,
-         venue = excluded.venue, location = excluded.location,
-         updatedAt = excluded.updatedAt, deletedAt = excluded.deletedAt, seq = excluded.seq,
-         lastWriterDeviceId = excluded.lastWriterDeviceId
-       WHERE excluded.updatedAt >= favorite_shows.updatedAt`
-    ).bind(
+  const upsertSql = `INSERT INTO ${config.table}
+       (${insertCols.join(", ")})
+     VALUES (${insertPlaceholders.join(", ")})
+     ON CONFLICT (groupId, ${config.keyCol}) DO UPDATE SET
+       ${updateSet}
+     WHERE excluded.updatedAt ${config.tieBreak} ${config.table}.updatedAt`;
+
+  const boolSet = new Set<string>(config.boolCols);
+  const statements = accepted.map((change, i) => {
+    const row = change as Record<string, unknown>;
+    const dataValues = config.dataCols.map((col) =>
+      boolSet.has(col) ? (row[col] ? 1 : 0) : row[col]
+    );
+    return env.DB.prepare(upsertSql).bind(
       device.groupId,
-      change.showKey,
-      change.artistKey,
-      change.artistName,
-      change.date,
-      change.venue,
-      change.location,
-      change.updatedAt,
-      change.deletedAt,
+      row[config.keyCol],
+      ...dataValues,
       accepted.length - i,
       device.groupId,
       device.id
-    )
-  );
-  await env.DB.batch([reserveSeqs(env, device.groupId, accepted.length), ...statements]);
-  return accepted.length;
-}
-
-export async function applyIncomingLikedTrackChanges(
-  env: Env,
-  device: DeviceRow,
-  incoming: LikedTrackFields[],
-  now: number
-): Promise<number> {
-  const normalized = incoming.map((change) => ({
-    ...change,
-    updatedAt: change.updatedAt > now + FUTURE_CLOCK_CLAMP_MS ? now : change.updatedAt,
-    artistSlug: change.artistSlug ?? null,
-    recordingId: change.recordingId ?? null,
-    venueName: change.venueName ?? null,
-    artUrl: change.artUrl ?? null,
-    streamUrl: change.streamUrl ?? null,
-    sourceUrl: change.sourceUrl ?? null,
-    sourceTitle: change.sourceTitle ?? null,
-    deletedAt: change.deletedAt ?? null,
-  }));
-
-  const dedupedByKey = new Map<string, LikedTrackFields>();
-  for (const change of normalized) {
-    const existing = dedupedByKey.get(change.trackKey);
-    if (!existing || change.updatedAt >= existing.updatedAt) {
-      dedupedByKey.set(change.trackKey, change);
-    }
-  }
-  const deduped = [...dedupedByKey.values()];
-
-  const keys = deduped.map((c) => c.trackKey);
-  const existingByKey = new Map<string, number>();
-  for (let i = 0; i < keys.length; i += KEY_LOOKUP_CHUNK) {
-    const chunk = keys.slice(i, i + KEY_LOOKUP_CHUNK);
-    const placeholders = chunk.map(() => "?").join(",");
-    const existingRows = await env.DB.prepare(
-      `SELECT trackKey, updatedAt FROM liked_tracks WHERE groupId = ? AND trackKey IN (${placeholders})`
-    )
-      .bind(device.groupId, ...chunk)
-      .all<{ trackKey: string; updatedAt: number }>();
-    for (const r of existingRows.results ?? []) existingByKey.set(r.trackKey, r.updatedAt);
-  }
-
-  const accepted = deduped.filter((change) => {
-    const existingUpdatedAt = existingByKey.get(change.trackKey);
-    return existingUpdatedAt === undefined || change.updatedAt > existingUpdatedAt;
+    );
   });
-  if (accepted.length === 0) return 0;
 
-  // The WHERE on the upsert re-checks last-writer-wins at write time: the lookup above is a
-  // separate round trip, so a newer write from another device may have landed since.
-  const statements = accepted.map((change, i) =>
-    env.DB.prepare(
-      `INSERT INTO liked_tracks
-         (groupId, trackKey, backend, title, showDate, artistName, artistSlug, recordingId,
-          venueName, durationMs, artUrl, streamUrl, sourceUrl, sourceTitle, likedAt, updatedAt,
-          deletedAt, seq, lastWriterDeviceId)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${NEXT_RESERVED_SEQ}, ?)
-       ON CONFLICT (groupId, trackKey) DO UPDATE SET
-         backend = excluded.backend, title = excluded.title, showDate = excluded.showDate,
-         artistName = excluded.artistName, artistSlug = excluded.artistSlug,
-         recordingId = excluded.recordingId, venueName = excluded.venueName,
-         durationMs = excluded.durationMs, artUrl = excluded.artUrl,
-         streamUrl = excluded.streamUrl, sourceUrl = excluded.sourceUrl,
-         sourceTitle = excluded.sourceTitle, likedAt = excluded.likedAt,
-         updatedAt = excluded.updatedAt, deletedAt = excluded.deletedAt, seq = excluded.seq,
-         lastWriterDeviceId = excluded.lastWriterDeviceId
-       WHERE excluded.updatedAt > liked_tracks.updatedAt`
-    ).bind(
-      device.groupId,
-      change.trackKey,
-      change.backend,
-      change.title,
-      change.showDate,
-      change.artistName,
-      change.artistSlug,
-      change.recordingId,
-      change.venueName,
-      change.durationMs,
-      change.artUrl,
-      change.streamUrl,
-      change.sourceUrl,
-      change.sourceTitle,
-      change.likedAt,
-      change.updatedAt,
-      change.deletedAt,
-      accepted.length - i,
-      device.groupId,
-      device.id
-    )
-  );
-  await env.DB.batch([reserveSeqs(env, device.groupId, accepted.length), ...statements]);
-  return accepted.length;
-}
-
-export async function applyIncomingExternalSourceChanges(
-  env: Env,
-  device: DeviceRow,
-  incoming: ExternalSourceFields[],
-  now: number
-): Promise<number> {
-  const normalized = incoming.map((change) => ({
-    ...change,
-    updatedAt: change.updatedAt > now + FUTURE_CLOCK_CLAMP_MS ? now : change.updatedAt,
-    deletedAt: change.deletedAt ?? null,
-  }));
-
-  const dedupedByKey = new Map<string, ExternalSourceFields>();
-  for (const change of normalized) {
-    const existing = dedupedByKey.get(change.queueKey);
-    if (!existing || change.updatedAt >= existing.updatedAt) {
-      dedupedByKey.set(change.queueKey, change);
-    }
-  }
-  const deduped = [...dedupedByKey.values()];
-
-  const keys = deduped.map((c) => c.queueKey);
-  const existingByKey = new Map<string, number>();
-  for (let i = 0; i < keys.length; i += KEY_LOOKUP_CHUNK) {
-    const chunk = keys.slice(i, i + KEY_LOOKUP_CHUNK);
-    const placeholders = chunk.map(() => "?").join(",");
-    const existingRows = await env.DB.prepare(
-      `SELECT queueKey, updatedAt FROM external_sources WHERE groupId = ? AND queueKey IN (${placeholders})`
-    )
-      .bind(device.groupId, ...chunk)
-      .all<{ queueKey: string; updatedAt: number }>();
-    for (const r of existingRows.results ?? []) existingByKey.set(r.queueKey, r.updatedAt);
-  }
-
-  const accepted = deduped.filter((change) => {
-    const existingUpdatedAt = existingByKey.get(change.queueKey);
-    return existingUpdatedAt === undefined || change.updatedAt >= existingUpdatedAt;
-  });
-  if (accepted.length === 0) return 0;
-
-  // The WHERE on the upsert re-checks last-writer-wins at write time: the lookup above is a
-  // separate round trip, so a newer write from another device may have landed since.
-  const statements = accepted.map((change, i) =>
-    env.DB.prepare(
-      `INSERT INTO external_sources
-         (groupId, queueKey, kind, value, title, saved, addedAt, updatedAt, deletedAt, seq,
-          lastWriterDeviceId)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ${NEXT_RESERVED_SEQ}, ?)
-       ON CONFLICT (groupId, queueKey) DO UPDATE SET
-         kind = excluded.kind, value = excluded.value, title = excluded.title,
-         saved = excluded.saved, addedAt = excluded.addedAt, updatedAt = excluded.updatedAt,
-         deletedAt = excluded.deletedAt, seq = excluded.seq,
-         lastWriterDeviceId = excluded.lastWriterDeviceId
-       WHERE excluded.updatedAt >= external_sources.updatedAt`
-    ).bind(
-      device.groupId,
-      change.queueKey,
-      change.kind,
-      change.value,
-      change.title,
-      change.saved ? 1 : 0,
-      change.addedAt,
-      change.updatedAt,
-      change.deletedAt,
-      accepted.length - i,
-      device.groupId,
-      device.id
-    )
-  );
   await env.DB.batch([reserveSeqs(env, device.groupId, accepted.length), ...statements]);
   return accepted.length;
 }
