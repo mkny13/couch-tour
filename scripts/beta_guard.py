@@ -230,16 +230,19 @@ def write_step_summary(text: str) -> None:
             print(f"Warning: could not write to GITHUB_STEP_SUMMARY: {e}", file=sys.stderr)
 
 
-def create_issue(title: str, body: str) -> int:
-    """Create a new issue with labels type:chore and p2. Return issue number."""
-    out = run_gh([
+def create_issue(title: str, body: str, extra_labels: tuple[str, ...] = ()) -> int:
+    """Create a new issue with labels type:chore, p2, and any extra_labels. Return issue number."""
+    args = [
         "issue", "create",
         "--repo", REPO_SLUG,
         "--title", title,
         "--body", body,
         "--label", "type:chore",
         "--label", "p2",
-    ])
+    ]
+    for label in extra_labels:
+        args.extend(["--label", label])
+    out = run_gh(args)
     url = out.strip().splitlines()[-1] if out.strip() else ""
     if m := re.search(r"/issues/(\d+)\s*$", url):
         return int(m.group(1))
@@ -321,7 +324,7 @@ def run_mac_guard(releases: list[dict]) -> dict:
         comment_on_issue(existing, f"Still missing a Mac zip: {', '.join(tags)}.")
         action, number = "comment", existing
     else:
-        number = create_issue(title, render_mac_body(missing))
+        number = create_issue(title, render_mac_body(missing), extra_labels=("mahler",))
         action = "create"
     msg = f"Mac build guard: {', '.join(tags)} lack a Mac zip. {action} issue #{number}."
     print(msg)

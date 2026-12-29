@@ -123,7 +123,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release upload "$TAG_NAME" "$ZIP_PATH" --clobber
+          python3 scripts/upload_mac_release.py "$TAG_NAME" "$ZIP_PATH"
 
       - name: Sign update and regenerate appcast
         env:
