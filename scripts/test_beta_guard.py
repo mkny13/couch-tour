@@ -317,7 +317,17 @@ class MacZipGuardTests(unittest.TestCase):
         with mock.patch.object(beta_guard, "run_gh", side_effect=gh):
             res = beta_guard.run_mac_guard(releases)
         self.assertEqual((res["action"], res["issue"]), ("create", 700))
-        self.assertTrue(any(c[:2] == ["issue", "create"] and "Mac build missing: v0.87" in c for c in calls))
+        create_calls = [c for c in calls if c[:2] == ["issue", "create"]]
+        self.assertEqual(len(create_calls), 1)
+        self.assertIn("Mac build missing: v0.87", create_calls[0])
+        label_pairs = [
+            create_calls[0][i + 1]
+            for i in range(len(create_calls[0]) - 1)
+            if create_calls[0][i] == "--label"
+        ]
+        self.assertIn("mahler", label_pairs)
+        self.assertIn("type:chore", label_pairs)
+        self.assertIn("p2", label_pairs)
 
         with mock.patch.object(beta_guard, "run_gh",
                                side_effect=lambda a: gh(a, '[{"number": 700, "title": "Mac build missing: v0.87"}]')):
