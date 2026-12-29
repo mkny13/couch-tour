@@ -973,7 +973,7 @@ private fun Progress.toWire() = SyncProgressWire(
     deletedAt = deletedAt,
 )
 
-private fun SyncProgressWire.toEntity() = Progress(
+internal fun SyncProgressWire.toEntity() = Progress(
     queueKey = queueKey, title = title, subtitle = subtitle, artUrl = artUrl,
     trackIndex = trackIndex, positionMs = positionMs, trackTitle = trackTitle,
     updatedAt = updatedAt, finished = finished, dismissed = dismissed, artist = artist,

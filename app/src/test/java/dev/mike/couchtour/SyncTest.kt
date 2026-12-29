@@ -1273,4 +1273,28 @@ class SyncNowPlayingTest {
         // Sync surfaced the pulled row (In Progress would update), but Now Playing is untouched.
         assertEquals("show:1997-11-17", SyncSession.lastPulledProgress.value!!.queueKey)
     }
+
+    @kotlinx.serialization.Serializable
+    private data class SyncMergeCase(
+        val name: String,
+        val local: SyncProgressWire? = null,
+        val pulled: SyncProgressWire,
+        val expected: SyncProgressWire,
+    )
+
+    @Test
+    fun `shared LWW merge cases agree with expected winner`() = runBlocking {
+        val raw = javaClass.classLoader!!.getResourceAsStream("fixtures/sync_merge_cases.json")!!
+            .bufferedReader().use { it.readText() }
+        val cases = kotlinx.serialization.json.Json.decodeFromString<List<SyncMergeCase>>(raw)
+        assertTrue(cases.isNotEmpty())
+
+        for (case in cases) {
+            db.clearAllTables()
+            case.local?.let { db.progressDao().put(it.toEntity()) }
+            db.progressDao().applyFromSync(case.pulled.toEntity())
+            val actual = db.progressDao().changedSince(0L).singleOrNull()
+            assertEquals(case.name, case.expected.toEntity(), actual)
+        }
+    }
 }

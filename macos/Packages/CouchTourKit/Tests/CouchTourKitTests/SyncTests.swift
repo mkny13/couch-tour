@@ -1200,6 +1200,76 @@ final class SyncSessionTests: XCTestCase {
         XCTAssertTrue(secondBody.contains(#""queueKey":"show:1997-11-17""#), secondBody)
         XCTAssertFalse(secondBody.contains(#"m3u:bad"#), "skipped row should not be re-sent: \(secondBody)")
     }
+
+    private struct SyncMergeCase: Decodable {
+        let name: String
+        let local: SyncProgressWire?
+        let pulled: SyncProgressWire
+        let expected: SyncProgressWire
+    }
+
+    func testSharedLWWMergeCasesAgreeWithExpectedWinner() throws {
+        let data = try fixtureData("sync_merge_cases.json")
+        let cases = try JSONDecoder().decode([SyncMergeCase].self, from: data)
+        XCTAssertFalse(cases.isEmpty)
+
+        for mergeCase in cases {
+            let caseStore = try ProgressStore.inMemory()
+            if let local = mergeCase.local {
+                try caseStore.put(local.toEntity())
+            }
+            try caseStore.applyFromSync(mergeCase.pulled.toEntity())
+            let actual = try caseStore.changedSince(0).first
+            XCTAssertEqual(actual, mergeCase.expected.toEntity(), mergeCase.name)
+        }
+    }
+
+    func testGenericChunkToPushPreservesRunBoundariesAcrossTypes() {
+        let shows = (0..<420).map { i in
+            FavoriteShowSyncRow(
+                showKey: "phish/2020-01-\(i)",
+                artistKey: "phish",
+                artistName: "Phish",
+                date: "2020-01-01",
+                updatedAt: i < 390 ? Int64(i) : 390
+            )
+        }
+        let showChunk = SyncSession.chunkToPush(shows, updatedAt: \.updatedAt)
+        XCTAssertEqual(390, showChunk.count)
+
+        let artists = (0..<420).map { i in
+            FavoriteArtistSyncRow(artistKey: "artist-\(i)", updatedAt: Int64(i))
+        }
+        let artistChunk = SyncSession.chunkToPush(artists, updatedAt: \.updatedAt)
+        XCTAssertEqual(400, artistChunk.count)
+
+        let likes = (0..<420).map { i in
+            LikedTrackRecord(
+                trackId: "track-\(i)",
+                backend: "relisten",
+                showDate: "1997-11-22",
+                title: "Tweezer",
+                durationMs: 1000,
+                updatedAt: Int64(i)
+            )
+        }
+        let likeChunk = SyncSession.chunkToPush(likes) { $0.updatedAt ?? 0 }
+        XCTAssertEqual(400, likeChunk.count)
+
+        let externals = (0..<420).map { i in
+            ExternalSourceRecord(
+                queueKey: "archive:item-\(i)",
+                kind: "archive",
+                value: "item-\(i)",
+                title: "Item \(i)",
+                saved: true,
+                addedAt: Int64(i),
+                updatedAt: Int64(i)
+            )
+        }
+        let externalChunk = SyncSession.chunkToPush(externals, updatedAt: \.updatedAt)
+        XCTAssertEqual(400, externalChunk.count)
+    }
 }
 
 final class PeriodicSyncPolicyTests: XCTestCase {
