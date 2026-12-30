@@ -63,6 +63,9 @@ jobs:
           swift package resolve --package-path macos/Packages/CouchTourKit
           git -C macos/Packages/CouchTourKit diff --exit-code -- Package.resolved
 
+      - name: Run debug signing tests
+        run: bash macos/scripts/test-debug-signing.sh
+
   macos-build:
     needs: changes
     if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.macos == 'true'
