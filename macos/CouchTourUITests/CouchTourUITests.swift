@@ -920,8 +920,11 @@ final class CouchTourUITests: XCTestCase {
         XCTAssertGreaterThan(nextStopVenue.frame.width, 0,
                              "home.nextstop.link.venue collapsed to zero width")
         let nextStopChip = assertWithinAXDepth(in: window, identifier: "home.next_tour_stops.chip", prefixMatch: true)
-        XCTAssertGreaterThan(nextStopChip.frame.width, homeScreen.frame.width * 0.6,
+        let trackTourButton = assertWithinAXDepth(in: window, identifier: "home.track_tour")
+        XCTAssertGreaterThan(nextStopChip.frame.width, homeScreen.frame.width * 0.5,
                              "home.next_tour_stops.chip (\(nextStopChip.frame.width)pt) collapsed instead of spanning home.screen (\(homeScreen.frame.width)pt)")
+        XCTAssertLessThanOrEqual(trackTourButton.frame.minX - nextStopChip.frame.maxX, 16,
+                                 "home.next_tour_stops.chip (\(nextStopChip.frame.maxX)pt) did not expand to home.track_tour (\(trackTourButton.frame.minX)pt)")
 
         _ = assertWithinAXDepth(in: window, identifier: "home.inprogress.link.artist")
         let inProgressDate = assertWithinAXDepth(in: window, identifier: "home.inprogress.link.date")

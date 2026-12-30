@@ -135,7 +135,7 @@ struct ExternalSourceView: View {
                     url: UITestAudioFixture.externalURL,
                     showDate: "",
                     venueName: "",
-                    artist: "Grateful Dead"
+                    artist: "UI Test Artist"
                 ),
                 PlayableTrack(
                     id: "audit-ext-2",
@@ -146,7 +146,7 @@ struct ExternalSourceView: View {
                     url: UITestAudioFixture.externalURL,
                     showDate: "",
                     venueName: "",
-                    artist: "Grateful Dead"
+                    artist: "UI Test Artist"
                 ),
             ]
             title = "UI Test Archive Item"
