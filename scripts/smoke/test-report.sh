@@ -45,9 +45,21 @@ run fail-wrong-waiver FAIL --results "$DATA/fail.tsv" --waive some-other-id - "i
 run fail-issue FAIL --results "$DATA/fail.tsv" --issue search-artist-hit=https://example.test/issues/1
 check "fail-issue: issue link listed" grep -q 'Issue: https://example.test/issues/1' "$TMP/fail-issue.md"
 
-run skip PASS --results "$DATA/skip.tsv"
+run skip FAIL --results "$DATA/skip.tsv"
 check "skip: Skipped table lists the skip" grep -q 'favorite-persists-across-relaunch.*not signed in' "$TMP/skip.md"
 check "skip: reported as not verified" grep -q 'Skipped (not verified)' "$TMP/skip.md"
+check "skip: blocking reason names skipped journey" grep -qE 'Blocked by.*favorite-persists-across-relaunch' "$TMP/skip.md"
+
+run skip-waived PASS --results "$DATA/skip.tsv" --waive favorite-persists-across-relaunch - "account sign-in unavailable"
+check "skip-waived: Waived: line present" grep -qx 'Waived: favorite-persists-across-relaunch - account sign-in unavailable' "$TMP/skip-waived.md"
+
+: > "$TMP/14pass-1skip.tsv"
+for n in $(seq 1 14); do
+  printf 'mac\tjourney-%d\tPASS\tok\n' "$n" >> "$TMP/14pass-1skip.tsv"
+done
+printf 'sync\tfavorite-syncs-mac-to-android\tSKIP\tpairing failed\n' >> "$TMP/14pass-1skip.tsv"
+run fourteen-pass-one-skip FAIL --results "$TMP/14pass-1skip.tsv"
+check "14-pass-1-skip: blocking reason names skipped journey" grep -qE 'Blocked by.*favorite-syncs-mac-to-android' "$TMP/fourteen-pass-one-skip.md"
 
 run preflight FAIL --results "$DATA/preflight.tsv"
 check "preflight: names the platform that did not run" grep -q '`android`: No Android device' "$TMP/preflight.md"
@@ -65,8 +77,8 @@ check "unverified: no journey is not covered" grep -q '^| #347 | Other thing | n
 run no-unverified PASS --results "$DATA/all-pass.tsv"
 check "no --unverified-issues: no section" test "$(grep -c '^## Unverified shipped issues' "$TMP/no-unverified.md")" = 0
 
-# Two result files merge into one report.
-run merged PASS --results "$DATA/all-pass.tsv" --results "$DATA/skip.tsv"
+# Two result files merge into one report (unwaived SKIP in skip.tsv still blocks PASS).
+run merged FAIL --results "$DATA/all-pass.tsv" --results "$DATA/skip.tsv"
 
 # An empty run verifies nothing and can't pass.
 : > "$TMP/empty.tsv"

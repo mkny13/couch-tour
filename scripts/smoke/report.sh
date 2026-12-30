@@ -17,7 +17,7 @@ Options:
                             that could not be run (runner exit 2).
   --tag <tag>               Beta tag the run was made against
   --out <report.md>         Report file to write
-  --waive <id> - <reason>   Accept a FAIL journey (repeatable; "<id> - <reason>" as one argument also works)
+  --waive <id> - <reason>   Accept a FAIL or SKIP journey (repeatable; "<id> - <reason>" as one argument also works)
   --not-run <platform> - <reason>
                             Same as a preflight line, given on the command line (repeatable)
   --issue <id>=<url>        Link a filed bug issue to a failing journey (repeatable)
@@ -29,9 +29,8 @@ Options:
   --commit <sha>            Commit shown in the footer (default: git rev-parse --short HEAD)
   -h, --help                Print this usage message
 
-Verdict: "Smoke: PASS" only if no journey is FAIL (or each FAIL is waived) and no platform failed
-preflight. SKIP is reported as "not verified" and neither passes nor blocks. A run with no results
-is FAIL.
+Verdict: "Smoke: PASS" only if no journey is FAIL or SKIP (or each FAIL/SKIP is waived) and no
+platform failed preflight. Unwaived SKIPs block "Smoke: PASS". A run with no results is FAIL.
 EOF2
 }
 
@@ -112,11 +111,18 @@ while IFS= read -r f; do
 done < <(printf '%s\n' "${RESULTS[@]}")
 
 # Verdict
-unwaived=0; waived_hit=(); fails=0; skips=0; passes=0
+unwaived=0; waived_hit=(); unwaived_skips=(); fails=0; skips=0; passes=0
 for ((i = 0; i < ${#ROW_ID[@]}; i++)); do
   case "${ROW_STATUS[$i]}" in
     PASS) passes=$((passes + 1)) ;;
-    SKIP) skips=$((skips + 1)) ;;
+    SKIP)
+      skips=$((skips + 1))
+      if lookup "${ROW_ID[$i]}" WAIVE_IDS WAIVE_REASONS >/dev/null; then
+        waived_hit+=("${ROW_ID[$i]}")
+      else
+        unwaived=$((unwaived + 1))
+        unwaived_skips+=("${ROW_ID[$i]}")
+      fi ;;
     FAIL)
       fails=$((fails + 1))
       if lookup "${ROW_ID[$i]}" WAIVE_IDS WAIVE_REASONS >/dev/null; then
@@ -183,6 +189,18 @@ mkdir -p "$(dirname "$OUT")"
   fi
   echo "$passes passed, $fails failed (${#waived_hit[@]} waived), $skips skipped."
   echo
+  skip_list=""
+  if [[ ${#unwaived_skips[@]} -gt 0 ]]; then
+    seen_skip=" "
+    for sid in "${unwaived_skips[@]}"; do
+      [[ "$seen_skip" == *" $sid "* ]] && continue
+      seen_skip+="$sid "
+      [[ -n "$skip_list" ]] && skip_list+=", "
+      skip_list+="\`$sid\`"
+    done
+    echo "Blocked by unwaived skipped journeys: $skip_list."
+    echo
+  fi
 
   if [[ ${#NOTRUN_PLATFORMS[@]} -gt 0 ]]; then
     echo "## Platforms that did not run"
@@ -225,6 +243,10 @@ mkdir -p "$(dirname "$OUT")"
   if [[ $skips -gt 0 ]]; then
     echo "## Skipped (not verified)"
     echo
+    if [[ -n "$skip_list" ]]; then
+      echo "**Unwaived SKIPs block \`Smoke: PASS\`: $skip_list.**"
+      echo
+    fi
     echo "| id | platform | reason |"
     echo "|---|---|---|"
     for ((i = 0; i < ${#ROW_ID[@]}; i++)); do
