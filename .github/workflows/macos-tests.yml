@@ -9,16 +9,32 @@ name: macOS unit tests
 # covered by the harness (sort, tag filter, context menu, artwork badge).
 on:
   pull_request:
-    paths:
-      - "macos/**"
-      - ".github/workflows/macos-tests.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      macos: ${{ steps.filter.outputs.macos }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            macos:
+              - 'macos/**'
+              - '.github/workflows/macos-tests.yml'
+
   macos-test:
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.macos == 'true'
     runs-on: macos-15
     timeout-minutes: 15
     steps:
@@ -48,6 +64,8 @@ jobs:
           git -C macos/Packages/CouchTourKit diff --exit-code -- Package.resolved
 
   macos-build:
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.macos == 'true'
     runs-on: macos-15
     timeout-minutes: 30
     steps:
@@ -86,3 +104,29 @@ jobs:
       - name: Run macOS XCUITests
         working-directory: macos
         run: xcodebuild -project CouchTour.xcodeproj -scheme CouchTour -configuration Debug -destination 'platform=macOS' test -only-testing:CouchTourUITests CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=
+
+  macos-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: [changes, macos-test, macos-build]
+    if: always()
+    steps:
+      - name: Check macOS test and build results
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          MACOS_TEST_RESULT: ${{ needs.macos-test.result }}
+          MACOS_BUILD_RESULT: ${{ needs.macos-build.result }}
+        run: |
+          echo "changes=$CHANGES_RESULT macos-test=$MACOS_TEST_RESULT macos-build=$MACOS_BUILD_RESULT"
+          if [ "$CHANGES_RESULT" != "success" ]; then
+            echo "FAIL: changes job result was '$CHANGES_RESULT'" >&2
+            exit 1
+          fi
+          for pair in "macos-test:$MACOS_TEST_RESULT" "macos-build:$MACOS_BUILD_RESULT"; do
+            name="${pair%%:*}"
+            res="${pair#*:}"
+            if [ "$res" != "success" ] && [ "$res" != "skipped" ]; then
+              echo "FAIL: $name job result was '$res'" >&2
+              exit 1
+            fi
+          done

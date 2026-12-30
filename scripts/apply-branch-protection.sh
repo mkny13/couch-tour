@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# Applies main's branch protection: require the `test` check (job id in
-# .github/workflows/test.yml), nothing else. Run once, after the PR that removed test.yml's
-# paths: filter has merged — applying it earlier could gate that PR on a check that skips.
+# Applies main's branch protection: require the `test` (.github/workflows/test.yml),
+# `macos-gate` (.github/workflows/macos-tests.yml), and `checks-gate`
+# (.github/workflows/checks.yml) checks, nothing else. Run once, after the PR adding the
+# gate jobs has merged — applying it earlier would gate that PR on checks that do not yet
+# exist on main.
 # Needs repo admin. Usage: scripts/apply-branch-protection.sh [--dry-run]
 set -euo pipefail
 
@@ -18,7 +20,7 @@ esac
 # strict=false: no "branch must be up to date" rule, so Mahler's conductor can merge on green
 # (D18). No required reviews, no admin enforcement, no push restrictions.
 PAYLOAD='{
-  "required_status_checks": {"strict": false, "contexts": ["test"]},
+  "required_status_checks": {"strict": false, "contexts": ["test", "macos-gate", "checks-gate"]},
   "enforce_admins": false,
   "required_pull_request_reviews": null,
   "restrictions": null
