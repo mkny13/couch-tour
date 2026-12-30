@@ -19,6 +19,13 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# codesign needs the signing keychain in the user search list on a machine that has no other
+# copy of the identity (CI runners). The list lives under $HOME, so a private HOME lets the test
+# set it without touching the real one, and hides any real "Couch Tour Signing" cert that
+# would otherwise let this pass locally but fail in CI.
+export HOME="$work/home"
+mkdir -p "$HOME/Library/Preferences"
+
 fails=0
 pass() { echo "ok   - $1"; }
 fail() { echo "FAIL - $1"; fails=$((fails + 1)); }
@@ -26,6 +33,7 @@ fail() { echo "FAIL - $1"; fails=$((fails + 1)); }
 # --- Keychains -----------------------------------------------------------------------------
 security create-keychain -p "$kc_pass" "$empty_kc"
 security create-keychain -p "$kc_pass" "$cert_kc"
+security list-keychains -d user -s "$cert_kc"   # private list: see HOME above
 security unlock-keychain -p "$kc_pass" "$cert_kc"
 security set-keychain-settings "$cert_kc"   # no auto-lock timeout during the run
 
@@ -106,7 +114,7 @@ signed_app="$work/Signed.app"
 make_app "$adhoc_app"
 make_app "$signed_app"
 codesign --force --sign - "$adhoc_app" 2>/dev/null
-codesign --force --keychain "$cert_kc" --sign "Couch Tour Signing" "$signed_app" 2>/dev/null \
+codesign --force --keychain "$cert_kc" --sign "Couch Tour Signing" "$signed_app" \
   || fail "fixture: could not sign with ephemeral identity"
 
 if "$check" "$adhoc_app" "$cert_kc" >/dev/null 2>&1; then
