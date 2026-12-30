@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 
 final class CouchTourUITests: XCTestCase {
@@ -969,7 +970,18 @@ final class CouchTourUITests: XCTestCase {
         // 4. ExpandedNowPlayingView sheet: bounded AX depth, clicking nowplaying.link.date dismisses sheet & navigates to show.detail.
         let expandButton = playerRail.buttons["Expand Now Playing to fill the window"].firstMatch
         XCTAssertTrue(expandButton.waitForExistence(timeout: 5), "Expand Now Playing button missing")
-        expandButton.click()
+        XCTAssertGreaterThanOrEqual(expandButton.frame.minX, playerRail.frame.minX - 1,
+                                    "Expand button starts left of player.rail")
+        XCTAssertLessThanOrEqual(expandButton.frame.maxX, window.frame.maxX + 1,
+                                 "Expand button extends past the window")
+        // CI's 1024pt-wide display is narrower than the window, which leaves the rail off screen
+        // where nothing can click it. Only then, open the sheet with the View menu's shortcut.
+        let screenWidth = NSScreen.screens.first?.frame.width ?? 0
+        if expandButton.frame.maxX <= screenWidth {
+            expandButton.click()
+        } else {
+            app.typeKey("i", modifierFlags: [.command, .option])
+        }
 
         let sheet = app.sheets.firstMatch
         XCTAssertTrue(sheet.waitForExistence(timeout: 10), "Expanded Now Playing sheet did not appear")
