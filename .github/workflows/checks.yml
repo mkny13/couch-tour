@@ -117,6 +117,38 @@ jobs:
       - uses: actions/checkout@v7
       - name: Check Android and macOS test fixtures match
         run: bash macos/scripts/check-fixtures.sh
+  script-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Test upload_mac_release.py
+        run: python3 scripts/test_upload_mac_release.py
+      - name: Test beta_guard.py
+        run: python3 scripts/test_beta_guard.py
+      - name: Test smoke-nudge.sh
+        run: bash scripts/test_smoke_nudge.sh
+      - name: Test cut-beta.py
+        run: python3 scripts/test_cut_beta.py
+      - name: Test contract shape_check.py
+        run: python3 scripts/contracts/test_shape_check.py
+      - name: Test verify-comment.py
+        run: python3 scripts/smoke/test_verify_comment.py
+      - name: Test preflight-ax.sh
+        run: bash scripts/smoke/test-preflight-ax.sh
+      - name: Test uat-server.py
+        run: python3 scripts/test_uat_server.py
+      - name: Check AXIdentifiers hygiene
+        run: bash macos/scripts/check-ax-ids.sh
+  unreferenced-scripts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Self-test the unreferenced-scripts check
+        run: scripts/checks/test_check_unreferenced_scripts.sh
+      - name: Check all test and check scripts are referenced in workflows
+        run: scripts/checks/check-unreferenced-scripts.sh
 
   # Any new job added to checks.yml must also be added to checks-gate.needs
   # so its failure blocks merging under branch protection.
@@ -137,6 +169,8 @@ jobs:
       - sync-audit
       - sync-tests
       - fixtures
+      - script-tests
+      - unreferenced-scripts
     steps:
       - name: Verify all check jobs succeeded
         env:
