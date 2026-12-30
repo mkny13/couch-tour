@@ -146,5 +146,85 @@ VENUE_SCREEN="venue.screen" RESULT=""
 android_run_entity_links
 [[ "$RESULT" == "android|FAIL|"*"venue page lists no shows"* ]] && ok "android entity-links fails on empty venue page" || bad "android entity-links empty venue: $RESULT"
 
+# --- android no-unfavorited-in-favorites
+load run-android.sh android_run_no_unfavorited_in_favorites
+android_is_signed_in() { [[ "$SIGNED_IN" == true ]]; }
+android_scroll_to() { [[ "$HAS_FAV_LIST" == true ]]; }
+android_parse() {
+  if [[ "$1" == "query" && "$2" == "favorites.row." ]]; then
+    printf '%s\n' "${FAV_QUERY_ROWS[@]}"
+  fi
+}
+android::tap() { :; }
+android::wait_for_tag() { :; }
+
+SIGNED_IN=true HAS_FAV_LIST=true NO_INPUT=false
+FAV_QUERY_ROWS=(
+  $'dev.mike.couchtour.beta:id/favorites.row.phishin:phish\t[0,0][100,100]\tandroid.view.View\tPhish\t'
+  $'dev.mike.couchtour.beta:id/favorites.row.relisten:moe\t[0,100][100,200]\tandroid.view.View\tmoe.\t'
+)
+RESULT=""
+android_run_no_unfavorited_in_favorites
+[[ "$RESULT" == "android|PASS|"* ]] && ok "android no-unfavorited-in-favorites passes for valid rows" || bad "android no-unfavorited-in-favorites pass: $RESULT"
+
+FAV_QUERY_ROWS=(
+  $'dev.mike.couchtour.beta:id/favorites.row.phishin:phish\t[0,0][100,100]\tandroid.view.View\tPhish\t'
+  $'dev.mike.couchtour.beta:id/favorites.row.mockup_band\t[0,100][100,200]\tandroid.view.View\tMockup Band\t'
+)
+RESULT=""
+android_run_no_unfavorited_in_favorites
+[[ "$RESULT" == "android|FAIL|"* ]] && ok "android no-unfavorited-in-favorites fails on malformed/mockup row" || bad "android no-unfavorited-in-favorites fail: $RESULT"
+
+SIGNED_IN=false RESULT=""
+android_run_no_unfavorited_in_favorites
+[[ "$RESULT" == "android|SKIP|"* ]] && ok "android no-unfavorited-in-favorites skips when signed out" || bad "android no-unfavorited-in-favorites signed-out: $RESULT"
+
+SIGNED_IN=true NO_INPUT=true RESULT=""
+android_run_no_unfavorited_in_favorites
+[[ "$RESULT" == "android|SKIP|"* ]] && ok "android no-unfavorited-in-favorites skips when --no-input" || bad "android no-unfavorited-in-favorites no-input: $RESULT"
+
+# --- android live-data-not-mockup
+load run-android.sh android_run_live_data_not_mockup
+NO_INPUT=false
+android_is_signed_in() { [[ "$SIGNED_IN" == true ]]; }
+android_scroll_to() { [[ "$HAS_FAV_LIST" == true ]]; }
+android_parse() {
+  case "$1:$2" in
+    query:favorites.row.) printf 'dev.mike.couchtour.beta:id/favorites.row.phishin:phish\t[0,0][100,100]\tandroid.view.View\tPhish\t\n' ;;
+    query:shows.row.) [[ "$HAS_SHOWS" == true ]] && printf 'dev.mike.couchtour.beta:id/shows.row.2024-08-14\t[0,0][100,100]\tandroid.view.View\t2024-08-14\t\n' ;;
+  esac
+}
+android::wait_for_tag() {
+  case "$1" in
+    nav.home) return 0 ;;
+    artist.screen) [[ "$HAS_ARTIST" == true ]] ;;
+    artist.period.row.) [[ "$HAS_PERIOD" == true ]] ;;
+    shows.row.) [[ "$HAS_SHOWS" == true ]] ;;
+    show.link.artist) [[ "$HAS_SHOW_LINK" == true ]] ;;
+    *) return 1 ;;
+  esac
+}
+android::tap() { :; }
+
+SIGNED_IN=true HAS_FAV_LIST=true HAS_ARTIST=true HAS_PERIOD=true HAS_SHOWS=true HAS_SHOW_LINK=true RESULT=""
+android_run_live_data_not_mockup
+[[ "$RESULT" == "android|PASS|"* ]] && ok "android live-data-not-mockup passes when live show loads" || bad "android live-data-not-mockup pass: $RESULT"
+
+HAS_SHOW_LINK=false RESULT=""
+android_run_live_data_not_mockup
+[[ "$RESULT" == "android|FAIL|"* ]] && ok "android live-data-not-mockup fails when show.link.artist missing" || bad "android live-data-not-mockup fail show.link.artist: $RESULT"
+
+HAS_SHOW_LINK=true HAS_SHOWS=false RESULT=""
+android_run_live_data_not_mockup
+[[ "$RESULT" == "android|FAIL|"* ]] && ok "android live-data-not-mockup fails when shows.row. missing" || bad "android live-data-not-mockup fail shows.row: $RESULT"
+
+SIGNED_IN=false RESULT=""
+android_run_live_data_not_mockup
+[[ "$RESULT" == "android|SKIP|"* ]] && ok "android live-data-not-mockup skips when signed out" || bad "android live-data-not-mockup signed-out: $RESULT"
+
+SIGNED_IN=true NO_INPUT=true RESULT=""
+android_run_live_data_not_mockup
+[[ "$RESULT" == "android|SKIP|"* ]] && ok "android live-data-not-mockup skips when --no-input" || bad "android live-data-not-mockup no-input: $RESULT"
+
 if [[ $failures -gt 0 ]]; then echo "$failures failure(s)"; exit 1; fi
 echo "all journey route checks passed"

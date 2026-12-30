@@ -127,6 +127,7 @@ CCTV_WEEKLY_RUN_SMOKE="$MOCK_SMOKE" CCTV_WEEKLY_PROMOTE="$MOCK_PROMOTE" \
     bash "$WEEKLY_SCRIPT" --no-gate >"$out5" 2>&1
 check "5. passing smoke triggers auto-promotion" grep -q "promote: v0.88" "$PROMOTE_LOG"
 check "5. passing smoke logs auto-promote message" grep -q "auto-promoting to production" "$out5"
+check "5. run-smoke receives standing jam-chart-note-details waiver" grep -q -- "--waive jam-chart-note-details - requires interactive jam-chart playback with note expanded" "$SMOKE_LOG"
 
 # 6. Non-dry-run with failing smoke suite: does NOT trigger promotion, beta stays a beta
 touch "$STATE_DIR/smoke_fails"
