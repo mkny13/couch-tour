@@ -12,6 +12,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
  * Parameterized multi-source matrix gate (#1231, from audit #1225).
@@ -21,6 +22,7 @@ import org.robolectric.RobolectricTestRunner
  * Now Playing route/identity resolution so non-default sources cannot silently fall through.
  */
 @RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class SourceMatrixTest {
 
     private data class MatrixCase(
