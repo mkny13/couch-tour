@@ -1,5 +1,5 @@
 name: Contract drift check
-# Weekly: re-record the live phish.in and Relisten responses to a temp dir and compare their
+# Weekly: re-record the live phish.in, Relisten and archive.org responses to a temp dir and compare their
 # shape (keys and types, not values) with the committed fixtures (D320). Never runs on PRs.
 on:
   schedule:
@@ -21,7 +21,7 @@ jobs:
         with:
           python-version: "3.12"
 
-      # --skip-failed: a phish.in/Relisten outage skips that endpoint instead of failing.
+      # --skip-failed: an upstream outage skips that endpoint instead of failing.
       - name: Record live responses
         run: python3 scripts/contracts/record.py --skip-failed --out-dir "$RUNNER_TEMP/fresh"
 

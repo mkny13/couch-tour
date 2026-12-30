@@ -1,0 +1,53 @@
+[
+  {
+    "artist_id": 4,
+    "artist_uuid": "ca53d281-0041-ae33-a050-c87702d93b0c",
+    "created_at": "2026-12-20T08:46:26Z",
+    "id": 283217,
+    "latitude": null,
+    "location": "Telluride, CO",
+    "longitude": null,
+    "name": "\"Fly Me To The Moon Saloon\"",
+    "past_names": null,
+    "shows_at_venue": 1,
+    "slug": "fly-me-to-the-moon-saloon",
+    "sortName": "\"Fly Me To The Moon Saloon\"",
+    "updated_at": "2025-08-20T17:29:47Z",
+    "upstream_identifier": "\"Fly Me To The Moon Saloon\"Telluride, CO",
+    "uuid": "851af29d-cb40-177d-e7eb-b2958bc34242"
+  },
+  {
+    "artist_id": 4,
+    "artist_uuid": "ca53d281-0041-ae33-a050-c87702d93b0c",
+    "created_at": "2026-12-20T06:00:57Z",
+    "id": 280588,
+    "latitude": null,
+    "location": "Amherst, MA",
+    "longitude": null,
+    "name": "\"Spring Fling\"",
+    "past_names": null,
+    "shows_at_venue": 1,
+    "slug": "spring-fling",
+    "sortName": "\"Spring Fling\"",
+    "updated_at": "2025-12-13T02:46:37Z",
+    "upstream_identifier": "\"Spring Fling\"Amherst, MA",
+    "uuid": "46ff58e9-4533-5a4e-6d08-de4c1669a624"
+  },
+  {
+    "artist_id": 4,
+    "artist_uuid": "ca53d281-0041-ae33-a050-c87702d93b0c",
+    "created_at": "2026-12-20T09:05:45Z",
+    "id": 283552,
+    "latitude": null,
+    "location": "Ann Arbor, MI",
+    "longitude": null,
+    "name": "(611 Church St.)",
+    "past_names": null,
+    "shows_at_venue": 1,
+    "slug": "611-church-st",
+    "sortName": "(611 Church St.)",
+    "updated_at": "2025-10-28T10:53:11Z",
+    "upstream_identifier": "(611 Church St.)Ann Arbor, MI",
+    "uuid": "afaad8a0-f915-f1fe-b06c-2ab5f85b5eb3"
+  }
+]

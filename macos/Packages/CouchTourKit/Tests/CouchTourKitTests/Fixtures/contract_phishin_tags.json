@@ -1,0 +1,29 @@
+[
+  {
+    "description": "Sung without accompaniment",
+    "group": "Instrumentation",
+    "name": "A Cappella",
+    "priority": 8,
+    "shows_count": 0,
+    "slug": "a-cappella",
+    "tracks_count": 843
+  },
+  {
+    "description": "Played on acoustic instruments",
+    "group": "Instrumentation",
+    "name": "Acoustic",
+    "priority": 9,
+    "shows_count": 0,
+    "slug": "acoustic",
+    "tracks_count": 413
+  },
+  {
+    "description": "Atypical lyric or keyword variant",
+    "group": "Performance",
+    "name": "Alt Lyric",
+    "priority": 10,
+    "shows_count": 0,
+    "slug": "alt-lyric",
+    "tracks_count": 525
+  }
+]
