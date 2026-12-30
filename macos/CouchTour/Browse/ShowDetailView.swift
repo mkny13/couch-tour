@@ -551,7 +551,33 @@ struct ShowDetailView: View {
             return
         }
         if ProcessInfo.processInfo.environment["COUCHTOUR_UI_TEST_NEXT_STOP"] == "1" {
-            detail = ShowDetail(summary: show)
+            if ProcessInfo.processInfo.environment["COUCHTOUR_UI_TEST_THREE_PANE_AUDIT"] == "1" {
+                let tracks = [
+                    PlayableTrack(
+                        id: "audit-track-1",
+                        title: "Sample Jam",
+                        setName: "Set 1",
+                        position: 1,
+                        durationMs: 360_000,
+                        url: UITestAudioFixture.nativeURL,
+                        showDate: show.date,
+                        venueName: show.venue
+                    ),
+                    PlayableTrack(
+                        id: "audit-track-2",
+                        title: "Tweezer",
+                        setName: "Set 2",
+                        position: 2,
+                        durationMs: 420_000,
+                        url: UITestAudioFixture.nativeURL,
+                        showDate: show.date,
+                        venueName: show.venue
+                    ),
+                ]
+                detail = ShowDetail(summary: show, tracks: tracks)
+            } else {
+                detail = ShowDetail(summary: show)
+            }
             loadState = .loaded
             return
         }
