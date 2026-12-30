@@ -818,4 +818,168 @@ final class CouchTourUITests: XCTestCase {
                            "\(linkID): Expanded Now Playing sheet should dismiss after clicking link")
         }
     }
+
+    /// Mirrors `scripts/smoke/ax-walk.swift` (`DEEP=14` from `AXWindow` at depth 0).
+    private func findElementWithinAXDepth(
+        in root: XCUIElement,
+        identifier: String,
+        prefixMatch: Bool = false,
+        maxDepth: Int = 14
+    ) -> XCUIElement? {
+        func matches(_ id: String) -> Bool {
+            id == identifier || (prefixMatch && id.hasPrefix(identifier + "."))
+        }
+        func walk(_ element: XCUIElement, _ depth: Int) -> XCUIElement? {
+            if matches(element.identifier) {
+                return element
+            }
+            if depth >= maxDepth {
+                return nil
+            }
+            let children = element.children(matching: .any)
+            let count = children.count
+            for index in 0..<count {
+                let child = children.element(boundBy: index)
+                if let found = walk(child, depth + 1) {
+                    return found
+                }
+            }
+            return nil
+        }
+        return walk(root, 0)
+    }
+
+    @discardableResult
+    private func assertWithinAXDepth(
+        in window: XCUIElement,
+        identifier: String,
+        prefixMatch: Bool = false,
+        maxDepth: Int = 14,
+        timeout: TimeInterval = 10,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) -> XCUIElement {
+        let query = prefixMatch
+            ? app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", identifier + "."))
+            : app.descendants(matching: .any).matching(identifier: identifier)
+        XCTAssertTrue(
+            query.firstMatch.waitForExistence(timeout: timeout),
+            "\(identifier) did not appear within \(timeout)s",
+            file: file,
+            line: line
+        )
+        guard let element = findElementWithinAXDepth(
+            in: window,
+            identifier: identifier,
+            prefixMatch: prefixMatch,
+            maxDepth: maxDepth
+        ) else {
+            XCTFail(
+                "\(identifier) was not reachable within AX depth <= \(maxDepth) from window",
+                file: file,
+                line: line
+            )
+            return query.firstMatch
+        }
+        return element
+    }
+
+    func testThreePaneRootViewAuditAtMinimumWidthAndBoundedAXDepth() {
+        app.terminate()
+        app.launchEnvironment.removeValue(forKey: "COUCHTOUR_UI_TEST_MODE")
+        app.launchEnvironment["COUCHTOUR_UI_TEST_WINDOW_WIDTH"] = "1130"
+        app.launchEnvironment["COUCHTOUR_UI_TEST_THREE_PANE_AUDIT"] = "1"
+        app.launchEnvironment["COUCHTOUR_UI_TEST_NEXT_STOP"] = "1"
+        app.launchEnvironment["COUCHTOUR_UI_TEST_IN_PROGRESS"] = "1"
+        app.launchEnvironment["COUCHTOUR_UI_TEST_ARTISTS"] = "1"
+        app.launch()
+
+        let window = app.windows.firstMatch
+        XCTAssertTrue(window.waitForExistence(timeout: 10))
+        XCTAssertEqual(window.frame.width, 1130, accuracy: 2, "window width should be 1130pt")
+
+        // 1. HomeView: no sidebar/rail overlap, row/venue expansion, bounded AX depth.
+        let sidebarNavHome = assertWithinAXDepth(in: window, identifier: "sidebar.nav.home")
+        let sidebarNavArtists = assertWithinAXDepth(in: window, identifier: "sidebar.nav.artists")
+        let homeScreen = assertWithinAXDepth(in: window, identifier: "home.screen")
+        let nextTourStops = assertWithinAXDepth(in: window, identifier: "home.next_tour_stops")
+        let playerRail = assertWithinAXDepth(in: window, identifier: "player.rail")
+
+        XCTAssertLessThanOrEqual(sidebarNavHome.frame.maxX, homeScreen.frame.minX + 1,
+                                 "sidebar.nav.home overlaps home.screen")
+        XCTAssertLessThanOrEqual(sidebarNavArtists.frame.maxX, homeScreen.frame.minX + 1,
+                                 "sidebar.nav.artists overlaps home.screen")
+        XCTAssertLessThanOrEqual(homeScreen.frame.maxX, playerRail.frame.minX + 1,
+                                 "home.screen extends past player.rail")
+        XCTAssertLessThanOrEqual(nextTourStops.frame.maxX, playerRail.frame.minX + 1,
+                                 "home.next_tour_stops extends past player.rail")
+
+        _ = assertWithinAXDepth(in: window, identifier: "home.nextstop.link.artist")
+        _ = assertWithinAXDepth(in: window, identifier: "home.nextstop.link.date")
+        let nextStopVenue = assertWithinAXDepth(in: window, identifier: "home.nextstop.link.venue")
+        XCTAssertGreaterThan(nextStopVenue.frame.width, 0,
+                             "home.nextstop.link.venue collapsed to zero width")
+        let nextStopChip = assertWithinAXDepth(in: window, identifier: "home.next_tour_stops.chip", prefixMatch: true)
+        XCTAssertGreaterThan(nextStopChip.frame.width, homeScreen.frame.width * 0.6,
+                             "home.next_tour_stops.chip (\(nextStopChip.frame.width)pt) collapsed instead of spanning home.screen (\(homeScreen.frame.width)pt)")
+
+        _ = assertWithinAXDepth(in: window, identifier: "home.inprogress.link.artist")
+        let inProgressDate = assertWithinAXDepth(in: window, identifier: "home.inprogress.link.date")
+
+        // 2. ShowDetailView: no overlap, set/track rows expand, bounded AX depth, start playback.
+        inProgressDate.click()
+        let showDetail = assertWithinAXDepth(in: window, identifier: "show.detail")
+        XCTAssertGreaterThanOrEqual(showDetail.frame.minX, sidebarNavHome.frame.maxX - 1,
+                                    "show.detail overlaps sidebar")
+        XCTAssertLessThanOrEqual(showDetail.frame.maxX, playerRail.frame.minX + 1,
+                                 "show.detail extends past player.rail")
+
+        let set1Header = app.staticTexts["SET 1"].firstMatch
+        XCTAssertTrue(set1Header.waitForExistence(timeout: 10), "SET 1 header missing")
+        let set1Duration = app.staticTexts["6:00"].firstMatch
+        XCTAssertTrue(set1Duration.waitForExistence(timeout: 10), "SET 1 duration missing")
+        XCTAssertGreaterThan(set1Duration.frame.maxX, showDetail.frame.minX + showDetail.frame.width * 0.7,
+                             "ShowDetail set column did not expand to fill center pane")
+
+        let showPlay = assertWithinAXDepth(in: window, identifier: "show.play")
+        _ = assertWithinAXDepth(in: window, identifier: "show.link.artist")
+        _ = assertWithinAXDepth(in: window, identifier: "show.link.venue")
+        showPlay.click()
+
+        // 3. ExternalSourceView: navigate via sidebar.nav.library -> library.openurl -> openurl.field.
+        let libraryNav = assertWithinAXDepth(in: window, identifier: "sidebar.nav.library")
+        libraryNav.click()
+        let openURLButton = assertWithinAXDepth(in: window, identifier: "library.openurl")
+        openURLButton.click()
+        let openURLField = assertWithinAXDepth(in: window, identifier: "openurl.field")
+        openURLField.click()
+        openURLField.typeText("https://archive.org/details/ui-test-item\r")
+
+        let extPlay = assertWithinAXDepth(in: window, identifier: "externalsource.play")
+        _ = assertWithinAXDepth(in: window, identifier: "externalsource.save")
+        let extTrack = assertWithinAXDepth(in: window, identifier: "externalsource.track", prefixMatch: true)
+        XCTAssertGreaterThanOrEqual(extPlay.frame.minX, sidebarNavHome.frame.maxX - 1,
+                                    "ExternalSourceView overlaps sidebar")
+        XCTAssertLessThanOrEqual(extTrack.frame.maxX, playerRail.frame.minX + 1,
+                                 "ExternalSourceView extends past player.rail")
+
+        // 4. ExpandedNowPlayingView sheet: bounded AX depth, clicking nowplaying.link.date dismisses sheet & navigates to show.detail.
+        let expandButton = playerRail.buttons["Expand Now Playing to fill the window"].firstMatch
+        XCTAssertTrue(expandButton.waitForExistence(timeout: 5), "Expand Now Playing button missing")
+        expandButton.click()
+
+        let sheet = app.sheets.firstMatch
+        XCTAssertTrue(sheet.waitForExistence(timeout: 10), "Expanded Now Playing sheet did not appear")
+        let npDate = assertWithinAXDepth(in: window, identifier: "nowplaying.link.date")
+        _ = assertWithinAXDepth(in: window, identifier: "nowplaying.link.artist")
+
+        npDate.click()
+        let dismissed = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == false"),
+            object: sheet
+        )
+        XCTAssertEqual(XCTWaiter().wait(for: [dismissed], timeout: 5), .completed,
+                       "Expanded Now Playing sheet should dismiss after clicking nowplaying.link.date")
+        _ = assertWithinAXDepth(in: window, identifier: "show.detail")
+    }
 }

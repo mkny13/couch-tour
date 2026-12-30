@@ -103,6 +103,9 @@ struct ThreePaneRootView: View {
             }
         }
         .task {
+            if ProcessInfo.processInfo.environment["COUCHTOUR_UI_TEST_THREE_PANE_AUDIT"] == "1" {
+                player.audioCache = await UITestAudioFixture.makeCache()
+            }
             // Now Playing first (#963): everything below waits on the restore it runs.
             await appModel.restoreNowPlaying(player: player)
             appModel.syncNow()
