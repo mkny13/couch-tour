@@ -18,7 +18,7 @@ import org.robolectric.annotation.Config
 
 /**
  * Decodes the `contract_*.json` fixtures, which `scripts/contracts/record.sh` records from the
- * live phish.in and Relisten APIs (D-entry in DECISIONS.md). Unlike the hand-shaped fixtures
+ * live phish.in, Relisten and archive.org APIs (D-entry in DECISIONS.md). Unlike the hand-shaped fixtures
  * elsewhere, upstream drift shows up here when they're re-recorded. A decode failure on a
  * recorded file is a real DTO bug, not a test problem.
  */
@@ -85,6 +85,29 @@ class ContractFixturesTest {
     }
 
     @Test
+    fun `phishin tags decode through the real client`() = runBlocking {
+        PhishInApi.baseUrl = serve(fixture("contract_phishin_tags.json")).url("/api/v2")
+
+        val tags = PhishInApi.tags()
+
+        assertEquals("/api/v2/tags", server!!.takeRequest().path)
+        assertTrue(tags.isNotEmpty())
+        assertTrue(tags.all { it.slug.isNotBlank() && it.name.isNotBlank() })
+    }
+
+    @Test
+    fun `phishin venues decode through the real client`() = runBlocking {
+        PhishInApi.baseUrl = serve(fixture("contract_phishin_venues.json")).url("/api/v2")
+
+        val venues = PhishInApi.venues()
+
+        assertEquals("/api/v2/venues?per_page=1000", server!!.takeRequest().path)
+        assertTrue(venues.isNotEmpty())
+        assertTrue(venues.all { it.slug.isNotBlank() })
+        assertTrue(venues.any { !it.otherNames.isNullOrEmpty() })
+    }
+
+    @Test
     fun `phishin show decodes through the real client`() = runBlocking {
         PhishInApi.baseUrl = serve(fixture("contract_phishin_show.json")).url("/api/v2")
 
@@ -143,6 +166,30 @@ class ContractFixturesTest {
 
         assertEquals("/api/v2/artists/phish/shows/1997-11-22", server!!.takeRequest().path)
         assertTrue(show.sources.isNotEmpty())
+    }
+
+    @Test
+    fun `relisten venues decode`() {
+        val venues = json.decodeFromString<List<RelistenVenueListItem>>(fixture("contract_relisten_venues.json"))
+        assertTrue(venues.isNotEmpty())
+        assertTrue(venues.all { it.uuid.isNotBlank() && !it.name.isNullOrBlank() })
+    }
+
+    @Test
+    fun `relisten venue decodes with shows`() {
+        val venue = json.decodeFromString<RelistenSliceWithShows>(fixture("contract_relisten_venue.json"))
+        assertTrue(venue.name.isNotBlank())
+        assertTrue(venue.shows.isNotEmpty())
+    }
+
+    // ----------------------------------------------------------- archive.org
+
+    @Test
+    fun `archive metadata decodes with artist and flac`() {
+        val queue = parseArchiveMetadata("stnickspicks2024.flac16", fixture("contract_archive_metadata.json"))
+        assertTrue(queue.tracks.isNotEmpty())
+        assertTrue(queue.tracks.all { !it.artist.isNullOrBlank() })
+        assertTrue(queue.tracks.all { it.flacUrl?.endsWith(".flac") == true })
     }
 
     // ------------------------------------------------------- bundled assets
