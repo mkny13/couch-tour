@@ -4,7 +4,8 @@ import Foundation
 /// pair, favorite and clear history, so they run in one instead of on the owner's own data.
 ///
 /// Every launch starts empty: `reset` deletes what the last launch of the same profile left behind.
-/// Only the beta honours it (see `AppModel`), so the regular app can't be started without its data.
+/// Only the beta honours it (see `forLaunch`), so the regular app can't be started without its data.
+/// The one exception is the three-pane UI audit, which always gets a profile of its own.
 public struct LaunchProfile: Equatable, Sendable {
     public static let environmentKey = "COUCHTOUR_PROFILE"
 
@@ -17,6 +18,16 @@ public struct LaunchProfile: Equatable, Sendable {
               raw.range(of: "\\A[a-z0-9-]{1,32}\\z", options: .regularExpression) != nil
         else { return nil }
         name = raw
+    }
+
+    private init(name: String) { self.name = name }
+
+    /// The profile this launch runs in, or nil for the owner's own data. `honorsOverride` is
+    /// true only in the beta.
+    public static func forLaunch(environment: [String: String], honorsOverride: Bool) -> LaunchProfile? {
+        // Plays fixtures through the real player, which records progress (#1230).
+        if environment["COUCHTOUR_UI_TEST_THREE_PANE_AUDIT"] == "1" { return LaunchProfile(name: "ui-audit") }
+        return honorsOverride ? LaunchProfile(environment: environment) : nil
     }
 
     /// The profile's counterpart of `base`, used for its Application Support and Caches folders and

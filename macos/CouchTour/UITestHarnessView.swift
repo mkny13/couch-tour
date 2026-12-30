@@ -277,7 +277,7 @@ private struct ExternalRailHarnessView: View {
 /// Serves the external-rail fixture streams from a silent local WAV via the player's audio
 /// cache. A remote fixture URL fails to load at once; AVQueuePlayer then drops the item, the
 /// queue ends and the rail loses its current track (and heart) before a test can look (#938).
-private enum UITestAudioFixture {
+enum UITestAudioFixture {
     static let nativeURL = "https://example.com/native.wav"
     static let externalURL = "https://example.com/fixture.wav"
 

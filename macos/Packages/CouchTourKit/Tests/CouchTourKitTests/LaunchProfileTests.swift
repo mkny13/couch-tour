@@ -44,4 +44,22 @@ final class LaunchProfileTests: XCTestCase {
         XCTAssertTrue(fm.fileExists(atPath: ownerDB.path))
         XCTAssertEqual(ownerDefaults.string(forKey: "k"), "owner")
     }
+
+    /// The three-pane UI audit drives the real root view, playback included, so it must never
+    /// run on the owner's history, defaults or keychain, in the regular app too (#1230).
+    func testThreePaneAuditAlwaysGetsAThrowawayProfile() {
+        let audit = ["COUCHTOUR_UI_TEST_THREE_PANE_AUDIT": "1"]
+        for honorsOverride in [false, true] {
+            let profile = LaunchProfile.forLaunch(environment: audit, honorsOverride: honorsOverride)
+            XCTAssertEqual(profile?.name, "ui-audit")
+            XCTAssertNotEqual(profile?.scoped("dev.mike.couchtour"), "dev.mike.couchtour")
+        }
+    }
+
+    func testOnlyTheBetaHonorsTheProfileOverride() {
+        let environment = [LaunchProfile.environmentKey: "smoke"]
+        XCTAssertNil(LaunchProfile.forLaunch(environment: environment, honorsOverride: false))
+        XCTAssertEqual(LaunchProfile.forLaunch(environment: environment, honorsOverride: true)?.name, "smoke")
+        XCTAssertNil(LaunchProfile.forLaunch(environment: [:], honorsOverride: true))
+    }
 }

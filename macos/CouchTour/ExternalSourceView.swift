@@ -124,6 +124,38 @@ struct ExternalSourceView: View {
             phase = .loaded
             return
         }
+        if ProcessInfo.processInfo.environment["COUCHTOUR_UI_TEST_THREE_PANE_AUDIT"] == "1" {
+            let fixtureTracks = [
+                PlayableTrack(
+                    id: "audit-ext-1",
+                    title: "Dark Star",
+                    setName: "Set 1",
+                    position: 1,
+                    durationMs: 360_000,
+                    url: UITestAudioFixture.externalURL,
+                    showDate: "",
+                    venueName: "",
+                    artist: "UI Test Artist"
+                ),
+                PlayableTrack(
+                    id: "audit-ext-2",
+                    title: "St. Stephen",
+                    setName: "Set 1",
+                    position: 2,
+                    durationMs: 300_000,
+                    url: UITestAudioFixture.externalURL,
+                    showDate: "",
+                    venueName: "",
+                    artist: "UI Test Artist"
+                ),
+            ]
+            title = "UI Test Archive Item"
+            tracks = fixtureTracks
+            skipped = 0
+            store.upsert(ref, title: title)
+            phase = .loaded
+            return
+        }
         phase = .loading
         do {
             let loaded = try await loadSource(ref)

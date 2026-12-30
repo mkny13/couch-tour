@@ -58,6 +58,11 @@ struct CouchTourApp: App {
                    let window = NSApp.windows.first {
                     window.setContentSize(NSSize(width: width, height: window.contentLayoutRect.height > 0 ? window.contentLayoutRect.height : 800))
                 }
+                // CI runners leave a system alert (modal-panel level) mid-screen, over buttons
+                // the three-pane audit clicks. Sit above it rather than pressing its buttons.
+                if ProcessInfo.processInfo.environment["COUCHTOUR_UI_TEST_THREE_PANE_AUDIT"] == "1" {
+                    NSApp.windows.first?.level = .popUpMenu
+                }
             }
         }
         // The Home next-stop row needs room for artist, date and venue beside the sidebar and
