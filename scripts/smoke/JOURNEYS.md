@@ -26,7 +26,7 @@ All smoke test scripts and runners adhere to the following exit-code convention:
 | `favorite-persists-across-relaunch` | mac, android | signed-in | favorited artist still in `sidebar.favorites.list` / `favorites.list` after relaunch |
 | `no-unfavorited-in-favorites` | mac, android | signed-in | every row in the favorites list is a favorited artist |
 | `next-stop-chip-focus` | mac, android | none | tapping a Next Stop artist chip changes selection to the artist, not the tour picker |
-| `jam-chart-note-details` | mac, android | none | `jam_chart.note` present with details and a source link |
+| `jam-chart-note-details` | mac | none | `jam_chart.note` present with details and a source link (Android lacks `jam_chart.note` tag, #355) |
 | `library-phishin-playlists` | mac, android | signed-in | Library lists the phish.in account's playlists |
 | `favorite-syncs-android-to-mac` | sync (android→mac) | staging-group | an artist favorited on Android appears in the Mac sidebar favorites |
 | `favorite-syncs-mac-to-android` | sync (mac→android) | staging-group | an artist un-favorited on the Mac disappears from the Android favorites |
@@ -107,10 +107,10 @@ All smoke test scripts and runners adhere to the following exit-code convention:
 ### `jam-chart-note-details`
 
 - **id**: `jam-chart-note-details`
-- **platforms**: `mac, android`
+- **platforms**: `mac`
 - **fixture**: `none`
 - **steps**: Navigate to a track known to have jam chart annotations (e.g. a Phish jam chart selection) and open the track / Now Playing view.
-- **pass condition**: `jam_chart.note` is present, displaying jam chart note text and a source link (on macOS, `jam_chart.note` plus the `jam_chart.source` link; on Android, `A11yTags` lacks a distinct jam chart tag at HEAD, which is noted as a platform tag gap, but the condition asserts on `jam_chart.note`).
+- **pass condition**: `jam_chart.note` is present, displaying jam chart note text and a source link (on macOS, `jam_chart.note` plus the `jam_chart.source` link; Android `A11yTags` lacks `jam_chart.note` / `jam_chart.source`, tracked by issue #355).
 
 ### `library-phishin-playlists`
 

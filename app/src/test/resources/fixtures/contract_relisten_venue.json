@@ -1,0 +1,251 @@
+{
+  "artist_uuid": "ca53d281-0041-ae33-a050-c87702d93b0c",
+  "created_at": "2026-08-19T14:25:20Z",
+  "latitude": 40.750505,
+  "location": "New York, NY",
+  "longitude": -73.993439,
+  "name": "Madison Square Garden",
+  "past_names": null,
+  "shows": [
+    {
+      "artist_uuid": "ca53d281-0041-ae33-a050-c87702d93b0c",
+      "avg_duration": 9035.0,
+      "avg_rating": 0.0,
+      "created_at": "2026-08-19T14:26:52Z",
+      "date": "1994-12-30T00:00:00Z",
+      "display_date": "1994-12-30",
+      "era": null,
+      "has_soundboard_source": true,
+      "has_streamable_flac_source": true,
+      "most_recent_source_updated_at": "2026-09-19T20:50:20Z",
+      "popularity": {
+        "momentum_score": 0.949,
+        "trend_ratio": 6.4896,
+        "windows": {
+          "30d": {
+            "hot_score": 24.9399,
+            "hours": 85.4522,
+            "plays": 622
+          },
+          "48h": {
+            "hot_score": 12.3288,
+            "hours": 22.0564,
+            "plays": 152
+          },
+          "7d": {
+            "hot_score": 14.7986,
+            "hours": 30.3183,
+            "plays": 219
+          }
+        }
+      },
+      "source_count": 9,
+      "tour": {
+        "artist_uuid": "ca53d281-0041-ae33-a050-c87702d93b0c",
+        "created_at": "2026-08-19T14:25:18Z",
+        "end_date": "1994-12-31T00:00:00Z",
+        "name": "New Years Run 1994",
+        "slug": "new-years-run-1994",
+        "start_date": "1994-12-28T00:00:00Z",
+        "updated_at": "2024-10-26T00:42:21Z",
+        "upstream_identifier": "21",
+        "uuid": "92f55076-cf24-3a50-5032-c85bb7271c50"
+      },
+      "tour_uuid": "92f55076-cf24-3a50-5032-c85bb7271c50",
+      "updated_at": "2026-12-17T03:37:25Z",
+      "uuid": "c1885550-cdbe-4c63-9d67-fe1ce2f26204",
+      "venue": {
+        "artist_uuid": "ca53d281-0041-ae33-a050-c87702d93b0c",
+        "created_at": "2026-08-19T14:25:20Z",
+        "latitude": 40.750505,
+        "location": "New York, NY",
+        "longitude": -73.993439,
+        "name": "Madison Square Garden",
+        "past_names": null,
+        "shows_at_venue": 96,
+        "slug": "madison-square-garden",
+        "sortName": "Madison Square Garden",
+        "updated_at": "2026-01-02T02:21:53Z",
+        "upstream_identifier": "408",
+        "uuid": "006ec2d3-9d11-950e-cca1-f67118b81200"
+      },
+      "venue_uuid": "006ec2d3-9d11-950e-cca1-f67118b81200",
+      "year": {
+        "artist_uuid": "ca53d281-0041-ae33-a050-c87702d93b0c",
+        "avg_duration": 9115.728,
+        "avg_rating": 7.37862,
+        "created_at": "2026-08-19T14:26:53Z",
+        "duration": 5033188,
+        "popularity": null,
+        "show_count": 125,
+        "source_count": 603,
+        "updated_at": "2026-12-25T20:47:03Z",
+        "uuid": "6bcd9ffa-7e19-39ed-b6a5-61ed96a90c15",
+        "year": "1994"
+      },
+      "year_uuid": "6bcd9ffa-7e19-39ed-b6a5-61ed96a90c15"
+    },
+    {
+      "artist_uuid": "ca53d281-0041-ae33-a050-c87702d93b0c",
+      "avg_duration": 10365.0,
+      "avg_rating": 7.892,
+      "created_at": "2026-08-19T14:26:52Z",
+      "date": "1995-12-30T00:00:00Z",
+      "display_date": "1995-12-30",
+      "era": null,
+      "has_soundboard_source": false,
+      "has_streamable_flac_source": true,
+      "most_recent_source_updated_at": "2026-09-20T18:36:18Z",
+      "popularity": {
+        "momentum_score": 0.7053,
+        "trend_ratio": 2.3986,
+        "windows": {
+          "30d": {
+            "hot_score": 21.5174,
+            "hours": 63.8383,
+            "plays": 463
+          },
+          "48h": {
+            "hot_score": 6.7823,
+            "hours": 5.6167,
+            "plays": 46
+          },
+          "7d": {
+            "hot_score": 11.4455,
+            "hours": 16.4839,
+            "plays": 131
+          }
+        }
+      },
+      "source_count": 15,
+      "tour": {
+        "artist_uuid": "ca53d281-0041-ae33-a050-c87702d93b0c",
+        "created_at": "2026-08-19T14:25:18Z",
+        "end_date": "1995-12-31T00:00:00Z",
+        "name": "New Years Run 1995",
+        "slug": "new-years-run-1995",
+        "start_date": "1995-12-28T00:00:00Z",
+        "updated_at": "2024-10-26T00:42:21Z",
+        "upstream_identifier": "25",
+        "uuid": "fc74f1d9-7444-2e6c-c9d0-a4441679b058"
+      },
+      "tour_uuid": "fc74f1d9-7444-2e6c-c9d0-a4441679b058",
+      "updated_at": "2026-12-17T03:37:25Z",
+      "uuid": "c9042f16-b365-467a-e4c7-f57e626146af",
+      "venue": {
+        "artist_uuid": "ca53d281-0041-ae33-a050-c87702d93b0c",
+        "created_at": "2026-08-19T14:25:20Z",
+        "latitude": 40.750505,
+        "location": "New York, NY",
+        "longitude": -73.993439,
+        "name": "Madison Square Garden",
+        "past_names": null,
+        "shows_at_venue": 96,
+        "slug": "madison-square-garden",
+        "sortName": "Madison Square Garden",
+        "updated_at": "2026-01-02T02:21:53Z",
+        "upstream_identifier": "408",
+        "uuid": "006ec2d3-9d11-950e-cca1-f67118b81200"
+      },
+      "venue_uuid": "006ec2d3-9d11-950e-cca1-f67118b81200",
+      "year": {
+        "artist_uuid": "ca53d281-0041-ae33-a050-c87702d93b0c",
+        "avg_duration": 9609.637,
+        "avg_rating": 7.894487,
+        "created_at": "2026-08-19T14:26:53Z",
+        "duration": 4191491,
+        "popularity": null,
+        "show_count": 82,
+        "source_count": 452,
+        "updated_at": "2026-12-22T18:01:25Z",
+        "uuid": "6d8a4a41-25a9-2ebb-65a1-e610d6c7a2e6",
+        "year": "1995"
+      },
+      "year_uuid": "6d8a4a41-25a9-2ebb-65a1-e610d6c7a2e6"
+    },
+    {
+      "artist_uuid": "ca53d281-0041-ae33-a050-c87702d93b0c",
+      "avg_duration": 13622.0,
+      "avg_rating": 9.584,
+      "created_at": "2026-08-19T14:26:52Z",
+      "date": "1995-12-31T00:00:00Z",
+      "display_date": "1995-12-31",
+      "era": null,
+      "has_soundboard_source": false,
+      "has_streamable_flac_source": true,
+      "most_recent_source_updated_at": "2026-09-20T14:21:15Z",
+      "popularity": {
+        "momentum_score": 0.9167,
+        "trend_ratio": 3.0998,
+        "windows": {
+          "30d": {
+            "hot_score": 26.7395,
+            "hours": 106.9453,
+            "plays": 715
+          },
+          "48h": {
+            "hot_score": 12.0416,
+            "hours": 20.6883,
+            "plays": 145
+          },
+          "7d": {
+            "hot_score": 11.4891,
+            "hours": 21.1492,
+            "plays": 132
+          }
+        }
+      },
+      "source_count": 13,
+      "tour": {
+        "artist_uuid": "ca53d281-0041-ae33-a050-c87702d93b0c",
+        "created_at": "2026-08-19T14:25:18Z",
+        "end_date": "1995-12-31T00:00:00Z",
+        "name": "New Years Run 1995",
+        "slug": "new-years-run-1995",
+        "start_date": "1995-12-28T00:00:00Z",
+        "updated_at": "2024-10-26T00:42:21Z",
+        "upstream_identifier": "25",
+        "uuid": "fc74f1d9-7444-2e6c-c9d0-a4441679b058"
+      },
+      "tour_uuid": "fc74f1d9-7444-2e6c-c9d0-a4441679b058",
+      "updated_at": "2026-12-17T03:37:25Z",
+      "uuid": "0c5b13d4-db3e-a2b3-1a46-8313a7c51c74",
+      "venue": {
+        "artist_uuid": "ca53d281-0041-ae33-a050-c87702d93b0c",
+        "created_at": "2026-08-19T14:25:20Z",
+        "latitude": 40.750505,
+        "location": "New York, NY",
+        "longitude": -73.993439,
+        "name": "Madison Square Garden",
+        "past_names": null,
+        "shows_at_venue": 96,
+        "slug": "madison-square-garden",
+        "sortName": "Madison Square Garden",
+        "updated_at": "2026-01-02T02:21:53Z",
+        "upstream_identifier": "408",
+        "uuid": "006ec2d3-9d11-950e-cca1-f67118b81200"
+      },
+      "venue_uuid": "006ec2d3-9d11-950e-cca1-f67118b81200",
+      "year": {
+        "artist_uuid": "ca53d281-0041-ae33-a050-c87702d93b0c",
+        "avg_duration": 9609.637,
+        "avg_rating": 7.894487,
+        "created_at": "2026-08-19T14:26:53Z",
+        "duration": 4191491,
+        "popularity": null,
+        "show_count": 82,
+        "source_count": 452,
+        "updated_at": "2026-12-22T18:01:25Z",
+        "uuid": "6d8a4a41-25a9-2ebb-65a1-e610d6c7a2e6",
+        "year": "1995"
+      },
+      "year_uuid": "6d8a4a41-25a9-2ebb-65a1-e610d6c7a2e6"
+    }
+  ],
+  "shows_at_venue": 96,
+  "slug": "madison-square-garden",
+  "sortName": "Madison Square Garden",
+  "updated_at": "2026-01-02T02:21:53Z",
+  "upstream_identifier": "408",
+  "uuid": "006ec2d3-9d11-950e-cca1-f67118b81200"
+}

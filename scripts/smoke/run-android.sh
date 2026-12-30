@@ -855,7 +855,49 @@ android_run_no_unfavorited_in_favorites() {
     return 0
   fi
 
-  smoke::result "android" "$id" "SKIP" "unimplemented favorites list verification"
+  if [[ "$NO_INPUT" == "true" ]]; then
+    smoke::result "android" "$id" "SKIP" "--no-input active"
+    return 0
+  fi
+
+  android::tap "nav.home" 2>/dev/null || true
+  android::wait_for_tag "nav.home" "$TIMEOUT" || true
+
+  if ! android_scroll_to "favorites.list" "" down; then
+    smoke::result "android" "$id" "SKIP" "signed-in fixture unavailable: no favorited artists in favorites.list"
+    return 0
+  fi
+
+  local fav_rows
+  fav_rows="$(android_parse "query" "favorites.row." 2>/dev/null || true)"
+  if [[ -z "$fav_rows" ]]; then
+    android_screenshot "$id"
+    smoke::result "android" "$id" "FAIL" "favorites.list present without favorites.row.* entries"
+    return 0
+  fi
+
+  local total_rows=0 invalid_rows=0 line res_id row_tag row_text
+  while IFS= read -r line; do
+    [[ -z "$line" ]] && continue
+    res_id="$(echo "$line" | cut -f1)"
+    row_tag="${res_id##*:id/}"
+    row_text="$(echo "$line" | cut -f4)"
+    if [[ "$row_tag" =~ ^favorites\.row\.([a-z0-9_]+):([A-Za-z0-9_.-]+)$ ]] && [[ ! "$row_tag" =~ mockup ]] && [[ ! "$row_text" =~ [Mm]ockup ]]; then
+      total_rows=$((total_rows + 1))
+    else
+      smoke::log "Invalid favorite row: tag='$row_tag' text='$row_text'"
+      invalid_rows=$((invalid_rows + 1))
+    fi
+  done <<< "$fav_rows"
+
+  if [[ $invalid_rows -gt 0 ]]; then
+    android_screenshot "$id"
+    smoke::result "android" "$id" "FAIL" "detected $invalid_rows unconfirmed or malformed rows in favorites.list"
+  elif [[ $total_rows -gt 0 ]]; then
+    smoke::result "android" "$id" "PASS" "all $total_rows rows in favorites.list match confirmed favorites"
+  else
+    smoke::result "android" "$id" "SKIP" "signed-in fixture unavailable: no favorited artists in favorites.list"
+  fi
 }
 
 android_run_next_stop_chip_focus() {
@@ -883,14 +925,6 @@ android_run_next_stop_chip_focus() {
   else
     smoke::result "android" "$id" "SKIP" "no next tour stop chips available in section"
   fi
-}
-
-android_run_jam_chart_note_details() {
-  local id="jam-chart-note-details"
-  smoke::require_journeys_file "$id"
-  smoke::log "Executing journey $id..."
-
-  smoke::result "android" "$id" "SKIP" "tag jam_chart.note not available on Android (platform gap, issue #355)"
 }
 
 android_run_library_phishin_playlists() {
@@ -974,7 +1008,64 @@ android_run_live_data_not_mockup() {
     return 0
   fi
 
-  smoke::result "android" "$id" "SKIP" "unimplemented live data verification"
+  if [[ "$NO_INPUT" == "true" ]]; then
+    smoke::result "android" "$id" "SKIP" "--no-input active"
+    return 0
+  fi
+
+  android::tap "nav.home" 2>/dev/null || true
+  android::wait_for_tag "nav.home" "$TIMEOUT" || true
+
+  if ! android_scroll_to "favorites.row." "" down; then
+    smoke::result "android" "$id" "SKIP" "signed-in fixture unavailable: no favorited artist in favorites.list"
+    return 0
+  fi
+
+  local fav_row
+  fav_row="$(android_parse "query" "favorites.row." 2>/dev/null | cut -f1 | sed 's/.*:id\///' | head -n1 || true)"
+  if [[ -z "$fav_row" ]]; then
+    smoke::result "android" "$id" "SKIP" "signed-in fixture unavailable: no favorited artist in favorites.list"
+    return 0
+  fi
+
+  if ! android::tap "$fav_row"; then
+    android_screenshot "$id"
+    smoke::result "android" "$id" "FAIL" "could not tap $fav_row"
+    return 0
+  fi
+
+  if ! android::wait_for_tag "artist.screen" "$TIMEOUT"; then
+    android_screenshot "$id"
+    smoke::result "android" "$id" "FAIL" "artist.screen not present after tapping $fav_row"
+    return 0
+  fi
+
+  if ! android::wait_for_tag "artist.period.row." "$TIMEOUT" || ! android::tap "artist.period.row."; then
+    android_screenshot "$id"
+    smoke::result "android" "$id" "FAIL" "no clickable artist.period.row.* on artist.screen"
+    return 0
+  fi
+
+  if ! android::wait_for_tag "shows.row." "$TIMEOUT"; then
+    android_screenshot "$id"
+    smoke::result "android" "$id" "FAIL" "no shows.row.* loaded for artist period"
+    return 0
+  fi
+
+  local show
+  show="$(android_parse "query" "shows.row." 2>/dev/null | cut -f1 | sed 's/.*:id\///' | head -n1 || true)"
+  if [[ -z "$show" ]] || ! { android::tap "${show##*.row.}" || android::tap "$show"; }; then
+    android_screenshot "$id"
+    smoke::result "android" "$id" "FAIL" "could not tap shows.row.* entry"
+    return 0
+  fi
+
+  if android::wait_for_tag "show.link.artist" "$TIMEOUT"; then
+    smoke::result "android" "$id" "PASS" "$fav_row -> $show loaded live show.link.artist"
+  else
+    android_screenshot "$id"
+    smoke::result "android" "$id" "FAIL" "show.link.artist not present after opening $show"
+  fi
 }
 
 # Artists -> moe. -> first period -> first show, leaving $1 (show.play) on screen. Home's Next Tour
@@ -1685,7 +1776,6 @@ ALL_JOURNEYS=(
   favorite-persists-across-relaunch
   no-unfavorited-in-favorites
   next-stop-chip-focus
-  jam-chart-note-details
   library-phishin-playlists
   nav-reaches-every-destination
   search-result-sections

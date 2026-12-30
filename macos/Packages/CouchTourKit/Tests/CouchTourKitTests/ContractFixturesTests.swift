@@ -2,7 +2,7 @@ import XCTest
 @testable import CouchTourKit
 
 /// Decodes the `contract_*.json` fixtures, which `scripts/contracts/record.sh` records from
-/// the live phish.in and Relisten APIs (D319). Unlike the hand-shaped fixtures elsewhere,
+/// the live phish.in, Relisten and archive.org APIs (D319). Unlike the hand-shaped fixtures elsewhere,
 /// upstream drift shows up here when they're re-recorded — on the Kotlin side too, so a drift
 /// that only breaks CouchTourKit still fails CI rather than a user's Mac. A decode failure on
 /// a recorded file is a real DTO bug, not a test problem.
@@ -82,6 +82,21 @@ final class ContractFixturesTests: XCTestCase {
         XCTAssertFalse(playlists?.isEmpty ?? true)
     }
 
+    func testPhishInTagsDecode() throws {
+        let tags = try decoder.decode([TagInfo].self, from: try fixture("contract_phishin_tags.json"))
+
+        XCTAssertFalse(tags.isEmpty)
+        XCTAssertTrue(tags.allSatisfy { !$0.slug.isEmpty && !$0.name.isEmpty })
+    }
+
+    func testPhishInVenuesDecode() throws {
+        let page = try decoder.decode(PhishInVenuesPage.self, from: try fixture("contract_phishin_venues.json"))
+
+        XCTAssertFalse(page.venues.isEmpty)
+        XCTAssertTrue(page.venues.allSatisfy { !$0.slug.isEmpty })
+        XCTAssertTrue(page.venues.contains { !$0.otherNames.isEmpty })
+    }
+
     func testPhishInShowDecodesThroughTheRealClient() async throws {
         server.enqueue(try fixtureString("contract_phishin_show.json"))
 
@@ -151,6 +166,31 @@ final class ContractFixturesTests: XCTestCase {
         XCTAssertEqual("/api/v2/artists/phish/shows/1997-11-22", server.takeRequest()?.url?.path)
         XCTAssertEqual("1997-11-22", show.displayDate)
         XCTAssertFalse(show.sources.isEmpty)
+    }
+
+    func testRelistenVenuesDecode() throws {
+        let venues = try decoder.decode([RelistenArtistVenue].self, from: try fixture("contract_relisten_venues.json"))
+
+        XCTAssertFalse(venues.isEmpty)
+        XCTAssertTrue(venues.allSatisfy { !$0.uuid.isEmpty && !$0.name.isEmpty })
+    }
+
+    func testRelistenVenueDecodesWithShows() throws {
+        let venue = try decoder.decode(RelistenSliceWithShows.self, from: try fixture("contract_relisten_venue.json"))
+
+        XCTAssertFalse(venue.name.isEmpty)
+        XCTAssertFalse(venue.shows.isEmpty)
+    }
+
+    // --------------------------------------------------------------- archive.org
+
+    func testArchiveMetadataDecodesWithArtistAndFlac() throws {
+        let queue = try parseArchiveMetadata(
+            identifier: "stnickspicks2024.flac16", data: try fixture("contract_archive_metadata.json"))
+
+        XCTAssertFalse(queue.tracks.isEmpty)
+        XCTAssertTrue(queue.tracks.allSatisfy { $0.artist?.isEmpty == false })
+        XCTAssertTrue(queue.tracks.allSatisfy { $0.flacUrl?.hasSuffix(".flac") == true })
     }
 
     // ------------------------------------------------------------ bundled assets

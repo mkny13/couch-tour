@@ -1,0 +1,65 @@
+{
+  "current_page": 1,
+  "total_entries": 766,
+  "total_pages": 1,
+  "venues": [
+    {
+      "city": "Orange Beach",
+      "country": "US",
+      "created_at": "2014-08-02T10:21:35-04:00",
+      "id": 794,
+      "latitude": 30.292563,
+      "location": "Orange Beach, AL, US",
+      "longitude": -87.628565,
+      "map_snapshot_url": "https://phish.in/blob/shwhefta1ph0ra98d4a1fu9jdbzr.png",
+      "name": "Amphitheater at the Wharf",
+      "other_names": [
+        "The Wharf"
+      ],
+      "shows_count": 4,
+      "shows_with_audio_count": 4,
+      "slug": "amphitheater-at-the-wharf",
+      "state": "AL",
+      "updated_at": "2026-01-01T21:23:07-05:00"
+    },
+    {
+      "city": "Charlotte",
+      "country": "USA",
+      "created_at": "2013-02-09T22:10:40-05:00",
+      "id": 719,
+      "latitude": 35.327573,
+      "location": "Charlotte, NC",
+      "longitude": -80.711115,
+      "map_snapshot_url": "https://phish.in/blob/h7xp6uq4khabrd6e08bauqcldnes.png",
+      "name": "Blockbuster Pavilion",
+      "other_names": [
+        "Verizon Wireless Amphitheatre - Charlotte",
+        "PNC Music Pavilion"
+      ],
+      "shows_count": 7,
+      "shows_with_audio_count": 7,
+      "slug": "blockbuster-pavilion",
+      "state": "NC",
+      "updated_at": "2026-01-01T21:21:54-05:00"
+    },
+    {
+      "city": "Atlantic City",
+      "country": "USA",
+      "created_at": "2013-02-09T22:10:38-05:00",
+      "id": 93,
+      "latitude": 39.3642834,
+      "location": "Atlantic City, NJ",
+      "longitude": -74.4229266,
+      "map_snapshot_url": "https://phish.in/blob/lbmti0hsw3y87rtt5myrsv83uk9z.png",
+      "name": "Boardwalk Hall",
+      "other_names": [
+        "Jim Whelan Boardwalk Hall"
+      ],
+      "shows_count": 9,
+      "shows_with_audio_count": 6,
+      "slug": "boardwalk-hall",
+      "state": "NJ",
+      "updated_at": "2026-10-03T16:52:02-04:00"
+    }
+  ]
+}

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Records real phish.in and Relisten responses as contract fixtures (see DECISIONS.md and docs/decisions/DECISIONS-ARCHIVE.md).
+"""Records real phish.in, Relisten and archive.org responses as contract fixtures (see DECISIONS.md and docs/decisions/DECISIONS-ARCHIVE.md).
 
-Hits the endpoints the clients actually call (Api.kt, Relisten.kt), trims every JSON array to
+Hits the endpoints the clients actually call (Api.kt, Relisten.kt, ExternalSources.kt), trims every JSON array to
 its first 3 elements so fixtures stay small while values and shape stay real, and writes the
 same bytes to both the Android and CouchTourKit fixture dirs (macos/scripts/check-fixtures.sh
-requires them to match). Polite by design: ~11 sequential requests with a pause between.
+requires them to match). Polite by design: ~16 sequential requests with a pause between.
 
     scripts/contracts/record.sh [--out-dir DIR] [--skip-failed]
 """
@@ -23,6 +23,7 @@ PAUSE_SECONDS = 1.0
 MAX_ARRAY = 3
 FIXTURE_YEAR = "1997"
 FIXTURE_DATE = "1997-11-22"
+ARCHIVE_ITEM = "stnickspicks2024.flac16"  # multi-format: per-file `artist`, FLAC originals, MP3s
 
 REPO = Path(__file__).resolve().parents[2]
 DEFAULT_OUT_DIRS = [
@@ -63,6 +64,27 @@ def trim(value):
     return value
 
 
+def venues_with_other_names_first(body):
+    """Most venues have an empty `other_names`; a plain trim would never record its element type (#1196)."""
+    return {**body, "venues": sorted(body["venues"], key=lambda v: not v.get("other_names"))}
+
+
+def archive_audio_first(body):
+    """Leads `files` with a tagged FLAC and the MP3 derived from it, since an item's first files
+    are images and a plain trim would record no audio at all (#1080, #1081, #1082).
+
+    Also drops the server-routing keys: no client reads them and they come and go by host,
+    which would show up as false drift.
+    """
+    files = body["files"]
+    flacs = {f["name"] for f in files if f["name"].endswith(".flac") and f.get("artist")}
+    mp3 = next((f for f in files if f["name"].endswith(".mp3") and f.get("original") in flacs), None)
+    lead = [next(f for f in files if f["name"] == mp3["original"]), mp3] if mp3 else []
+    out = {k: v for k, v in body.items() if k not in ("alternate_locations", "workable_servers")}
+    out["files"] = lead + [f for f in files if f not in lead]
+    return out
+
+
 def q(params):
     return urllib.parse.urlencode(params)
 
@@ -89,11 +111,29 @@ def endpoints(skip_failed=False):
         ("contract_phishin_show.json", f"{PHISHIN}/shows/{FIXTURE_DATE}"),
         ("contract_phishin_search.json", f"{PHISHIN}/search/tweezer?" + q({"audio_status": "complete_or_partial"})),
         ("contract_phishin_playlists.json", f"{PHISHIN}/playlists?" + q({"sort": "likes_count:desc", "per_page": 100})),
+        ("contract_phishin_tags.json", f"{PHISHIN}/tags"),
     ]
     for name, url in steps:
         name, body = get(name, url)
         if body is not None:
             yield name, body
+
+    name, body = get("contract_phishin_venues.json", f"{PHISHIN}/venues?" + q({"per_page": 1000}))
+    if body is not None:
+        yield name, venues_with_other_names_first(body)
+
+    name, venues = get("contract_relisten_venues.json", f"{RELISTEN}/v2/artists/phish/venues")
+    if venues is not None:
+        yield name, venues
+        # The busiest venue: some with shows_at_venue > 0 still return no shows.
+        venue = max(venues, key=lambda v: v.get("shows_at_venue") or 0)
+        name, body = get("contract_relisten_venue.json", f"{RELISTEN}/v3/artists/phish/venues/{venue['uuid']}")
+        if body is not None:
+            yield name, body
+
+    name, body = get("contract_archive_metadata.json", f"https://archive.org/metadata/{ARCHIVE_ITEM}")
+    if body is not None:
+        yield name, archive_audio_first(body)
 
     name, artists = get("contract_relisten_artists.json", f"{RELISTEN}/v3/artists")
     phish = None
