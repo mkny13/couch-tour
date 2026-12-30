@@ -1304,3 +1304,32 @@ final class NowPlayingSyncPolicyRemoteNewerWhilePausedTests: XCTestCase {
             loadedTrackIndex: 2, loadedPositionMs: 9_500, remote: remote()))
     }
 }
+
+final class SyncWireContractTests: XCTestCase {
+    private struct ContractFixture: Decodable {
+        let request: SyncRequest
+        let response: SyncResponse
+    }
+
+    func testSyncContractV1RoundTripsRequestAndResponseWithZeroDroppedFields() throws {
+        let data = try fixtureData("sync_contract_v1.json")
+        let rawRoot = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let rawRequest = try XCTUnwrap(rawRoot["request"] as? NSDictionary)
+        let rawResponse = try XCTUnwrap(rawRoot["response"] as? NSDictionary)
+
+        let decoded = try JSONDecoder().decode(ContractFixture.self, from: data)
+
+        let encoder = JSONEncoder()
+        let reencodedRequestData = try encoder.encode(decoded.request)
+        let reencodedRequest = try XCTUnwrap(
+            try JSONSerialization.jsonObject(with: reencodedRequestData) as? NSDictionary
+        )
+        XCTAssertEqual(reencodedRequest, rawRequest)
+
+        let reencodedResponseData = try encoder.encode(decoded.response)
+        let reencodedResponse = try XCTUnwrap(
+            try JSONSerialization.jsonObject(with: reencodedResponseData) as? NSDictionary
+        )
+        XCTAssertEqual(reencodedResponse, rawResponse)
+    }
+}
