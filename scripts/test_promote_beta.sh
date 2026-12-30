@@ -231,6 +231,61 @@ rc_bad=0
 SMOKE_REPORTS_DIR="$T4/smoke-reports" bash "$PROMOTE_SCRIPT" --check-only "$TAG" >/dev/null 2>&1 || rc_bad=$?
 check "9. --check-only exits non-zero for FAIL report" [ "$rc_bad" -ne 0 ]
 
+# 9b. --check-only exits non-zero for 14 PASS + 1 unwaived SKIP report (Smoke: FAIL)
+T9b="$TMP/t9b"
+mkdir -p "$T9b/smoke-reports"
+{
+  echo "Tag: $TAG"
+  echo "Smoke: FAIL"
+  echo ""
+  echo "| id | platform | status | evidence |"
+  echo "|---|---|---|---|"
+  for n in $(seq 1 14); do
+    echo "| \`journey-$n\` | mac | PASS | ok |"
+  done
+  echo "| \`favorite-syncs-mac-to-android\` | sync | SKIP | pairing failed |"
+} > "$T9b/smoke-reports/$TAG.md"
+rc_9b=0
+SMOKE_REPORTS_DIR="$T9b/smoke-reports" bash "$PROMOTE_SCRIPT" --check-only "$TAG" >/dev/null 2>&1 || rc_9b=$?
+check "9b. --check-only exits non-zero for 14 PASS + 1 unwaived SKIP (Smoke: FAIL)" [ "$rc_9b" -ne 0 ]
+
+# 9c. --check-only exits non-zero for forged Smoke: PASS report with 14 PASS + 1 unwaived SKIP row
+T9c="$TMP/t9c"
+mkdir -p "$T9c/smoke-reports"
+{
+  echo "Tag: $TAG"
+  echo "Smoke: PASS"
+  echo ""
+  echo "| id | platform | status | evidence |"
+  echo "|---|---|---|---|"
+  for n in $(seq 1 14); do
+    echo "| \`journey-$n\` | mac | PASS | ok |"
+  done
+  echo "| \`favorite-syncs-mac-to-android\` | sync | SKIP | pairing failed |"
+} > "$T9c/smoke-reports/$TAG.md"
+rc_9c=0
+SMOKE_REPORTS_DIR="$T9c/smoke-reports" bash "$PROMOTE_SCRIPT" --check-only "$TAG" >/dev/null 2>&1 || rc_9c=$?
+check "9c. --check-only exits non-zero for forged Smoke: PASS with unwaived SKIP row" [ "$rc_9c" -ne 0 ]
+
+# 9d. --check-only exits 0 for Smoke: PASS report with waived SKIP row
+T9d="$TMP/t9d"
+mkdir -p "$T9d/smoke-reports"
+{
+  echo "Tag: $TAG"
+  echo "Smoke: PASS"
+  echo "Waived: favorite-syncs-mac-to-android - staging sync maintenance"
+  echo ""
+  echo "| id | platform | status | evidence |"
+  echo "|---|---|---|---|"
+  for n in $(seq 1 14); do
+    echo "| \`journey-$n\` | mac | PASS | ok |"
+  done
+  echo "| \`favorite-syncs-mac-to-android\` | sync | SKIP | staging sync maintenance |"
+} > "$T9d/smoke-reports/$TAG.md"
+rc_9d=0
+SMOKE_REPORTS_DIR="$T9d/smoke-reports" bash "$PROMOTE_SCRIPT" --check-only "$TAG" >/dev/null 2>&1 || rc_9d=$?
+check "9d. --check-only exits 0 for Smoke: PASS with waived SKIP row" [ "$rc_9d" -eq 0 ]
+
 # 10. Single argument (beta tag only): auto-computes next tag and notes, dispatches on PASS
 T10="$TMP/t10"
 mkdir -p "$T10/smoke-reports"

@@ -132,9 +132,9 @@ live Accessibility tree, which CI does not have.
 `report.sh --results <file>... --tag <tag> --out <report.md> [--waive ...] [--not-run ...] [--issue ...]`
 is a pure formatter (no app, device, or network) and `test-report.sh` tests it with fixtures in
 `testdata/`. The report has exactly one `Tag: <tag>` line, exactly one `Smoke: PASS|FAIL` line,
-and `Waived: <id> - <reason>` lines on a `PASS` only. `FAIL` if any journey fails without a
+and `Waived: <id> - <reason>` lines on a `PASS` only. `FAIL` if any journey fails or skips without a
 waiver, any platform didn't run, or there are no results. `SKIP` is listed under "Skipped (not
-verified)" and neither passes nor blocks. Excerpt from `test-report.sh`'s failure fixture:
+verified)" and blocks `Smoke: PASS` unless waived via `--waive`. Excerpt from `test-report.sh`'s failure fixture:
 
 ```
 # Smoke report

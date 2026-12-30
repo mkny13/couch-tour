@@ -59,15 +59,15 @@ check_smoke_report() {
         return 1
     fi
 
-    # Check for any unwaived FAIL journey rows: | `id` | ... | FAIL | ... |
-    local fail_id
-    while IFS= read -r fail_id; do
-        [ -z "$fail_id" ] && continue
-        if ! grep -q -E "^Waived:[[:space:]]*${fail_id}[[:space:]]*-" "$report_file"; then
-            echo "report at $report_file claims Smoke: PASS but contains unwaived FAIL journey: $fail_id"
+    # Check for any unwaived FAIL or SKIP journey rows: | `id` | ... | FAIL|SKIP | ... |
+    local unwaived_id
+    while IFS= read -r unwaived_id; do
+        [ -z "$unwaived_id" ] && continue
+        if ! grep -q -E "^Waived:[[:space:]]*${unwaived_id}[[:space:]]*-" "$report_file"; then
+            echo "report at $report_file claims Smoke: PASS but contains unwaived FAIL/SKIP journey: $unwaived_id"
             return 1
         fi
-    done < <(grep -E '^\|[[:space:]]*`?[a-zA-Z0-9_-]+`?[[:space:]]*\|[^|]*\|[[:space:]]*FAIL[[:space:]]*\|' "$report_file" 2>/dev/null | \
+    done < <(grep -E '^\|[[:space:]]*`?[a-zA-Z0-9_-]+`?[[:space:]]*\|[^|]*\|[[:space:]]*(FAIL|SKIP)[[:space:]]*\|' "$report_file" 2>/dev/null | \
              sed -E 's/^\|[[:space:]]*`?([a-zA-Z0-9_-]+)`?[[:space:]]*\|.*/\1/' || true)
 
     return 0
