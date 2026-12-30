@@ -117,3 +117,45 @@ jobs:
       - uses: actions/checkout@v7
       - name: Check Android and macOS test fixtures match
         run: bash macos/scripts/check-fixtures.sh
+
+  # Any new job added to checks.yml must also be added to checks-gate.needs
+  # so its failure blocks merging under branch protection.
+  checks-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: always()
+    needs:
+      - mockup-data
+      - workflow-permissions
+      - expand-in-app-report
+      - workflow-injection
+      - hook-paths
+      - xcuitest-count
+      - appcast
+      - shellcheck
+      - token-scope
+      - sync-audit
+      - sync-tests
+      - fixtures
+    steps:
+      - name: Verify all check jobs succeeded
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PYEOF'
+          import json
+          import os
+          import sys
+
+          needs = json.loads(os.environ["NEEDS_JSON"])
+          failed = []
+          for job, info in sorted(needs.items()):
+              res = info.get("result")
+              print(f"{job}: {res}")
+              if res != "success":
+                  failed.append((job, res))
+          if failed:
+              for job, res in failed:
+                  print(f"FAIL: {job} result was '{res}'", file=sys.stderr)
+              sys.exit(1)
+          PYEOF
