@@ -18,6 +18,9 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.jsonObject
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -1296,5 +1299,22 @@ class SyncNowPlayingTest {
             val actual = db.progressDao().changedSince(0L).singleOrNull()
             assertEquals(case.name, case.expected.toEntity(), actual)
         }
+    }
+
+    @Test
+    fun `sync_contract_v1 round-trips request and response with zero dropped fields`() {
+        val raw = javaClass.classLoader!!.getResourceAsStream("fixtures/sync_contract_v1.json")!!
+            .bufferedReader().use { it.readText() }
+        val root = SyncApi.json.parseToJsonElement(raw).jsonObject
+        val requestObj = root.getValue("request") as JsonObject
+        val responseObj = root.getValue("response") as JsonObject
+
+        val decodedRequest = SyncApi.json.decodeFromJsonElement<SyncRequest>(requestObj)
+        val reencodedRequest = SyncApi.json.encodeToJsonElement(SyncRequest.serializer(), decodedRequest)
+        assertEquals(requestObj, reencodedRequest)
+
+        val decodedResponse = SyncApi.json.decodeFromJsonElement<SyncResponse>(responseObj)
+        val reencodedResponse = SyncApi.json.encodeToJsonElement(SyncResponse.serializer(), decodedResponse)
+        assertEquals(responseObj, reencodedResponse)
     }
 }

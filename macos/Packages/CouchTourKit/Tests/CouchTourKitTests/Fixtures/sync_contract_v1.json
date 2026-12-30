@@ -1,0 +1,259 @@
+{
+  "request": {
+    "since": 0,
+    "changes": [
+      {
+        "queueKey": "show:1997-11-17",
+        "title": "McNichols Arena",
+        "subtitle": "Denver, CO",
+        "artUrl": "https://example.com/art/1997-11-17.jpg",
+        "trackIndex": 2,
+        "positionMs": 185000,
+        "trackTitle": "Tweezer",
+        "updatedAt": 1700000001000,
+        "finished": false,
+        "dismissed": false,
+        "artist": "Phish",
+        "deletedAt": null
+      },
+      {
+        "queueKey": "archive:gd1977-05-08",
+        "title": "Barton Hall",
+        "subtitle": "Ithaca, NY",
+        "artUrl": null,
+        "trackIndex": 0,
+        "positionMs": 0,
+        "trackTitle": "New Minglewood Blues",
+        "updatedAt": 1700000002000,
+        "finished": true,
+        "dismissed": true,
+        "artist": "Grateful Dead",
+        "deletedAt": 1700000002500
+      }
+    ],
+    "favoriteArtistChanges": [
+      {
+        "artistKey": "phish",
+        "updatedAt": 1700000003000,
+        "deletedAt": null
+      },
+      {
+        "artistKey": "goose",
+        "updatedAt": 1700000004000,
+        "deletedAt": 1700000004500
+      }
+    ],
+    "favoriteShowChanges": [
+      {
+        "showKey": "phish/1997-11-17",
+        "artistKey": "phish",
+        "artistName": "Phish",
+        "date": "1997-11-17",
+        "venue": "McNichols Arena",
+        "location": "Denver, CO",
+        "updatedAt": 1700000005000,
+        "deletedAt": null
+      },
+      {
+        "showKey": "billy-strings/2024-10-31",
+        "artistKey": "billy-strings",
+        "artistName": "Billy Strings",
+        "date": "2024-10-31",
+        "venue": null,
+        "location": null,
+        "updatedAt": 1700000006000,
+        "deletedAt": 1700000006500
+      }
+    ],
+    "likedTrackChanges": [
+      {
+        "trackKey": "relisten-1997-11-17-tweezer",
+        "backend": "relisten",
+        "title": "Tweezer",
+        "showDate": "1997-11-17",
+        "artistName": "Phish",
+        "artistSlug": "phish",
+        "recordingId": "rec-1997-11-17",
+        "venueName": "McNichols Arena",
+        "durationMs": 960000,
+        "artUrl": "https://example.com/art/tweezer.jpg",
+        "streamUrl": "https://example.com/audio/tweezer.mp3",
+        "sourceUrl": null,
+        "sourceTitle": null,
+        "likedAt": 1700000007000,
+        "updatedAt": 1700000007000,
+        "deletedAt": null
+      },
+      {
+        "trackKey": "m3u:track-1",
+        "backend": "m3u",
+        "title": "Scarlet Begonias",
+        "showDate": "1977-05-08",
+        "artistName": "Grateful Dead",
+        "artistSlug": null,
+        "recordingId": null,
+        "venueName": null,
+        "durationMs": 540000,
+        "artUrl": null,
+        "streamUrl": "https://example.com/audio/scarlet.mp3",
+        "sourceUrl": "https://example.com/playlists/cornell.m3u",
+        "sourceTitle": "Cornell 77",
+        "likedAt": 1700000008000,
+        "updatedAt": 1700000008000,
+        "deletedAt": 1700000008500
+      }
+    ],
+    "externalSourceChanges": [
+      {
+        "queueKey": "archive:gd1977-05-08",
+        "kind": "archive",
+        "value": "gd1977-05-08.sbd.hicks.4982.sbeok.shnf",
+        "title": "Grateful Dead 1977-05-08",
+        "saved": true,
+        "addedAt": 1700000009000,
+        "updatedAt": 1700000009000,
+        "deletedAt": null
+      },
+      {
+        "queueKey": "m3u:abc123",
+        "kind": "m3u",
+        "value": "https://example.com/playlists/live.m3u",
+        "title": "Live Stream",
+        "saved": false,
+        "addedAt": 1700000010000,
+        "updatedAt": 1700000010000,
+        "deletedAt": 1700000010500
+      }
+    ]
+  },
+  "response": {
+    "seq": 10,
+    "changes": [
+      {
+        "queueKey": "show:1997-11-17",
+        "title": "McNichols Arena",
+        "subtitle": "Denver, CO",
+        "artUrl": "https://example.com/art/1997-11-17.jpg",
+        "trackIndex": 2,
+        "positionMs": 185000,
+        "trackTitle": "Tweezer",
+        "updatedAt": 1700000001000,
+        "finished": false,
+        "dismissed": false,
+        "artist": "Phish",
+        "deletedAt": null
+      },
+      {
+        "queueKey": "archive:gd1977-05-08",
+        "title": "Barton Hall",
+        "subtitle": "Ithaca, NY",
+        "artUrl": null,
+        "trackIndex": 0,
+        "positionMs": 0,
+        "trackTitle": "New Minglewood Blues",
+        "updatedAt": 1700000002000,
+        "finished": true,
+        "dismissed": true,
+        "artist": "Grateful Dead",
+        "deletedAt": 1700000002500
+      }
+    ],
+    "favoriteArtistChanges": [
+      {
+        "artistKey": "phish",
+        "updatedAt": 1700000003000,
+        "deletedAt": null
+      },
+      {
+        "artistKey": "goose",
+        "updatedAt": 1700000004000,
+        "deletedAt": 1700000004500
+      }
+    ],
+    "favoriteShowChanges": [
+      {
+        "showKey": "phish/1997-11-17",
+        "artistKey": "phish",
+        "artistName": "Phish",
+        "date": "1997-11-17",
+        "venue": "McNichols Arena",
+        "location": "Denver, CO",
+        "updatedAt": 1700000005000,
+        "deletedAt": null
+      },
+      {
+        "showKey": "billy-strings/2024-10-31",
+        "artistKey": "billy-strings",
+        "artistName": "Billy Strings",
+        "date": "2024-10-31",
+        "venue": null,
+        "location": null,
+        "updatedAt": 1700000006000,
+        "deletedAt": 1700000006500
+      }
+    ],
+    "likedTrackChanges": [
+      {
+        "trackKey": "relisten-1997-11-17-tweezer",
+        "backend": "relisten",
+        "title": "Tweezer",
+        "showDate": "1997-11-17",
+        "artistName": "Phish",
+        "artistSlug": "phish",
+        "recordingId": "rec-1997-11-17",
+        "venueName": "McNichols Arena",
+        "durationMs": 960000,
+        "artUrl": "https://example.com/art/tweezer.jpg",
+        "streamUrl": "https://example.com/audio/tweezer.mp3",
+        "sourceUrl": null,
+        "sourceTitle": null,
+        "likedAt": 1700000007000,
+        "updatedAt": 1700000007000,
+        "deletedAt": null
+      },
+      {
+        "trackKey": "m3u:track-1",
+        "backend": "m3u",
+        "title": "Scarlet Begonias",
+        "showDate": "1977-05-08",
+        "artistName": "Grateful Dead",
+        "artistSlug": null,
+        "recordingId": null,
+        "venueName": null,
+        "durationMs": 540000,
+        "artUrl": null,
+        "streamUrl": "https://example.com/audio/scarlet.mp3",
+        "sourceUrl": "https://example.com/playlists/cornell.m3u",
+        "sourceTitle": "Cornell 77",
+        "likedAt": 1700000008000,
+        "updatedAt": 1700000008000,
+        "deletedAt": 1700000008500
+      }
+    ],
+    "externalSourceChanges": [
+      {
+        "queueKey": "archive:gd1977-05-08",
+        "kind": "archive",
+        "value": "gd1977-05-08.sbd.hicks.4982.sbeok.shnf",
+        "title": "Grateful Dead 1977-05-08",
+        "saved": true,
+        "addedAt": 1700000009000,
+        "updatedAt": 1700000009000,
+        "deletedAt": null
+      },
+      {
+        "queueKey": "m3u:abc123",
+        "kind": "m3u",
+        "value": "https://example.com/playlists/live.m3u",
+        "title": "Live Stream",
+        "saved": false,
+        "addedAt": 1700000010000,
+        "updatedAt": 1700000010000,
+        "deletedAt": 1700000010500
+      }
+    ],
+    "skippedKeys": [
+      "m3u:bad"
+    ]
+  }
+}
