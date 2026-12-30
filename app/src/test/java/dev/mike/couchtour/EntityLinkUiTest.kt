@@ -277,4 +277,37 @@ class EntityLinkUiTest {
         ui.compose.onNodeWithText("Tweezer").performClick()
         assertRoute(nav, "player")
     }
+
+    @Test
+    fun `show header artist link opens phish artist`() {
+        val locatedShow = show.copy(
+            date = "1995-11-11",
+            venueName = "Fox Theater",
+            venue = Venue(name = "Fox Theater", location = "Atlanta, GA"),
+        )
+        val nav = ui.setScreen {
+            ShowHeader(show = locatedShow, trackCount = 1, nav = it, catalogTags = emptyList())
+        }
+        ui.compose.onNodeWithTag(A11yTags.SHOW_LINK_ARTIST).performClick()
+        assertRoute(nav, "artist/{backend}/{id}")
+        assertEquals("phishin", nav().arg("backend"))
+        assertEquals("phish", nav().arg("id"))
+    }
+
+    @Test
+    fun `show header venue link opens venue with name location and phish artist`() {
+        val locatedShow = show.copy(
+            date = "1995-11-11",
+            venueName = "Fox Theater",
+            venue = Venue(name = "Fox Theater", location = "Atlanta, GA"),
+        )
+        val nav = ui.setScreen {
+            ShowHeader(show = locatedShow, trackCount = 1, nav = it, catalogTags = emptyList())
+        }
+        ui.compose.onNodeWithTag(A11yTags.SHOW_LINK_VENUE).performClick()
+        assertRoute(nav, VENUE_ROUTE)
+        assertEquals("Fox Theater", nav().arg("name"))
+        assertEquals("Atlanta, GA", nav().arg("location"))
+        assertEquals("phishin/phish", nav().arg("artist"))
+    }
 }
