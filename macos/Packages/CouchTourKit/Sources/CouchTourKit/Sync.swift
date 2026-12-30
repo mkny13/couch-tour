@@ -89,6 +89,28 @@ public struct SyncFavoriteArtistWire: Codable, Equatable {
     public let artistKey: String
     public let updatedAt: Int64
     public let deletedAt: Int64?
+
+    enum CodingKeys: String, CodingKey { case artistKey, updatedAt, deletedAt }
+
+    public init(artistKey: String, updatedAt: Int64, deletedAt: Int64? = nil) {
+        self.artistKey = artistKey
+        self.updatedAt = updatedAt
+        self.deletedAt = deletedAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        artistKey = try c.decode(String.self, forKey: .artistKey)
+        updatedAt = try c.decode(Int64.self, forKey: .updatedAt)
+        deletedAt = try c.decodeIfPresent(Int64.self, forKey: .deletedAt)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(artistKey, forKey: .artistKey)
+        try c.encode(updatedAt, forKey: .updatedAt)
+        try c.encode(deletedAt, forKey: .deletedAt)
+    }
 }
 
 public struct SyncFavoriteShowWire: Codable, Equatable {
@@ -100,6 +122,48 @@ public struct SyncFavoriteShowWire: Codable, Equatable {
     public let location: String?
     public let updatedAt: Int64
     public let deletedAt: Int64?
+
+    enum CodingKeys: String, CodingKey {
+        case showKey, artistKey, artistName, date, venue, location, updatedAt, deletedAt
+    }
+
+    public init(
+        showKey: String, artistKey: String, artistName: String, date: String,
+        venue: String? = nil, location: String? = nil, updatedAt: Int64, deletedAt: Int64? = nil
+    ) {
+        self.showKey = showKey
+        self.artistKey = artistKey
+        self.artistName = artistName
+        self.date = date
+        self.venue = venue
+        self.location = location
+        self.updatedAt = updatedAt
+        self.deletedAt = deletedAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        showKey = try c.decode(String.self, forKey: .showKey)
+        artistKey = try c.decode(String.self, forKey: .artistKey)
+        artistName = try c.decode(String.self, forKey: .artistName)
+        date = try c.decode(String.self, forKey: .date)
+        venue = try c.decodeIfPresent(String.self, forKey: .venue)
+        location = try c.decodeIfPresent(String.self, forKey: .location)
+        updatedAt = try c.decode(Int64.self, forKey: .updatedAt)
+        deletedAt = try c.decodeIfPresent(Int64.self, forKey: .deletedAt)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(showKey, forKey: .showKey)
+        try c.encode(artistKey, forKey: .artistKey)
+        try c.encode(artistName, forKey: .artistName)
+        try c.encode(date, forKey: .date)
+        try c.encode(venue, forKey: .venue)
+        try c.encode(location, forKey: .location)
+        try c.encode(updatedAt, forKey: .updatedAt)
+        try c.encode(deletedAt, forKey: .deletedAt)
+    }
 }
 
 /// Wire shape of an opened archive.org item or M3U (#1086); mirrors `ExternalSourceFields` in
@@ -266,16 +330,46 @@ public struct PairClaimResponse: Decodable {
     public let deviceToken: String
 }
 
-private struct SyncRequest: Encodable {
+internal struct SyncRequest: Codable {
     let since: Int64
     let changes: [SyncProgressWire]
     let favoriteArtistChanges: [SyncFavoriteArtistWire]
     let favoriteShowChanges: [SyncFavoriteShowWire]
     let likedTrackChanges: [SyncLikedTrackWire]
     let externalSourceChanges: [SyncExternalSourceWire]
+
+    enum CodingKeys: String, CodingKey {
+        case since, changes, favoriteArtistChanges, favoriteShowChanges, likedTrackChanges, externalSourceChanges
+    }
+
+    init(
+        since: Int64,
+        changes: [SyncProgressWire],
+        favoriteArtistChanges: [SyncFavoriteArtistWire],
+        favoriteShowChanges: [SyncFavoriteShowWire],
+        likedTrackChanges: [SyncLikedTrackWire],
+        externalSourceChanges: [SyncExternalSourceWire]
+    ) {
+        self.since = since
+        self.changes = changes
+        self.favoriteArtistChanges = favoriteArtistChanges
+        self.favoriteShowChanges = favoriteShowChanges
+        self.likedTrackChanges = likedTrackChanges
+        self.externalSourceChanges = externalSourceChanges
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        since = try c.decode(Int64.self, forKey: .since)
+        changes = try c.decode([SyncProgressWire].self, forKey: .changes)
+        favoriteArtistChanges = try c.decodeIfPresent([SyncFavoriteArtistWire].self, forKey: .favoriteArtistChanges) ?? []
+        favoriteShowChanges = try c.decodeIfPresent([SyncFavoriteShowWire].self, forKey: .favoriteShowChanges) ?? []
+        likedTrackChanges = try c.decodeIfPresent([SyncLikedTrackWire].self, forKey: .likedTrackChanges) ?? []
+        externalSourceChanges = try c.decodeIfPresent([SyncExternalSourceWire].self, forKey: .externalSourceChanges) ?? []
+    }
 }
 
-public struct SyncResponse: Decodable {
+public struct SyncResponse: Codable {
     public let seq: Int64
     public let changes: [SyncProgressWire]
     public let favoriteArtistChanges: [SyncFavoriteArtistWire]
@@ -299,6 +393,17 @@ public struct SyncResponse: Decodable {
         likedTrackChanges = try c.decodeIfPresent([SyncLikedTrackWire].self, forKey: .likedTrackChanges) ?? []
         externalSourceChanges = try c.decodeIfPresent([SyncExternalSourceWire].self, forKey: .externalSourceChanges) ?? []
         skippedKeys = try c.decodeIfPresent([String].self, forKey: .skippedKeys) ?? []
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(seq, forKey: .seq)
+        try c.encode(changes, forKey: .changes)
+        try c.encode(favoriteArtistChanges, forKey: .favoriteArtistChanges)
+        try c.encode(favoriteShowChanges, forKey: .favoriteShowChanges)
+        try c.encode(likedTrackChanges, forKey: .likedTrackChanges)
+        try c.encode(externalSourceChanges, forKey: .externalSourceChanges)
+        try c.encode(skippedKeys, forKey: .skippedKeys)
     }
 }
 

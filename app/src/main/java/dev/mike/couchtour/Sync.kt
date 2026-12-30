@@ -140,7 +140,7 @@ private data class PairClaimRequest(
 data class PairClaimResponse(val deviceId: String, val deviceToken: String)
 
 @Serializable
-private data class SyncRequest(
+internal data class SyncRequest(
     val since: Long,
     val changes: List<SyncProgressWire>,
     val favoriteArtistChanges: List<SyncFavoriteArtistWire> = emptyList(),
@@ -281,7 +281,7 @@ object SyncApi {
     // with no artwork sent `artUrl`/`deletedAt` as absent keys rather than explicit nulls. The
     // server's D1 `.bind()` rejects `undefined`, so every push containing such a row 500'd —
     // which was every push, since artUrl is null for all Relisten rows.
-    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    internal val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     private fun path(vararg segments: String) =
         baseUrl.newBuilder().apply { segments.forEach { addPathSegment(it) } }

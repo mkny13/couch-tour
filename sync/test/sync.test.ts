@@ -8,6 +8,7 @@ import worker, {
 import { sha256Hex } from "../src/crypto";
 import type { DeviceRow } from "../src/types";
 import schemaSql from "../schema.sql?raw";
+import syncContractFixture from "../../app/src/test/resources/fixtures/sync_contract_v1.json";
 
 // Tables in child-before-parent order, so DROP TABLE never trips a foreign key still
 // pointing at a not-yet-dropped table.
@@ -2228,5 +2229,65 @@ describe("per-row validation skips invalid rows and returns skippedKeys (#1174)"
     const pullB = await syncExternalSources(tokenB, 0, []);
     const pullBody = (await pullB.json()) as { externalSourceChanges: { queueKey: string }[] };
     expect(pullBody.externalSourceChanges.map((e) => e.queueKey)).toEqual(["m3u:valid-id"]);
+  });
+});
+
+describe("sync_contract_v1 wire-contract parity", () => {
+  test("POST /sync round-trips all 5 tables, live + tombstone rows, artistName, and skippedKeys", async () => {
+    const { tokenA } = await pairTwoDevices();
+    const res = await call(
+      req("/sync", {
+        method: "POST",
+        headers: { authorization: `Bearer ${tokenA}` },
+        body: JSON.stringify(syncContractFixture.request),
+      })
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Record<string, unknown>;
+
+    const tableKeys = [
+      "changes",
+      "favoriteArtistChanges",
+      "favoriteShowChanges",
+      "likedTrackChanges",
+      "externalSourceChanges",
+    ] as const;
+
+    // Every request key (other than `since`) must be one of the 5 synced tables.
+    expect(Object.keys(syncContractFixture.request).sort()).toEqual(["since", ...tableKeys].sort());
+
+    // Every response key in the contract fixture must be accounted for by POST /sync.
+    expect(Object.keys(syncContractFixture.response).sort()).toEqual(
+      [...Object.keys(body), "skippedKeys"].sort()
+    );
+    expect(typeof body.seq).toBe("number");
+    expect((body.seq as number) > 0).toBe(true);
+
+    for (const key of tableKeys) {
+      expect(body[key]).toEqual(syncContractFixture.request[key]);
+      expect(body[key]).toEqual(syncContractFixture.response[key]);
+    }
+
+    // Pushing an invalid row triggers skippedKeys matching the contract fixture.
+    const badRes = await call(
+      req("/sync", {
+        method: "POST",
+        headers: { authorization: `Bearer ${tokenA}` },
+        body: JSON.stringify({
+          since: body.seq,
+          changes: [],
+          externalSourceChanges: [
+            {
+              ...syncContractFixture.request.externalSourceChanges[0],
+              queueKey: "m3u:bad",
+              kind: "archive",
+            },
+          ],
+        }),
+      })
+    );
+    expect(badRes.status).toBe(200);
+    const badBody = (await badRes.json()) as { skippedKeys?: string[] };
+    expect(badBody.skippedKeys).toEqual(syncContractFixture.response.skippedKeys);
   });
 });
