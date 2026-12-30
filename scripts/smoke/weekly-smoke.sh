@@ -192,14 +192,15 @@ else
 fi
 
 if [ "$dry_run" -eq 1 ]; then
-    echo "[dry-run] Would run: scripts/smoke/run-smoke.sh --tag $target_tag --platform both --allow-focus --avd phishin_test"
+    echo "[dry-run] Would run: scripts/smoke/run-smoke.sh --tag $target_tag --platform both --allow-focus --avd phishin_test --waive \"jam-chart-note-details - requires interactive jam-chart playback with note expanded\""
     echo "[dry-run] Would auto-promote $target_tag to production if smoke report passes."
     exit 0
 fi
 
 echo "Running smoke tests for $target_tag..."
 smoke_rc=0
-"$RUN_SMOKE" --tag "$target_tag" --platform both --allow-focus --avd phishin_test || smoke_rc=$?
+"$RUN_SMOKE" --tag "$target_tag" --platform both --allow-focus --avd phishin_test \
+    --waive "jam-chart-note-details - requires interactive jam-chart playback with note expanded" || smoke_rc=$?
 
 report_path="smoke-reports/$target_tag.md"
 if [ -n "$(git status --porcelain -- "$report_path" 2>/dev/null || true)" ]; then
