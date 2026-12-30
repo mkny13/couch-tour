@@ -938,3 +938,8 @@ The first run that got past pairing un-favorited one of the owner's artists, upl
 Amends D365 and D366. A show's `venue_name` carries the venue name used on that date (e.g. `"Jim Whelan Boardwalk Hall"`), while phish.in's `/venues` list stores one main `name` (`"Boardwalk Hall"`) and puts aliases in `other_names`. Both apps now decode `other_names` on the phish.in venue-list model (`PhishInVenue.otherNames` / `PhishVenueListItem.otherNames`) and match a phish.in venue when the normalized `name` or any normalized `other_names` entry equals the requested name, before applying the existing location tie-breaker. Relisten venues still match on `name` only.
 
 **Tests:** `VenueShowsTests` (`testPhishInVenueMatchedThroughOtherNames`, `testPhishInVenueLocationTieBetweenMainNameAndOtherName`), `VenueShowsTest`, and `scripts/smoke/test_journey_routes.sh` (`entity-links` fails when `venue.list` / `venue.row.` never appears).
+
+**D395 — The three-pane UI audit runs in a throwaway profile, above system alerts (#1230).**
+The audit drives the real `ThreePaneRootView`, so its playback records progress. With `COUCHTOUR_UI_TEST_THREE_PANE_AUDIT=1`, `LaunchProfile.forLaunch` gives both the regular app and the beta the `ui-audit` profile (own Application Support, Caches, defaults suite, in-memory keychain). This is the one exception to "the regular app ignores profiles". The audit window also sits at `.popUpMenu` level: CI runners leave a `UserNotificationCenter` alert (modal-panel level) mid-screen over `show.play`, and clicking its buttons could grant a permission.
+
+**Tests:** `LaunchProfileTests` (`testThreePaneAuditAlwaysGetsAThrowawayProfile`, `testOnlyTheBetaHonorsTheProfileOverride`), `testThreePaneRootViewAuditAtMinimumWidthAndBoundedAXDepth`.

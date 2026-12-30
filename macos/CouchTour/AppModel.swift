@@ -124,11 +124,11 @@ final class AppModel: ObservableObject {
         #if BETA
         let baseDirName = "dev.mike.couchtour.beta"
         let bundleID = "dev.mike.couchtour.mac.beta"
-        let profile = LaunchProfile(environment: environment)
+        let profile = LaunchProfile.forLaunch(environment: environment, honorsOverride: true)
         #else
         let baseDirName = "dev.mike.couchtour"
         let bundleID = "dev.mike.couchtour.mac"
-        let profile: LaunchProfile? = nil
+        let profile = LaunchProfile.forLaunch(environment: environment, honorsOverride: false)
         #endif
         launchProfile = profile
         // Before anything below opens a file or reads a default.
