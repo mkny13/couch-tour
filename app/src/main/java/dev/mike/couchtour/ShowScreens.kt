@@ -813,7 +813,7 @@ internal fun RecordingTrackRow(
 }
 
 @Composable
-private fun ShowHeader(
+internal fun ShowHeader(
     show: Show,
     trackCount: Int,
     nav: NavHostController,
@@ -841,12 +841,15 @@ private fun ShowHeader(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(
-                        text = "Phish",
+                    EntityLink(
+                        text = PHISH.name,
+                        onClick = { nav.openArtist(PHISH) },
+                        color = ledger.textHeadline,
                         fontSize = 24.sp,
                         fontWeight = FontWeight.Medium,
                         letterSpacing = (-0.02).sp,
-                        color = ledger.textHeadline
+                        tag = A11yTags.SHOW_LINK_ARTIST,
+                        minTouchHeight = 48.dp,
                     )
                     Text(
                         text = show.date,
@@ -857,12 +860,21 @@ private fun ShowHeader(
                     )
                 }
                 show.venueName?.takeIf { it.isNotEmpty() }?.let { venue ->
-                    Text(
-                        text = listOfNotNull(venue, show.location).joinToString(", "),
-                        fontSize = 14.sp,
-                        color = ledger.textSecondary,
-                        modifier = Modifier.padding(top = 4.dp)
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        EntityLink(
+                            text = venue,
+                            onClick = { nav.openVenue(venue, show.location, PHISH) },
+                            color = ledger.textSecondary,
+                            fontSize = 14.sp,
+                            tag = A11yTags.SHOW_LINK_VENUE,
+                            maxLines = 1,
+                            minTouchHeight = 40.dp,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        show.location?.let {
+                            Text(text = ", $it", fontSize = 14.sp, color = ledger.textSecondary)
+                        }
+                    }
                 }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
